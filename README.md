@@ -39,6 +39,8 @@ npm run serve -- --game /path/to/Stronghold-Protocol   # 或者只开网页版�
 
 改完点「导出到游戏」，插件会出现在原版的 `plugins/` 里。顶栏的「启动游戏」会用沙箱模式启动原版，点「打开游戏」进去开房，在房间的「插件」面板里打开这个插件即可。
 
+想和朋友一起玩：点顶栏的「开房」，回答「你在哪」「朋友在哪」，按推荐打开入口（同一个 Wi-Fi 的局域网链接、Cloudflare 免注册隧道，或者自己的 frp 服务器），把分享文字发给朋友，朋友用浏览器打开就能进你的房间。
+
 ## 问题反馈
 
 编辑器和它产出的插件有问题，请在[本仓库提 Issue](https://github.com/candicez03/Stronghold-Protocol-Editor/issues)，不要报到原版仓库。

@@ -823,3 +823,129 @@ button.tiny {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 开房 */
+.panel.wide {
+  width: 460px;
+}
+.room h3 {
+  margin: 18px 0 6px;
+}
+.choices-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.choices-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.room-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin: 10px 0;
+  background: var(--surface);
+}
+.room-card.running {
+  border-color: var(--ok);
+}
+.room-card.error {
+  border-color: var(--error);
+}
+.room-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.room-card p {
+  margin: 6px 0;
+}
+.room-card details {
+  margin: 4px 0;
+}
+.room .tag {
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 0 5px;
+  white-space: nowrap;
+}
+.room .tag.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+.room .tag.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.room .tag.accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.room-badges {
+  display: inline-flex;
+  gap: 4px;
+}
+.state-running {
+  color: var(--ok);
+}
+.state-error {
+  color: var(--error);
+}
+.state-preparing,
+.state-starting {
+  color: var(--accent);
+}
+.room-reasons {
+  margin: 6px 0;
+  padding-left: 18px;
+}
+.room-reasons li {
+  margin: 2px 0;
+}
+.room-urls {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+}
+.room-urls li {
+  word-break: break-all;
+  padding: 2px 0;
+}
+.frp-form {
+  margin: 8px 0;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border-radius: 6px;
+}
+.frp-form .form-grid {
+  grid-template-columns: 1fr 1fr;
+}
+.share-card textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  resize: vertical;
+}
+table.traffic {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.traffic th,
+table.traffic td {
+  text-align: left;
+  padding: 4px 6px 4px 0;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.mirror-line {
+  display: block;
+  margin-top: 18px;
+}
+.dot.ok {
+  background: var(--ok);
+  margin: 0 4px 0 0;
+}

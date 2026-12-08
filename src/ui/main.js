@@ -4,6 +4,7 @@ import htm from 'htm';
 import { api } from './api.js';
 import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
+import { RoomPanel } from './room.js';
 
 const html = htm.bind(h);
 
@@ -258,6 +259,7 @@ function EditorScreen({ state, setState }) {
         </button>
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
+        <button onClick=${() => setPanel(panel === 'room' ? null : 'room')} class=${panel === 'room' ? 'active' : ''} title="把游戏分享给朋友">开房</button>
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
         <button class="ghost" onClick=${async () => { resetBondOptions(); resetSummonOptions(); setState(await api.closeProject()); }}>切换工程</button>
       </header>
@@ -317,6 +319,7 @@ function EditorScreen({ state, setState }) {
         ${panel === 'export' &&
         html`<${ExportPanel} result=${exportResult} setResult=${setExportResult} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'export', label })} />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
+        ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;
@@ -549,8 +552,8 @@ function suggestText(form, _official, value) {
 // ---------------------------------------------------------------------------------------------------------------------
 // 侧边面板
 
-function Panel({ title, onClose, children }) {
-  return html`<aside class="panel">
+function Panel({ title, onClose, children, wide = false }) {
+  return html`<aside class=${wide ? 'panel wide' : 'panel'}>
     <header><h2>${title}</h2><button class="ghost" onClick=${onClose} title="关闭">✕</button></header>
     <div class="panel-body">${children}</div>
   </aside>`;

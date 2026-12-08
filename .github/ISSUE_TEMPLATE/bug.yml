@@ -1,0 +1,78 @@
+name: 编辑器出问题了
+description: 编辑器打不开、导出失败、插件过不了原版检查、开房连不上、界面写错了等
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        谢谢反馈！提交前请确认这是**编辑器**的问题：别人做的插件的内容请找插件作者，原版本身的问题请报到原版仓库（见[支持范围](https://github.com/candicez03/Stronghold-Protocol-Editor#维护者和支持范围)）。
+        请不要贴出你的真名、邮箱、电脑上的用户名路径和开房链接。
+  - type: input
+    id: editor
+    attributes:
+      label: 编辑器版本
+      description: 打开工程后，右边空白处下方写着「编辑器版本 …」；测试版形如 0.0.0-dev.12
+      placeholder: 0.0.0-dev.12
+    validations:
+      required: true
+  - type: input
+    id: original
+    attributes:
+      label: 原版版本和游戏版本
+      description: 原版的版本号（例如 0.4.2）和工程用的游戏版本（例如 第三期下半）
+      placeholder: 0.4.2，第三期下半
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: 系统
+      options:
+        - macOS（Apple 芯片）
+        - macOS（Intel）
+        - Windows 11
+        - Windows 10
+        - 其他（写在下面）
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 哪一部分
+      multiple: true
+      options:
+        - 安装、打开编辑器
+        - 选择或下载原版
+        - 改数值、改描述
+        - 新建盟约、召唤物
+        - 导出、原版检查
+        - 启动游戏、美术和音频
+        - 开房（局域网、Cloudflare、frp）
+        - 朋友的建议页（/editor/）
+        - AI 辅助
+        - 插件管理
+        - 其他
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎么重现
+      description: 一步一步写你做了什么
+      placeholder: |
+        1. 新建盟约「拉特兰」
+        2. 6 人档加「战斗开始时出现召唤物」
+        3. 点「导出到游戏」
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 结果和你期望的
+      description: 实际发生了什么，你本来以为会怎样。有报错就把报错文字原样贴上；截图可以直接拖进来
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 日志（可选）
+      description: 启动游戏、开房的问题，可以把「原版…」或「开房」面板里的日志贴上来。贴之前删掉里面的链接和你的用户名路径
+      render: text

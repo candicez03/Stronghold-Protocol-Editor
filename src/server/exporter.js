@@ -11,12 +11,13 @@
 //   plugin.lock.json    脚本插件要有：导出后检查时由原版的打包工具写入（validate-child.mjs）
 import fs from 'node:fs';
 import path from 'node:path';
-import { toPatchOps } from '../core/project.js';
+import { toPatchOps, pluginMeta } from '../core/project.js';
 import { buildBonds } from '../core/bonds.js';
 import { buildSummons } from '../core/summons.js';
 import { simScript } from '../core/script.js';
 
 export const MARKER = 'sp-editor:project=';
+export const EDITOR_REPO = 'https://github.com/candicez03/Stronghold-Protocol-Editor';
 
 export class ExportError extends Error {
   constructor(code, message) {
@@ -52,6 +53,10 @@ export function buildPlugin(project, install) {
     ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
   ];
   const label = install.version(project.gameVersion).label;
+  const meta = pluginMeta(project);
+  if (!meta.authors.length) {
+    warnings.push({ key: 'settings|authors', message: '还没有填作者。别人拿到这个插件，不知道有问题该找谁。在「工程设置」里写上你的网名或 GitHub 账号。' });
+  }
   const manifest = {
     manifest: 2,
     id: project.pluginId,
@@ -63,7 +68,9 @@ export function buildPlugin(project, install) {
     class: 'content',
     scope: ['room'],
     versions: [project.gameVersion],
-    authors: ['Stronghold-Protocol-Editor'],
+    ...(meta.authors.length ? { authors: meta.authors } : {}),
+    license: meta.license,
+    ...(meta.homepage ? { homepage: meta.homepage } : {}),
   };
   /** @type {Record<string, string | Buffer>} */
   const files = {};
@@ -107,16 +114,45 @@ export function buildPlugin(project, install) {
   }
   if (permissions.size) manifest.permissions = ['sim.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
-  files['README.md'] = [
+  files['README.md'] = pluginReadme(project, meta, label);
+  return { manifest, files, ops, problems, warnings, script: !!bonds.script };
+}
+
+/**
+ * 插件的 README：是什么、谁维护、许可证、有问题找谁。
+ * @param {import('../core/project.js').Project} project
+ * @param {ReturnType<typeof pluginMeta>} meta
+ * @param {string} label 游戏版本的名字
+ */
+function pluginReadme(project, meta, label) {
+  const who = meta.authors.length ? meta.authors.join('、') : '（作者没有填写）';
+  const contact = meta.homepage ? `请到 ${meta.homepage} 联系作者` : meta.authors.length ? '请联系上面的作者' : '请联系把插件发给你的人';
+  return [
     `# ${project.name}`,
     '',
-    `由 [Stronghold-Protocol-Editor](https://github.com/candicez03/Stronghold-Protocol-Editor) 生成，基于${label}（${project.gameVersion}）。`,
-    '这是非官方插件。请不要手动修改这个文件夹，重新导出会覆盖它；要改请回到编辑器里修改工程。',
+    ...(project.description ? [project.description, ''] : []),
+    `- 作者和维护者：${who}`,
+    `- 插件版本：${project.pluginVersion}`,
+    `- 适用：卫戍协议：盟约 网页复刻（原版）的「${label}」（${project.gameVersion}）`,
+    `- 许可证：${meta.license}`,
+    ...(meta.homepage ? [`- 主页：${meta.homepage}`] : []),
+    '',
+    '## 有问题找谁',
+    '',
+    `这是非官方插件，由上面的作者自己维护。插件里的内容、数值和平衡有问题，${contact}。`,
+    '',
+    `- 不要报到原版仓库：原版作者不负责别人做的插件。`,
+    `- 怀疑是编辑器本身生成错了（例如原版的检查器报错、导出的文件打不开），请到 [Stronghold-Protocol-Editor](${EDITOR_REPO}/issues) 反馈。`,
+    '',
+    '## 说明',
+    '',
+    `由 [Stronghold-Protocol-Editor](${EDITOR_REPO}) 生成。编辑器写进这个文件夹的文件不受编辑器的 GPL 许可证约束，按上面的许可证发布（见编辑器的 NOTICE.md）；游戏的名称、美术、模型和数据不属于插件作者，仅限非商业用途。`,
+    '',
+    '请不要手动修改这个文件夹，重新导出会覆盖它；要改请回到编辑器里修改工程。',
     '',
     `<!-- ${MARKER}${project.id} -->`,
     '',
   ].join('\n');
-  return { manifest, files, ops, problems, warnings, script: !!bonds.script };
 }
 
 /** 文件夹是不是这个工程导出的。 */

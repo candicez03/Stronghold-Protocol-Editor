@@ -336,11 +336,17 @@ function EditorScreen({ state, setState }) {
                   openBond=${(key) => go({ kind: 'bond', id: `new:${key}`, focusKey: 'effects' })} />`
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged} />`
-              : html`<${Welcome} />`}
+              : html`<${Welcome} version=${state.editorVersion} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${panel === 'export' &&
-        html`<${ExportPanel} result=${exportResult} setResult=${setExportResult} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'export', label })} />`}
+        html`<${ExportPanel}
+          result=${exportResult}
+          setResult=${setExportResult}
+          onClose=${() => setPanel(null)}
+          onJump=${(t, label) => go(t, { panel: 'export', label })}
+          onSettings=${() => setPanel('settings')}
+        />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
         ${panel === 'plugins' &&
@@ -372,12 +378,15 @@ function EditorScreen({ state, setState }) {
     </div>`;
 }
 
-function Welcome() {
+function Welcome({ version }) {
   return html`<div class="welcome">
     <h2>从左边选一项开始</h2>
     <p>每个数值旁边都有官方值。改过的数值会标出来，可以单独恢复原版。</p>
     <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」；新的召唤物在「召唤物」列表顶上新建，再到盟约的效果里让它在战斗开始时出现。</p>
     <p>改完点「导出到游戏」：编辑器会生成插件，放进原版的 <code>plugins/</code>，并用原版自己的检查器检查。</p>
+    <p class="muted small">
+      ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请写上这个版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
+    </p>
   </div>`;
 }
 
@@ -649,7 +658,7 @@ function fieldKeyOf(changeKey) {
   return parts[2] && parts[2] !== 'text' ? parts.slice(2).join('|') : null;
 }
 
-function ExportPanel({ result, setResult, onClose, onJump }) {
+function ExportPanel({ result, setResult, onClose, onJump, onSettings }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const run = async () => {
@@ -686,6 +695,7 @@ function ExportPanel({ result, setResult, onClose, onJump }) {
             <div><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</div>
             ${p.fix && html`<div class="muted small">改法：${p.fix}</div>`}
             ${target && html`<button class="small" onClick=${() => onJump(target, `问题 ${i + 1}/${issues.length}`)}>去修改</button>`}
+            ${p.where === 'settings' && html`<button class="small" onClick=${onSettings}>打开工程设置</button>`}
           </li>`;
         })}
       </ol>`}
@@ -864,8 +874,24 @@ function AssetResult({ result }) {
   </div>`;
 }
 
+const LICENSES = [
+  ['CC-BY-4.0', '别人可以转载、修改，要署你的名（原版插件模板的默认值）'],
+  ['CC-BY-NC-4.0', '同上，另外不许商用'],
+  ['CC-BY-SA-4.0', '同上，改过再发也要用同样的许可证'],
+  ['CC0-1.0', '放弃权利，随便用'],
+  ['MIT', '常见的代码许可证，宽松'],
+];
+
 function SettingsPanel({ project, onClose, onSaved }) {
-  const [form, setForm] = useState({ name: project.name, pluginId: project.pluginId, pluginVersion: project.pluginVersion, description: project.description });
+  const [form, setForm] = useState({
+    name: project.name,
+    pluginId: project.pluginId,
+    pluginVersion: project.pluginVersion,
+    description: project.description,
+    authors: (project.authors ?? []).join('，'),
+    license: project.license ?? 'CC-BY-4.0',
+    homepage: project.homepage ?? '',
+  });
   const [error, setError] = useState(null);
   const [saved, setSaved] = useState(false);
   const save = async (e) => {
@@ -879,12 +905,31 @@ function SettingsPanel({ project, onClose, onSaved }) {
     }
   };
   const bind = (k) => ({ value: form[k], onInput: (e) => (setForm({ ...form, [k]: e.currentTarget.value }), setSaved(false)) });
+  const known = LICENSES.find(([id]) => id === form.license.trim());
   return html`<${Panel} title="工程设置" onClose=${onClose}>
     <form class="settings" onSubmit=${save}>
       <label class="field"><span>插件名字</span><input ...${bind('name')} /></label>
       <label class="field"><span>插件 id</span><input ...${bind('pluginId')} /><small class="muted">原版 plugins/ 里的文件夹名。小写字母、数字和 -。</small></label>
       <label class="field"><span>插件版本</span><input ...${bind('pluginVersion')} /><small class="muted">x.y.z。发给别人之前改大一点，方便区分。</small></label>
       <label class="field"><span>说明</span><textarea rows="4" ...${bind('description')}></textarea></label>
+      <h3>发给别人时</h3>
+      <label class="field"
+        ><span>作者</span><input placeholder="你的网名或 GitHub 账号" ...${bind('authors')} /><small class="muted"
+          >写进插件，别人发现问题会找这里的人。多个作者用逗号隔开。会公开给拿到插件的人，不想公开就别写真名、邮箱和电话。</small
+        ></label
+      >
+      <label class="field"
+        ><span>许可证</span><input list="license-choices" ...${bind('license')} />
+        <datalist id="license-choices">${LICENSES.map(([id, note]) => html`<option value=${id}>${note}</option>`)}</datalist>
+        <small class="muted"
+          >别人能怎么用你的插件。${known ? `${known[0]}：${known[1]}。` : ''}只管你自己做的部分：游戏的名称、美术和数据不属于你，无论选哪个都只能非商业使用。</small
+        ></label
+      >
+      <label class="field"
+        ><span>反馈地址</span><input placeholder="https://…（可以不填）" ...${bind('homepage')} /><small class="muted"
+          >可选。别人去哪里找你，比如你的 GitHub 仓库或个人主页。要以 https:// 开头。</small
+        ></label
+      >
       ${error && html`<div class="error">${error}</div>`}
       <div class="actions"><button class="primary">保存</button>${saved && html`<span class="muted small">已保存</span>`}</div>
     </form>

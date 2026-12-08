@@ -60,6 +60,20 @@ test('导出：写入 plugins/，不覆盖别人的插件', async () => {
   assert.equal(built.manifest.versions[0], 'demo@B');
   assert.deepEqual(built.manifest.permissions, ['data.patch']);
   assert.deepEqual(JSON.parse(built.files['data/patch.json']).ops, [{ op: 'set', file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1500 }]);
+  // 没填作者：许可证用默认值，不写 authors，提示去工程设置
+  assert.equal(built.manifest.license, 'CC-BY-4.0');
+  assert.equal(built.manifest.authors, undefined);
+  assert.ok(built.warnings.some((w) => w.key === 'settings|authors'));
+  assert.match(built.files['README.md'], /作者没有填写/);
+  const signed = buildPlugin({ ...p, authors: ['小明', 'xiaohong'], license: 'CC0-1.0', homepage: 'https://example.com/me' }, inst);
+  assert.deepEqual(signed.manifest.authors, ['小明', 'xiaohong']);
+  assert.equal(signed.manifest.license, 'CC0-1.0');
+  assert.equal(signed.manifest.homepage, 'https://example.com/me');
+  assert.ok(!signed.warnings.some((w) => w.key === 'settings|authors'));
+  assert.match(signed.files['README.md'], /作者和维护者：小明、xiaohong/);
+  assert.match(signed.files['README.md'], /许可证：CC0-1\.0/);
+  assert.match(signed.files['README.md'], /请到 https:\/\/example\.com\/me 联系作者/);
+  assert.match(signed.files['README.md'], /不要报到原版仓库/);
   const dir = writePlugin(p, inst, built);
   assert.ok(ownedBy(dir, p.id));
   assert.ok(fs.existsSync(path.join(dir, 'plugin.json')));
@@ -101,6 +115,18 @@ test('编辑器服务：建工程、改数值、看改动清单', async () => {
     r = await call('POST', 'change', { file: 'bands', id: 'band_demo', path: ['nope'], value: 1 });
     assert.equal(r.status, 400);
     r = await call('POST', 'project', { pluginId: 'Bad Id' });
+    assert.equal(r.status, 400);
+    // 作者、许可证、反馈地址
+    r = await call('GET', 'state');
+    assert.deepEqual(r.body.project.authors, []);
+    assert.equal(r.body.project.license, 'CC-BY-4.0');
+    r = await call('POST', 'project', { authors: ' 小明，xiaohong、小明 ', license: ' ', homepage: 'https://example.com/me' });
+    assert.deepEqual(r.body.project.authors, ['小明', 'xiaohong']);
+    assert.equal(r.body.project.license, 'CC-BY-4.0');
+    assert.equal(r.body.project.homepage, 'https://example.com/me');
+    r = await call('POST', 'project', { homepage: 'javascript:alert(1)' });
+    assert.equal(r.status, 400);
+    r = await call('POST', 'project', { license: 'x'.repeat(101) });
     assert.equal(r.status, 400);
     // 只接受本机地址（fetch 不允许改 Host，用 http.request）
     const status = await new Promise((resolve, reject) => {

@@ -42,6 +42,8 @@ test('每类内容各改一个数值，原版检查通过', { skip, timeout: 180
       const form = typeof record.desc === 'string' ? literalMentions(record.desc, field.value)[0] : null;
       if (form) p = setText(p, { file: detail.file, id: row.id, replace: { from: form, to: `${form}（改）` } });
     }
+    // 作者、许可证、反馈地址也要过原版的清单检查
+    p = { ...p, authors: ['小明', 'xiaohong'], license: 'CC-BY-NC-4.0', homepage: 'https://example.com/me' };
     const built = buildPlugin(p, inst);
     assert.deepEqual(built.problems, [], version);
     assert.ok(built.ops.length >= 6, `${version}：${built.ops.length} 条操作`);

@@ -4,7 +4,14 @@
   "private": true,
   "description": "「卫戍协议：盟约」网页复刻的非官方内容编辑器，产出原版插件",
   "license": "GPL-3.0-or-later",
-  "author": "Stronghold Protocol Editor contributors",
+  "author": {
+    "name": "candicez03",
+    "url": "https://github.com/candicez03"
+  },
+  "homepage": "https://github.com/candicez03/Stronghold-Protocol-Editor#readme",
+  "bugs": {
+    "url": "https://github.com/candicez03/Stronghold-Protocol-Editor/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/candicez03/Stronghold-Protocol-Editor.git"

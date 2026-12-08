@@ -19,6 +19,7 @@ import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLU
 import { pathKey, getAt } from '../core/fields.js';
 import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
+import { addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES } from '../core/bonds.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const UI_DIR = path.join(ROOT, 'src', 'ui');
@@ -220,6 +221,71 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return rows;
   }
 
+  // ---- 新盟约 ----
+
+  function bondTables(project) {
+    const t = (f) => install.table(project.gameVersion, f);
+    const backups = t('backups');
+    return { chess: t('chess'), diy: backups.diy?.operators ?? {}, units: backups.units ?? {}, items: t('items'), bonds: t('bonds') };
+  }
+
+  /** 新建盟约时可以选的东西：商店干员、自选干员、势力、装备、官方图标。 */
+  function bondOptions(project) {
+    const { chess, diy, units, items } = bondTables(project);
+    const shop = new Map();
+    for (const r of Object.values(chess)) {
+      if (r.isDiy || !r.charId || r.isGolden) continue;
+      if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [] });
+    }
+    const diyList = Object.entries(diy).map(([charId, o]) => ({
+      charId,
+      name: o.name ?? charId,
+      rarity: o.rarity,
+      factions: o.powers ?? [],
+      obtainable: o.obtainable !== false,
+      hasTraitData: !!units[charId],
+    }));
+    const factions = new Map();
+    const touch = (id) => {
+      if (!factions.has(id)) factions.set(id, { id, label: FACTIONS[id] ?? null, shop: [], diy: [] });
+      return factions.get(id);
+    };
+    for (const o of shop.values()) if (o.faction) touch(o.faction).shop.push(o.charId);
+    for (const o of diyList) for (const f of o.factions) touch(f).diy.push(o.charId);
+    const icons = install.bondIcons();
+    const officialBonds = install.table(project.gameVersion, 'bonds');
+    return {
+      shop: [...shop.values()].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
+      diy: diyList.sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
+      factions: [...factions.values()].sort((a, b) => b.shop.length + b.diy.length - (a.shop.length + a.diy.length)),
+      items: Object.entries(items)
+        .filter(([, r]) => !r.isGolden)
+        .map(([id, r]) => ({ id, name: r.name, tier: r.tier, type: r.itemType }))
+        .sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0)),
+      icons: Object.keys(icons).map((key) => ({ key, name: officialBonds[key]?.name ?? null, url: `/api/bond-icon?key=${encodeURIComponent(key)}` })),
+      countModes: COUNT_MODES.map(({ id, label }) => ({ id, label })),
+    };
+  }
+
+  function bondView(project, key) {
+    const b = (project.bonds ?? []).find((x) => x.key === key);
+    if (!b) throw new HttpError(404, '找不到这个新盟约，可能已经删除了。');
+    const t = bondTables(project);
+    const itemName = (id) => t.items[id]?.name ?? id;
+    const check = checkBond(b, { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)) });
+    return { bond: b, recordId: bondRecordId(project.pluginId, b.key), generatedDesc: describeBond(b, itemName), ...check };
+  }
+
+  function bondRows(project) {
+    return (project.bonds ?? []).map((b) => ({
+      id: `new:${b.key}`,
+      name: b.name || '（没有名字）',
+      sub: `新盟约 · ${b.isCore ? '核心' : '附加'} · ${b.thresholds.join(' / ') || '?'} 人`,
+      isNew: true,
+      changes: 1,
+    }));
+  }
+
   function state() {
     const project = currentProject();
     return {
@@ -236,13 +302,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             description: project.description,
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
-            changes: project.changes.length,
+            changes: project.changes.length + (project.bonds?.length ?? 0),
           }
         : null,
     };
   }
 
-  /** @type {Record<string, (body: any, url: URL) => any>} */
+  /** @type {Record<string, (body: any, url: URL, res: import('node:http').ServerResponse) => any>} */
   const routes = {
     'GET /api/state': () => state(),
     'POST /api/install': async (body) => {
@@ -315,8 +381,10 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!KINDS[kind]) throw new HttpError(400, `不认识的类型：${kind}`);
       const counts = new Map();
       for (const c of p.changes) if (c.file === KINDS[kind].table) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
-      const rows = catalog(p.gameVersion).list(kind, url.searchParams.get('q') ?? '');
-      return { kind, rows: rows.map((r) => ({ ...r, changes: counts.get(r.id) ?? 0 })) };
+      const q = url.searchParams.get('q') ?? '';
+      const rows = catalog(p.gameVersion).list(kind, q);
+      const mine = kind === 'bond' ? bondRows(p).filter((r) => !q.trim() || `${r.name} ${r.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : [];
+      return { kind, rows: [...mine, ...rows.map((r) => ({ ...r, changes: counts.get(r.id) ?? 0 }))] };
     },
     'GET /api/record': async (_body, url) => {
       const p = requireProject();
@@ -364,13 +432,57 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/game/stop': () => game.stop(),
     'GET /api/changes': () => {
       const p = requireProject();
-      return { rows: changeList(p) };
+      const added = (p.bonds ?? []).map((b) => ({
+        key: `newbond|${b.key}`,
+        kind: 'bond',
+        kindLabel: '新盟约',
+        id: `new:${b.key}`,
+        name: b.name || '（没有名字）',
+        label: `${b.thresholds.join(' / ')} 人 · ${b.members.length + b.diyMembers.length} 名成员 · ${b.effects.length} 个效果`,
+        isNew: true,
+      }));
+      return { rows: [...added, ...changeList(p)] };
+    },
+    'GET /api/newbond/options': () => bondOptions(requireProject()),
+    'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),
+    'POST /api/newbond': (body) => {
+      const { project, bond } = addBond(requireProject(), body.init ?? {});
+      store.save(project);
+      return { state: state(), view: bondView(project, bond.key) };
+    },
+    'POST /api/newbond/update': (body) => {
+      const patch = { ...(body.patch ?? {}) };
+      if (patch.icon?.png) {
+        const problem = pngProblem(new Uint8Array(Buffer.from(String(patch.icon.png), 'base64')));
+        if (problem) throw new HttpError(400, `这张图片用不了：${problem}`);
+      }
+      let project;
+      try {
+        project = updateBond(requireProject(), String(body.key), patch);
+      } catch (err) {
+        throw new HttpError(404, err instanceof Error ? err.message : String(err));
+      }
+      store.save(project);
+      return { state: state(), view: bondView(project, String(body.key)) };
+    },
+    'POST /api/newbond/remove': (body) => {
+      const project = removeBond(requireProject(), String(body.key));
+      store.save(project);
+      return { state: state() };
+    },
+    'GET /api/bond-icon': (_body, url, res) => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      const file = install.bondIconFile(String(url.searchParams.get('key')));
+      if (!file) throw new HttpError(404, '这份原版还没有下载美术，看不到官方图标。');
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
+      res.end(fs.readFileSync(file));
+      return SENT;
     },
     'POST /api/export': async () => {
       const p = requireProject();
       const built = buildPlugin(p, install);
       if (built.problems.length) {
-        return { ok: false, written: false, problems: built.problems.map((x) => ({ code: 'EDITOR_CHANGE', level: 'problem', where: x.key, message: x.message, fix: '在改动清单里删掉或改正这一条。', detail: '' })), warnings: [] };
+        return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(bondIssue(w), 'warning')) };
       }
       let dir;
       try {
@@ -380,7 +492,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         throw err;
       }
       const result = await validatePlugin(install.root, dir);
-      return { ...result, written: true, dir, pluginId: p.pluginId, ops: built.ops.length };
+      const warnings = [...built.warnings.map((w) => editorIssue(bondIssue(w), 'warning')), ...result.warnings];
+      return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length };
     },
   };
 
@@ -399,8 +512,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const text = Buffer.concat(chunks).toString('utf8');
       body = text ? JSON.parse(text) : {};
     }
-    const out = await route(body, url);
-    send(res, 200, JSON.stringify(out), MIME['.json']);
+    const out = await route(body, url, res);
+    if (out !== SENT) send(res, 200, JSON.stringify(out), MIME['.json']);
   }
 
   function serveFile(res, file) {
@@ -475,6 +588,23 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
   };
 }
+
+/** 路由自己写完了响应（图片等）。 */
+const SENT = Symbol('sent');
+
+/** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分> 或改动的键。 */
+function editorIssue(x, level) {
+  const isBond = x.key.startsWith('newbond|');
+  return {
+    code: isBond ? 'EDITOR_BOND' : 'EDITOR_CHANGE',
+    level,
+    where: isBond ? `newbond.${x.key.split('|')[1]}.${x.key.split('|')[2]}` : x.key,
+    message: x.message,
+    fix: isBond ? '' : '在改动清单里删掉或改正这一条。',
+    detail: '',
+  };
+}
+const bondIssue = (w) => ({ key: `newbond|${w.bond}|${w.section}`, message: w.message });
 
 function send(res, status, body, type) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

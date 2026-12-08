@@ -1,8 +1,15 @@
-// 把工程导出成原版插件：plugin.json + data/patch.json，写进原版的 plugins/<插件 id>/。
+// 把工程导出成原版插件，写进原版的 plugins/<插件 id>/。
 // 只覆盖编辑器自己写过的文件夹（README.md 里有标记），绝不碰别人的插件。
+//
+//   data/records.json   新增的记录（新盟约）                      权限 data.add
+//   data/patch.json     数值和描述的修改、新盟约的成员              权限 data.patch
+//   data/operators.json 成员身上的盟约效果（特性，DSL 天赋）        权限 dsl、data.patch
+//   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
+//   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPatchOps } from '../core/project.js';
+import { buildBonds } from '../core/bonds.js';
 
 export const MARKER = 'sp-editor:project=';
 
@@ -20,7 +27,16 @@ export class ExportError extends Error {
  */
 export function buildPlugin(project, install) {
   const tableOf = (file) => install.table(project.gameVersion, file);
-  const { ops, problems } = toPatchOps(project, tableOf);
+  const patch = toPatchOps(project, tableOf);
+  const bonds = buildBonds(project, {
+    chess: tableOf('chess'),
+    backups: (project.bonds ?? []).length ? tableOf('backups') : {},
+    items: tableOf('items'),
+    bonds: tableOf('bonds'),
+    icons: install.bondIcons(),
+  });
+  const ops = [...patch.ops, ...bonds.ops];
+  const problems = [...patch.problems, ...bonds.problems.map((p) => ({ key: `newbond|${p.bond}|${p.section}`, message: p.message }))];
   const label = install.version(project.gameVersion).label;
   const manifest = {
     manifest: 2,
@@ -35,14 +51,39 @@ export function buildPlugin(project, install) {
     versions: [project.gameVersion],
     authors: ['Stronghold-Protocol-Editor'],
   };
-  /** @type {Record<string, string>} */
+  /** @type {Record<string, string | Buffer>} */
   const files = {};
-  if (ops.length) {
-    manifest.permissions = ['data.patch'];
-    manifest.data = ['data/patch.json'];
-    files['data/patch.json'] = `${JSON.stringify({ patch: 1, ops }, null, 2)}\n`;
+  const permissions = new Set();
+  const data = [];
+  const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
+  if (bonds.entries.length) {
+    permissions.add('data.add');
+    data.push('data/records.json');
+    files['data/records.json'] = json({ records: 1, entries: bonds.entries });
   }
-  files['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
+  if (ops.length) {
+    permissions.add('data.patch');
+    data.push('data/patch.json');
+    files['data/patch.json'] = json({ patch: 1, ops });
+  }
+  if (data.length) manifest.data = data;
+  if (bonds.operators.length) {
+    permissions.add('dsl').add('data.patch');
+    manifest.operators = ['data/operators.json'];
+    files['data/operators.json'] = json(bonds.operators);
+  }
+  if (bonds.dsl) {
+    permissions.add('dsl');
+    manifest.dsl = ['dsl/bonds.json'];
+    files['dsl/bonds.json'] = json(bonds.dsl);
+  }
+  if (Object.keys(bonds.icons).length) {
+    permissions.add('assets.add');
+    manifest.assets = { bonds: bonds.icons };
+    for (const [rel, b64] of Object.entries(bonds.pngs)) files[rel] = Buffer.from(b64, 'base64');
+  }
+  if (permissions.size) manifest.permissions = ['data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
+  files['plugin.json'] = json(manifest);
   files['README.md'] = [
     `# ${project.name}`,
     '',
@@ -52,7 +93,7 @@ export function buildPlugin(project, install) {
     `<!-- ${MARKER}${project.id} -->`,
     '',
   ].join('\n');
-  return { manifest, files, ops, problems };
+  return { manifest, files, ops, problems, warnings: bonds.warnings };
 }
 
 /** 文件夹是不是这个工程导出的。 */

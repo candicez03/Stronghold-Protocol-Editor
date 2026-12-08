@@ -1,0 +1,6 @@
+{
+ "bonds": {
+  "testShip": "/assets/bond/testShip.png",
+  "lateranoShip": "/assets/bond/lateranoShip.png"
+ }
+}

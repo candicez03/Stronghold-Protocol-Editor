@@ -10,6 +10,7 @@ import { buildPlugin } from '../src/server/exporter.js';
 import { validatePlugin } from '../src/server/validate.js';
 import { boundsFor } from '../src/server/bounds.js';
 import { newProject, setNumber, setText } from '../src/core/project.js';
+import { addBond, updateBond } from '../src/core/bonds.js';
 import { literalMentions } from '../src/core/desc.js';
 
 const GAME = process.env.SP_GAME_DIR;
@@ -42,6 +43,48 @@ test('每类内容各改一个数值，原版检查通过', { skip, timeout: 180
     const built = buildPlugin(p, inst);
     assert.deepEqual(built.problems, [], version);
     assert.ok(built.ops.length >= 6, `${version}：${built.ops.length} 条操作`);
+    const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-it-')), p.pluginId);
+    writeTo(dir, built.files);
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, `${version}：${JSON.stringify(result.problems, null, 2)}`);
+  }
+});
+
+test('新盟约（商店和自选成员、每档效果、借用官方图标和上传图标）原版检查通过', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const icon = fs.readFileSync(new URL('./fixtures/icon.png', import.meta.url)).toString('base64');
+  for (const version of inst.versions.map((v) => v.id)) {
+    const chess = inst.table(version, 'chess');
+    const backups = inst.table(version, 'backups');
+    const diy = backups.diy?.operators ?? {};
+    // 成员最多的势力：商店干员 + 自选干员
+    const count = new Map();
+    for (const r of Object.values(chess)) if (!r.isDiy && r.nationId) count.set(r.nationId, (count.get(r.nationId) ?? 0) + 1);
+    const nation = [...count].sort((a, b) => b[1] - a[1])[0][0];
+    const members = [...new Set(Object.values(chess).filter((r) => !r.isDiy && r.nationId === nation).map((r) => r.charId))];
+    const diyMembers = Object.keys(diy).filter((c) => (diy[c].powers ?? []).includes(nation)).slice(0, 4);
+    const item = Object.keys(inst.table(version, 'items'))[0];
+    let p = newProject({ id: 'it3', name: '新盟约', pluginId: 'sp-editor-bond', gameVersion: version });
+    for (const [i, extra] of [{ icon: { ref: Object.keys(inst.bondIcons())[0] } }, { icon: { png: icon } }].entries()) {
+      const added = addBond(p, {});
+      p = updateBond(added.project, added.bond.key, {
+        name: `编辑器测试${i + 1}`,
+        thresholds: [2, 4],
+        members,
+        diyMembers,
+        effects: [
+          { tier: 1, kind: 'stat', stat: 'atkPct', value: 0.2 },
+          { tier: 2, kind: 'stat', stat: 'aspd', value: 20 },
+          { tier: 1, kind: 'layers', value: 1 },
+          { tier: 2, kind: 'funds', value: 2 },
+          { tier: 2, kind: 'income', value: 1 },
+          { tier: 2, kind: 'item', item, round: 4 },
+        ],
+        ...extra,
+      });
+    }
+    const built = buildPlugin(p, inst);
+    assert.deepEqual(built.problems, [], version);
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-it-')), p.pluginId);
     writeTo(dir, built.files);
     const result = await validatePlugin(inst.root, dir);

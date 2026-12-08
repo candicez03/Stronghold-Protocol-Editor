@@ -2,6 +2,7 @@ import { h, render } from 'preact';
 import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { NewBondEditor, resetBondOptions } from './bonds.js';
 
 const html = htm.bind(h);
 
@@ -257,10 +258,21 @@ function EditorScreen({ state, setState }) {
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
-        <button class="ghost" onClick=${async () => setState(await api.closeProject())}>切换工程</button>
+        <button class="ghost" onClick=${async () => { resetBondOptions(); setState(await api.closeProject()); }}>切换工程</button>
       </header>
       <div class="body">
-        <${Sidebar} kinds=${state.kinds} kind=${kind} setKind=${(k) => setKind(k)} selected=${selected} onSelect=${(id) => go({ kind, id })} version=${listVersion} />
+        <${Sidebar}
+          kinds=${state.kinds}
+          kind=${kind}
+          setKind=${(k) => setKind(k)}
+          selected=${selected}
+          onSelect=${(id) => go({ kind, id })}
+          onNewBond=${async () => {
+            const out = await api.newBond();
+            onChanged(out.state);
+            go({ kind: 'bond', id: `new:${out.view.bond.key}`, focusKey: 'basic' });
+          }}
+          version=${listVersion} />
         <main class="detail">
           ${returnTo &&
           html`<div class="return-bar">
@@ -268,9 +280,16 @@ function EditorScreen({ state, setState }) {
             <button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${returnTo.panel === 'export' ? '检查结果' : '改动清单'}</button>
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
-          ${selected
-            ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged} />`
-            : html`<${Welcome} />`}
+          ${selected && selected.id.startsWith('new:')
+            ? html`<${NewBondEditor}
+                key=${selected.id}
+                bondKey=${selected.id.slice(4)}
+                focusSection=${focusKey}
+                onChanged=${onChanged}
+                onDeleted=${(next) => { onChanged(next); setSelected(null); }} />`
+            : selected
+              ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged} />`
+              : html`<${Welcome} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${panel === 'export' &&
@@ -285,11 +304,12 @@ function Welcome() {
   return html`<div class="welcome">
     <h2>从左边选一项开始</h2>
     <p>每个数值旁边都有官方值。改过的数值会标出来，可以单独恢复原版。</p>
+    <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」。</p>
     <p>改完点「导出到游戏」：编辑器会生成插件，放进原版的 <code>plugins/</code>，并用原版自己的检查器检查。</p>
   </div>`;
 }
 
-function Sidebar({ kinds, kind, setKind, selected, onSelect, version }) {
+function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, version }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(null);
@@ -312,12 +332,13 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, version }) {
         ${kinds.map((k) => html`<button class=${k.kind === kind ? 'active' : ''} onClick=${() => setKind(k.kind)}>${k.label}</button>`)}
       </div>
       <input class="search" type="search" placeholder="搜索名字、描述…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
+      ${kind === 'bond' && html`<button class="new-item" onClick=${onNewBond}>＋ 新建盟约</button>`}
       ${error && html`<div class="error small">${error}</div>`}
       <ul class="list">
         ${rows.map(
           (r) => html`<li>
             <button class=${`row ${selected?.kind === kind && selected?.id === r.id ? 'selected' : ''}`} onClick=${() => onSelect(r.id)}>
-              <span class="name">${r.name}${r.changes > 0 && html`<span class="dot" title=${`${r.changes} 处改动`}></span>`}</span>
+              <span class="name">${r.name}${r.isNew ? html`<span class="chip tiny">新</span>` : r.changes > 0 && html`<span class="dot" title=${`${r.changes} 处改动`}></span>`}</span>
               <span class="sub">${r.sub}</span>
             </button>
           </li>`,
@@ -531,7 +552,14 @@ function ChangesPanel({ onClose, onJump, onChanged, version }) {
     ${rows &&
     html`<ul class="changes">
       ${rows.map(
-        (r) => html`<li class=${r.missing ? 'missing' : ''}>
+        (r) => r.isNew
+          ? html`<li>
+              <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: null }, r.name)}>
+                <span class="muted small">${r.kindLabel}</span> ${r.name}
+              </button>
+              <div class="muted small">${r.label}</div>
+            </li>`
+          : html`<li class=${r.missing ? 'missing' : ''}>
           <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: fieldKeyOf(r.key) }, `${r.name} · ${r.label}`)}>
             <span class="muted small">${r.kindLabel}</span> ${r.name}
           </button>
@@ -598,7 +626,12 @@ const FILE_KIND = { bonds: 'bond', bands: 'band', enemies: 'enemy', items: 'item
 /** 检查结果里的位置（bonds.yanShip.buffs[0].bb.atk_base）→ 可以跳转的记录。 */
 function targetOf(where) {
   const m = /^([a-z]+)\.([A-Za-z0-9_@-]+)(?:\.(.*))?$/.exec(String(where || ''));
-  if (!m || !FILE_KIND[m[1]]) return null;
+  if (!m) return null;
+  // 编辑器自己检查新盟约：newbond.<key>.<哪一部分>
+  if (m[1] === 'newbond') return { kind: 'bond', id: `new:${m[2]}`, focusKey: m[3] ?? null };
+  if (!FILE_KIND[m[1]]) return null;
+  // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
+  if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };
   return { kind: FILE_KIND[m[1]], id: m[2], focusKey: null };
 }
 

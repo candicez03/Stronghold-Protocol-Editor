@@ -1,0 +1,30 @@
+{
+ "units": {
+  "char_c": {
+   "name": "丙"
+  }
+ },
+ "diy": {
+  "operators": {
+   "char_c": {
+    "name": "丙",
+    "rarity": 6,
+    "powers": [
+     "laterano"
+    ],
+    "obtainable": true,
+    "bonds": []
+   },
+   "char_d": {
+    "name": "丁",
+    "rarity": 5,
+    "powers": [
+     "laterano",
+     "rhodes"
+    ],
+    "obtainable": true,
+    "bonds": []
+   }
+  }
+ }
+}

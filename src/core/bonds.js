@@ -6,8 +6,14 @@
 //   - 战斗效果：给成员加「特性」，DSL 天赋带 bondActive 条件（盟约达到第几档才生效），保留官方技能和特性
 //   - 备战效果：一份 dsl 文件的 meta.on，funds / layers / gainItem，同样带 bondActive 条件
 //   - 图标：assets.bonds[盟约 id]，借用一个官方盟约的图标（ref）或者上传的 PNG
+//   - 召唤物出场、寒风：原版的数据和 DSL 做不到，生成一段沙箱脚本（script.js）
 
-/** @typedef {{ id: string, tier: number, kind: string, stat?: string, value?: number, item?: string, round?: number }} BondEffect */
+import { summonRecordId, ATTACK_STYLES } from './summons.js';
+
+/**
+ * @typedef {{ id: string, tier: number, kind: string, stat?: string, value?: number, item?: string, round?: number,
+ *   summon?: string, count?: number, interval?: number, duration?: number }} BondEffect
+ */
 /**
  * @typedef {{ key: string, name: string, desc: string, autoDesc: boolean, thresholds: number[], countMode: string, isCore: boolean,
  *   members: string[], diyMembers: string[], effects: BondEffect[], icon: { ref?: string, png?: string } | null }} NewBond
@@ -28,9 +34,11 @@ export const BOND_STATS = Object.freeze({
   aspd: { label: '攻击速度', pct: false, max: 200 },
 });
 
-/** 效果种类。battle：战斗里对成员生效；prep：备战阶段生效。 */
+/** 效果种类。battle：战斗里对成员生效；prep：备战阶段生效；script：要用原版的沙箱脚本实现（见 script.js）。 */
 export const EFFECT_KINDS = Object.freeze({
   stat: { label: '成员属性提升', side: 'battle' },
+  summon: { label: '战斗开始时出现召唤物', side: 'script' },
+  coldWind: { label: '寒风：每隔几秒让全场敌人寒冷', side: 'script' },
   funds: { label: '每回合开始获得资金', side: 'prep' },
   income: { label: '每回合收入增加', side: 'prep' },
   layers: { label: '每回合开始本盟约层数增加', side: 'prep' },
@@ -122,8 +130,19 @@ export function normalizeBond(b) {
 
 function normalizeEffect(e, i) {
   const out = { id: String(e.id || `e${i + 1}`), tier: Math.max(1, Math.trunc(Number(e.tier) || 1)), kind: e.kind };
+  const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+  if (e.kind === 'summon') {
+    out.summon = String(e.summon ?? '');
+    out.count = Math.trunc(num(e.count, 1));
+    return out;
+  }
+  if (e.kind === 'coldWind') {
+    out.interval = num(e.interval, 10);
+    out.duration = num(e.duration, 3);
+    return out;
+  }
   if (e.kind === 'stat') out.stat = BOND_STATS[e.stat] ? e.stat : 'atkPct';
-  if (e.kind !== 'item') out.value = Number.isFinite(Number(e.value)) ? Number(e.value) : 0;
+  if (e.kind !== 'item') out.value = num(e.value, 0);
   if (e.kind === 'item') {
     out.item = String(e.item ?? '');
     out.round = Math.max(1, Math.trunc(Number(e.round) || 1));
@@ -132,7 +151,9 @@ function normalizeEffect(e, i) {
 }
 
 /** 效果的白话，例如「攻击力 +20%」「每回合开始获得 2 资金」。 */
-export function effectText(e, itemName = (id) => id) {
+export function effectText(e, itemName = (id) => id, summonName = (key) => key) {
+  if (e.kind === 'summon') return `战斗开始时出现${e.count > 1 ? `${e.count}个` : ''}「${summonName(e.summon)}」`;
+  if (e.kind === 'coldWind') return `战斗中每${e.interval}秒刮一次寒风，所有敌人寒冷${e.duration}秒（再次寒冷会冻结）`;
   if (e.kind === 'stat') {
     const s = BOND_STATS[e.stat];
     const v = s.pct ? `${round(e.value * 100)}%` : `${round(e.value)}`;
@@ -151,14 +172,14 @@ const round = (n) => Math.round(n * 1000) / 1000;
  * 按效果生成盟约描述（官方的写法：「<在场3名不同【X】干员>…」）。
  * @param {NewBond} b
  */
-export function describeBond(b, itemName) {
+export function describeBond(b, itemName, summonName) {
   const mode = COUNT_MODES.find((m) => m.id === b.countMode) ?? COUNT_MODES[0];
   const lines = [];
   b.thresholds.forEach((n, i) => {
     const list = b.effects.filter((e) => e.tier === i + 1);
     if (!list.length) return;
     const battle = list.filter((e) => e.kind === 'stat').map((e) => effectText(e, itemName));
-    const prep = list.filter((e) => e.kind !== 'stat').map((e) => effectText(e, itemName));
+    const prep = list.filter((e) => e.kind !== 'stat').map((e) => effectText(e, itemName, summonName));
     const parts = [];
     if (battle.length) parts.push(`【${b.name}】干员${battle.join('，')}`);
     parts.push(...prep);
@@ -175,7 +196,8 @@ function traitLine(b, e) {
 /**
  * 检查一个新盟约。problems 会导致不能导出；warnings 只是提醒。
  * @param {NewBond} b
- * @param {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>, officialNames: Set<string> }} ctx
+ * @param {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>, officialNames: Set<string>,
+ *   summons?: { key: string, name: string }[] }} ctx summons：工程里的新召唤物
  */
 export function checkBond(b, ctx) {
   const problems = [];
@@ -201,7 +223,13 @@ export function checkBond(b, ctx) {
   if (!b.effects.length) warnings.push(at('effects', '还没有任何效果：盟约会显示出来，但激活后什么也不发生。'));
   for (const e of b.effects) {
     if (e.tier > b.thresholds.length) problems.push(at('effects', `「${effectText(e)}」挂在不存在的第 ${e.tier} 档上。`));
-    if (e.kind === 'stat') {
+    if (e.kind === 'summon') {
+      if (!(ctx.summons ?? []).some((x) => x.key === e.summon)) problems.push(at('effects', '「战斗开始时出现召唤物」还没有选召唤物，或者选的召唤物已经删掉了。'));
+      if (!Number.isInteger(e.count) || e.count < 1 || e.count > 3) problems.push(at('effects', '每次出现的召唤物数量要是 1 到 3。'));
+    } else if (e.kind === 'coldWind') {
+      if (!(e.interval >= 1 && e.interval <= 60)) problems.push(at('effects', '寒风的间隔要在 1 到 60 秒之间。'));
+      if (!(e.duration > 0 && e.duration <= 30)) problems.push(at('effects', '寒冷的时间要在 0 到 30 秒之间。'));
+    } else if (e.kind === 'stat') {
       const s = BOND_STATS[e.stat];
       if (!(e.value > 0) || e.value > s.max) problems.push(at('effects', `${s.label}的提升要在 0 到 ${s.pct ? `${s.max * 100}%` : s.max} 之间。`));
     } else if (e.kind === 'item') {
@@ -221,7 +249,7 @@ export function checkBond(b, ctx) {
 
 /**
  * 工程里所有新盟约 → 插件的几部分。
- * @param {{ pluginId: string, bonds?: NewBond[] }} project
+ * @param {{ pluginId: string, bonds?: NewBond[], summons?: import('./summons.js').NewSummon[] }} project
  * @param {{ chess: Record<string, any>, backups: any, items: Record<string, any>, bonds: Record<string, any>, icons?: Record<string, string> }} tables
  *   这个游戏版本的官方数据；icons 是原版美术清单里的盟约图标
  */
@@ -229,8 +257,12 @@ export function buildBonds(project, tables) {
   const bonds = project.bonds ?? [];
   const diy = tables.backups?.diy?.operators ?? {};
   const units = tables.backups?.units ?? {};
-  const ctx = { chess: tables.chess, diy, units, items: tables.items, officialNames: new Set(Object.values(tables.bonds).map((r) => r.name)) };
+  const summons = project.summons ?? [];
+  const ctx = { chess: tables.chess, diy, units, items: tables.items, officialNames: new Set(Object.values(tables.bonds).map((r) => r.name)), summons };
   const itemName = (id) => tables.items[id]?.name ?? id;
+  const summonName = (key) => summons.find((x) => x.key === key)?.name ?? key;
+  /** @type {{ summons: import('./script.js').SummonRule[], winds: import('./script.js').WindRule[] }} */
+  const script = { summons: [], winds: [] };
   const entries = [];
   const ops = [];
   /** @type {Map<string, { talents: object[], lines: string[] }>} charId → 特性 */
@@ -247,7 +279,7 @@ export function buildBonds(project, tables) {
     warnings.push(...check.warnings);
     if (check.problems.length) continue;
     const id = bondRecordId(project.pluginId, b.key);
-    const desc = b.autoDesc || !b.desc.trim() ? describeBond(b, itemName) || b.name : b.desc;
+    const desc = b.autoDesc || !b.desc.trim() ? describeBond(b, itemName, summonName) || b.name : b.desc;
     entries.push({ file: 'bonds', id, value: { name: b.name, desc, thresholds: b.thresholds, countMode: b.countMode, isCore: b.isCore } });
     for (const r of Object.values(tables.chess)) {
       if (!r.isDiy && b.members.includes(r.charId)) ops.push({ op: 'append', file: 'chess', id: r.chessId, path: ['bonds'], value: [id] });
@@ -263,6 +295,11 @@ export function buildBonds(project, tables) {
           traits.get(c).talents.push(talent);
           traits.get(c).lines.push(traitLine(b, e));
         }
+      } else if (e.kind === 'summon') {
+        const s = summons.find((x) => x.key === e.summon);
+        script.summons.push({ bond: id, tier: e.tier, token: summonRecordId(project.pluginId, e.summon), count: e.count, ranged: !!ATTACK_STYLES[s?.style]?.ranged });
+      } else if (e.kind === 'coldWind') {
+        script.winds.push({ bond: id, tier: e.tier, interval: e.interval, duration: e.duration });
       } else if (e.kind === 'funds') prep.push({ when: 'roundStart', if: guard(e.tier), do: [{ funds: { amount: e.value } }] });
       else if (e.kind === 'income') prep.push({ when: 'income', if: guard(e.tier), do: [{ funds: { amount: e.value } }] });
       else if (e.kind === 'layers') prep.push({ when: 'roundStart', if: guard(e.tier), do: [{ layers: { amount: e.value, bond: id } }] });
@@ -279,7 +316,8 @@ export function buildBonds(project, tables) {
   }
   const operators = [...traits].map(([charId, t]) => ({ op: 1, charId, trait: { desc: t.lines.join('\n'), dsl: { dsl: 1, talents: t.talents } } }));
   const dsl = prep.length ? { dsl: 1, pluginId: project.pluginId, meta: { key: `effect:${project.pluginId}:bonds`, on: prep } } : null;
-  return { entries, ops, operators, dsl, icons, pngs, problems, warnings };
+  const hasScript = script.summons.length > 0 || script.winds.length > 0;
+  return { entries, ops, operators, dsl, icons, pngs, problems, warnings, script: hasScript ? script : null };
 }
 
 /** 在工程里新建 / 修改 / 删除新盟约（返回新的工程对象）。 */

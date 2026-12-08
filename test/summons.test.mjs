@@ -1,0 +1,136 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { addSummon, updateSummon, removeSummon, normalizeSummon, buildSummons, summonRecordId, ATTACK_STYLES } from '../src/core/summons.js';
+import { addBond, updateBond, buildBonds } from '../src/core/bonds.js';
+import { simScript } from '../src/core/script.js';
+import { newProject } from '../src/core/project.js';
+import { openInstall } from '../src/server/install.js';
+import { buildPlugin } from '../src/server/exporter.js';
+import { createEditor } from '../src/server/app.js';
+
+const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
+const ICON = fs.readFileSync(new URL('./fixtures/icon.png', import.meta.url)).toString('base64');
+
+test('normalizeSummon：属性夹在范围里，不攻击的召唤物攻击力是 0', () => {
+  const s = normalizeSummon({ key: 's1', name: 'x', style: 'wall', stats: { maxHp: 999999, atk: 500, bat: 0.01, res: 'x' } });
+  assert.equal(s.stats.maxHp, 50000);
+  assert.equal(s.stats.atk, 0);
+  assert.equal(s.stats.bat, 0.2);
+  assert.equal(s.stats.res, 0);
+  assert.equal(normalizeSummon({ key: 's1', style: 'nope' }).style, 'melee');
+});
+
+test('buildSummons：完整的召唤物记录，借用官方外观只写引用，上传的图片进插件', () => {
+  let p = newProject({ id: 'p', name: 't', pluginId: 'my-plugin', gameVersion: 'v' });
+  const a = addSummon(p, {});
+  p = updateSummon(a.project, a.summon.key, { name: '冰淇淋机', style: 'arts', stats: { maxHp: 4000 }, look: { ref: 'token_demo' } });
+  const b = addSummon(p, {});
+  p = updateSummon(b.project, b.summon.key, { name: '第二个', look: { png: ICON } });
+  const out = buildSummons(p, { looks: { token_demo: {} } });
+  assert.deepEqual(out.problems, []);
+  const [first, second] = out.entries;
+  assert.equal(first.id, summonRecordId('my-plugin', 's1'));
+  assert.equal(first.value.kind, 'summon');
+  assert.equal(first.value.dmgType, 'arts');
+  assert.equal(first.value.stats.maxHp, 4000);
+  assert.deepEqual(first.value.assets, { avatar: 'token_demo', spine: 'token_demo' });
+  assert.equal(first.value.variants, undefined);
+  assert.deepEqual(second.value.assets, { avatar: second.id, spine: second.id });
+  assert.deepEqual(out.looks, { [second.id]: { avatar: 'assets/summons/s2.png' } });
+  assert.equal(out.pngs['assets/summons/s2.png'], ICON);
+  // 还没选外观：提醒
+  const c = addSummon(p, {});
+  assert.ok(buildSummons(c.project, { looks: {} }).warnings.some((w) => /外观/.test(w.message)));
+});
+
+test('新盟约的召唤物和寒风效果 → 脚本规则；脚本里写着这些规则', () => {
+  let p = newProject({ id: 'p', name: 't', pluginId: 'my-plugin', gameVersion: 'v' });
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, { name: '冰淇淋机', style: 'ranged' });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '拉特兰', thresholds: [3, 6], members: ['char_a'],
+    effects: [{ tier: 2, kind: 'summon', summon: 's1', count: 2 }, { tier: 2, kind: 'coldWind', interval: 8, duration: 3 }],
+  });
+  const tables = { chess: { a1: { chessId: 'a1', charId: 'char_a', bonds: [] } }, backups: {}, items: {}, bonds: {} };
+  const out = buildBonds(p, tables);
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.script.summons, [{ bond: 'bond_x_my_plugin_b1', tier: 2, token: 'token_x_my_plugin_s1', count: 2, ranged: true }]);
+  assert.deepEqual(out.script.winds, [{ bond: 'bond_x_my_plugin_b1', tier: 2, interval: 8, duration: 3 }]);
+  assert.match(out.entries[0].value.desc, /战斗开始时出现2个「冰淇淋机」/);
+  const src = simScript(out.script);
+  assert.match(src, /export default function setup\(sp\)/);
+  assert.match(src, /"token": "token_x_my_plugin_s1"/);
+  // 原版沙箱的词法检查拒绝的写法一个都没有
+  const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  for (const bad of [/\bDate\b/, /Math\.random/, /localeCompare/, /\*\*/, /\beval\b/, /\bimport\(/, /\brequire\b/, /globalThis/, /\bprocess\b/]) assert.doesNotMatch(code, bad);
+  // 召唤物删掉以后，效果变成问题
+  const broken = updateBond(p, 'b1', { effects: [{ tier: 2, kind: 'summon', summon: 'gone', count: 1 }] });
+  assert.ok(buildBonds(broken, tables).problems.some((x) => /召唤物/.test(x.message)));
+});
+
+let tmp;
+let game;
+before(() => {
+  tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-summons-'));
+  game = path.join(tmp, 'game');
+  fs.cpSync(FIXTURE, game, { recursive: true });
+});
+after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+test('导出：有召唤物出场时插件是 script 类型，带 sim/index.js 和 sim.code 权限', async () => {
+  const inst = await openInstall(game);
+  let p = newProject({ id: 'e1', name: '导出', pluginId: 'my-plugin', gameVersion: 'demo@B' });
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, { name: '冰淇淋机', look: { png: ICON } });
+  let built = buildPlugin(p, inst);
+  // 只有召唤物、没有盟约用它：不需要脚本
+  assert.equal(built.manifest.class, 'content');
+  assert.deepEqual(built.manifest.assets, { tokens: { token_x_my_plugin_s1: { avatar: 'assets/summons/s1.png' } } });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, { name: '拉特兰', thresholds: [2], members: ['char_a'], effects: [{ tier: 1, kind: 'summon', summon: 's1', count: 1 }] });
+  built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.equal(built.manifest.class, 'script');
+  assert.deepEqual(built.manifest.entry, { sim: 'sim/index.js' });
+  assert.equal(built.manifest.permissions[0], 'sim.code');
+  assert.ok(built.files['sim/index.js'].includes('token_x_my_plugin_s1'));
+  assert.equal(JSON.parse(built.files['data/records.json']).entries.map((e) => e.file).join(','), 'bonds,tokens');
+});
+
+test('接口：新建召唤物、列表、被盟约用着时不能删', async () => {
+  const editor = await createEditor({ dataDir: path.join(tmp, 'data-api'), gameDir: game, port: 0 });
+  const call = async (method, p, body) => {
+    const res = await fetch(`http://127.0.0.1:${editor.port}/api/${p}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+    return data;
+  };
+  try {
+    await call('POST', 'projects', { name: '召唤物接口', gameVersion: 'demo@B' });
+    const opts = await call('GET', 'newsummon/options');
+    assert.deepEqual(opts.styles.map((x) => x.id), Object.keys(ATTACK_STYLES));
+    const created = await call('POST', 'newsummon', {});
+    const key = created.view.summon.key;
+    let out = await call('POST', 'newsummon/update', { key, patch: { name: '冰淇淋机', stats: { atk: 777 } } });
+    assert.equal(out.view.summon.stats.atk, 777);
+    assert.equal(out.view.summon.stats.maxHp, 3000);
+    const list = await call('GET', 'list?kind=token');
+    assert.equal(list.rows[0].id, `new:${key}`);
+    const bond = await call('POST', 'newbond', {});
+    out = await call('POST', 'newbond/update', { key: bond.view.bond.key, patch: { effects: [{ tier: 1, kind: 'summon', summon: key, count: 1 }] } });
+    assert.deepEqual(out.view.summons, [{ key, name: '冰淇淋机' }]);
+    await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /还在用/.test(e.message));
+    const view = await call('GET', `newsummon?key=${key}`);
+    assert.equal(view.usedBy.length, 1);
+    await call('POST', 'newbond/remove', { key: bond.view.bond.key });
+    out = await call('POST', 'newsummon/remove', { key });
+    assert.equal(out.state.project.changes, 0);
+  } finally {
+    await editor.close();
+  }
+});

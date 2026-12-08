@@ -2,6 +2,7 @@
 // 结果以 JSON 写到标准输出。放在子进程里，是因为原版模块有进程级的状态（数据单例、数值界限）。
 //
 //   node validate-child.mjs <原版目录> <插件文件夹>
+import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -12,6 +13,12 @@ try {
   process.chdir(gameDir);
   const { checkGameplayFolder } = await load('server/studio/gameplayCheck.js');
   const { describeIssue } = await load('shared/plugins/errors.js');
+  // 脚本插件要有 plugin.lock.json（每个文件的 SHA-256），原版才会运行它：用原版自己的打包工具写
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
+  if (manifest.class === 'script') {
+    const { packPlugin } = await load('server/plugins/pack.js');
+    packPlugin(path.resolve(pluginDir));
+  }
   const result = checkGameplayFolder(path.resolve(pluginDir), { strict: false, updateLock: false });
   const words = (p, level) => {
     const d = describeIssue({ code: p.code, level, text: p.message, params: p.params, file: p.path }, 'zh');

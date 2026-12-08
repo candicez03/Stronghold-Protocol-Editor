@@ -11,6 +11,8 @@ import { validatePlugin } from '../src/server/validate.js';
 import { boundsFor } from '../src/server/bounds.js';
 import { newProject, setNumber, setText } from '../src/core/project.js';
 import { addBond, updateBond } from '../src/core/bonds.js';
+import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
+import { execFileSync } from 'node:child_process';
 import { literalMentions } from '../src/core/desc.js';
 
 const GAME = process.env.SP_GAME_DIR;
@@ -89,6 +91,58 @@ test('新盟约（商店和自选成员、每档效果、借用官方图标和�
     writeTo(dir, built.files);
     const result = await validatePlugin(inst.root, dir);
     assert.equal(result.ok, true, `${version}：${JSON.stringify(result.problems, null, 2)}`);
+  }
+});
+
+test('新召唤物：6 档时战斗开始出现、刮寒风（原版检查通过，并在原版的战斗引擎里实际跑一场）', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本跑战斗
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1);
+  let p = newProject({ id: 'it4', name: '召唤物', pluginId: 'sp-editor-summon', gameVersion: version });
+  const icon = fs.readFileSync(new URL('./fixtures/icon.png', import.meta.url)).toString('base64');
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, { name: '冰淇淋机', style: 'melee', stats: { maxHp: 3456, atk: 321 }, look: { png: icon } });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '编辑器测试', thresholds: [1, 2], members: [member.charId],
+    effects: [{ tier: 2, kind: 'summon', summon: s.summon.key, count: 1 }, { tier: 2, kind: 'coldWind', interval: 2, duration: 1 }],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.equal(built.manifest.class, 'script');
+  const bondId = 'bond_x_sp_editor_summon_b1';
+  const token = summonRecordId(p.pluginId, s.summon.key);
+  // 放进原版的 plugins/，加一个只在这里用的战斗测试（导出的插件里没有它）
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+test('召唤物和寒风', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  for (const [tier, want] of [[2, 1], [1, 0]]) {
+    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: true, tier } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
+    h.run(4);
+    const toks = h.b.allyUnits.filter((u) => u.kind === 'token' && u.defId === ${JSON.stringify(token)});
+    assert.equal(toks.length, want, 'tier ' + tier);
+    const winds = h.eventsOf('fx').filter((e) => JSON.stringify(e).includes('coldWind')).length;
+    if (want) { assert.equal(toks[0].s.maxHp, 3456); assert.equal(toks[0].s.atk, 321); assert.ok(winds >= 1, 'cold wind'); }
+    else assert.equal(winds, 0);
+  }
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    assert.ok(fs.existsSync(path.join(dir, 'plugin.lock.json')));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

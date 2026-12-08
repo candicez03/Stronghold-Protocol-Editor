@@ -28,7 +28,12 @@ export function resetBondOptions() {
 export const factionName = (f) => (f.label ? f.label : f.id);
 export const iconLabel = (icon) => icon.name ?? FACTIONS[icon.key.replace(/Ship$/, '')] ?? icon.key;
 
-export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted }) {
+/**
+ * @param {{ bondKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
+ *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
+ *   createSummon：新建一个召唤物并返回 key；openSummon：跳到召唤物页
+ */
+export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -79,7 +84,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted }) {
       ${error && html`<div class="error">${error}</div>`}
       <${BasicSection} b=${b} save=${save} options=${options} issues=${issues('basic')} />
       <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} />
-      <${EffectsSection} b=${b} save=${save} options=${options} issues=${issues('effects')} />
+      <${EffectsSection} b=${b} save=${save} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} issues=${issues('effects')} />
       <${DescSection} b=${b} view=${view} save=${save} />
       <section class="danger-zone">
         <button class="ghost" onClick=${remove}>删除这个新盟约</button>
@@ -191,7 +196,7 @@ function IconImage({ icon }) {
 }
 
 /** 把用户选的图片画到画布上，缩到 256 像素以内，存成 8 位 RGBA 的 PNG（原版要求的格式），返回 base64。 */
-async function toIconPng(file) {
+export async function toIconPng(file) {
   if (file.size > 20 * 1024 * 1024) throw new Error('图片太大了。');
   const url = URL.createObjectURL(file);
   try {
@@ -287,14 +292,16 @@ function MembersSection({ b, save, options, issues }) {
 
 // ---- 效果：每一档达到时发生什么 ----
 
-const KIND_ORDER = ['stat', 'funds', 'income', 'layers', 'item'];
+const KIND_ORDER = ['stat', 'summon', 'coldWind', 'funds', 'income', 'layers', 'item'];
 
-function EffectsSection({ b, save, options, issues }) {
+function EffectsSection({ b, save, options, summons, createSummon, openSummon, issues }) {
   const setEffects = (effects) => save({ effects });
   const add = (tier, kind) => {
     const id = `e${Date.now().toString(36)}`;
     const e = { id, tier, kind };
     if (kind === 'stat') Object.assign(e, { stat: 'atkPct', value: 0.1 });
+    else if (kind === 'summon') Object.assign(e, { summon: summons[0]?.key ?? '', count: 1 });
+    else if (kind === 'coldWind') Object.assign(e, { interval: 10, duration: 3 });
     else if (kind === 'item') Object.assign(e, { item: options?.items[0]?.id ?? '', round: 1 });
     else e.value = 1;
     setEffects([...b.effects, e]);
@@ -303,7 +310,8 @@ function EffectsSection({ b, save, options, issues }) {
   const remove = (id) => setEffects(b.effects.filter((e) => e.id !== id));
   return html`<section data-section="effects">
     <h3>效果</h3>
-    <p class="muted small">「成员属性提升」在战斗里对盟约成员生效（官方技能和特性都保留）；其余几种在备战阶段生效。</p>
+    <p class="muted small">「成员属性提升」在战斗里对盟约成员生效（官方技能和特性都保留）；资金、收入、层数、装备在备战阶段生效。
+      召唤物和寒风要用原版的「脚本（沙箱）」插件实现：编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。</p>
     <${Issues} list=${issues} />
     ${b.thresholds.length === 0 && html`<p class="muted">先在上面添加人数档位。</p>`}
     ${b.thresholds.map((n, i) => {
@@ -312,7 +320,10 @@ function EffectsSection({ b, save, options, issues }) {
       return html`<div class="tier">
         <h4>${n} 人时</h4>
         ${list.length === 0 && html`<p class="muted small">这一档还没有效果。</p>`}
-        ${list.map((e) => html`<${EffectRow} key=${e.id} e=${e} options=${options} onChange=${(p) => change(e.id, p)} onRemove=${() => remove(e.id)} />`)}
+        ${list.map((e) => html`<${EffectRow} key=${e.id} e=${e} options=${options} summons=${summons}
+          onNewSummon=${async () => { const key = await createSummon(); await change(e.id, { summon: key }); openSummon(key); }}
+          openSummon=${openSummon}
+          onChange=${(p) => change(e.id, p)} onRemove=${() => remove(e.id)} />`)}
         <span class="input-row">
           <select value="" onChange=${(ev) => { const k = ev.currentTarget.value; ev.currentTarget.value = ''; if (k) add(tier, k); }}>
             <option value="">＋ 添加效果…</option>
@@ -324,10 +335,31 @@ function EffectsSection({ b, save, options, issues }) {
   </section>`;
 }
 
-function EffectRow({ e, options, onChange, onRemove }) {
+function EffectRow({ e, options, summons, onNewSummon, openSummon, onChange, onRemove }) {
   const itemName = (id) => options?.items.find((i) => i.id === id)?.name ?? id;
+  const summonName = (key) => summons.find((s) => s.key === key)?.name ?? '（未选择）';
   let controls;
-  if (e.kind === 'stat') {
+  if (e.kind === 'summon') {
+    controls = html`
+      <span>战斗开始时出现</span>
+      <input class="short" type="number" min="1" max="3" value=${e.count} onChange=${(ev) => onChange({ count: Math.trunc(Number(ev.currentTarget.value)) })} />
+      <span>个</span>
+      ${summons.length
+        ? html`<select value=${e.summon} onChange=${(ev) => onChange({ summon: ev.currentTarget.value })}>
+            ${!summons.some((s) => s.key === e.summon) && html`<option value="">选择召唤物…</option>`}
+            ${summons.map((s) => html`<option value=${s.key}>${s.name}</option>`)}
+          </select>`
+        : html`<span class="muted small">还没有召唤物</span>`}
+      ${summons.some((s) => s.key === e.summon) && html`<button class="small" onClick=${() => openSummon(e.summon)}>编辑召唤物</button>`}
+      <button class="small" onClick=${onNewSummon}>新建召唤物…</button>`;
+  } else if (e.kind === 'coldWind') {
+    controls = html`
+      <span>每</span>
+      <input class="short" type="number" min="1" max="60" value=${e.interval} onChange=${(ev) => onChange({ interval: Number(ev.currentTarget.value) })} />
+      <span>秒刮一次寒风，所有敌人寒冷</span>
+      <input class="short" type="number" min="0.5" max="30" step="0.5" value=${e.duration} onChange=${(ev) => onChange({ duration: Number(ev.currentTarget.value) })} />
+      <span>秒</span>`;
+  } else if (e.kind === 'stat') {
     const s = BOND_STATS[e.stat];
     const shown = s.pct ? Math.round(e.value * 1000) / 10 : e.value;
     controls = html`
@@ -352,7 +384,7 @@ function EffectRow({ e, options, onChange, onRemove }) {
   }
   return html`<div class="effect-row">
     <span class="input-row">${controls}</span>
-    <span class="muted small">${effectText(e, itemName)}</span>
+    <span class="muted small">${effectText(e, itemName, summonName)}</span>
     <button class="ghost small" onClick=${onRemove}>删除</button>
   </div>`;
 }

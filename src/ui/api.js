@@ -58,4 +58,9 @@ export const api = {
   roomFrp: (settings) => request('POST', 'room/frp', settings),
   roomMirror: (on) => request('POST', 'room/mirror', { on }),
   roomGuests: (on) => request('POST', 'room/guests', { on }),
+  plugins: () => request('GET', 'plugins'),
+  removePlugin: (id) => request('POST', 'plugins/remove', { id }),
+  restorePlugin: (entry) => request('POST', 'plugins/restore', { entry }),
+  purgePlugin: (entry) => request('POST', 'plugins/purge', { entry }),
+  showPlugin: (target) => request('POST', 'plugins/show', target ?? {}),
 };

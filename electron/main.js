@@ -44,6 +44,8 @@ async function start() {
     secrets: safeStorage.isEncryptionAvailable()
       ? { encrypt: (text) => safeStorage.encryptString(text).toString('base64'), decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')) }
       : null,
+    // 插件管理的「在文件夹中显示」：用系统的访达 / 资源管理器
+    reveal: (target) => shell.showItemInFolder(target),
   });
   ipcMain.handle('pick-folder', async () => {
     const result = await dialog.showOpenDialog(win, { title: '选择「卫戍协议」原版所在的文件夹', properties: ['openDirectory'] });

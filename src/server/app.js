@@ -17,6 +17,7 @@ import { OriginalDownloader, DownloadError } from './download.js';
 import { ORIGINAL } from './original.js';
 import { Room, RoomError } from './room.js';
 import { GuestDesk, GuestError } from './guest.js';
+import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -59,10 +60,12 @@ class HttpError extends Error {
 /**
  * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, gamePort?: number, log?: (msg: string) => void,
  *   downloader?: ConstructorParameters<typeof OriginalDownloader>[0],
- *   secrets?: ConstructorParameters<typeof Room>[0]['secrets'], room?: Partial<ConstructorParameters<typeof Room>[0]> }} o
- *   downloader：测试时换掉下载地址和包信息；secrets：桌面版用系统钥匙串加密开房的令牌；room：测试时换掉开房用的工具和端口
+ *   secrets?: ConstructorParameters<typeof Room>[0]['secrets'], room?: Partial<ConstructorParameters<typeof Room>[0]>,
+ *   reveal?: (target: string) => Promise<void> | void }} o
+ *   downloader：测试时换掉下载地址和包信息；secrets：桌面版用系统钥匙串加密开房的令牌；room：测试时换掉开房用的工具和端口；
+ *   reveal：桌面版用系统的「在访达 / 资源管理器中显示」
  */
-export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {}, secrets = null, room: roomOptions = {} }) {
+export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {}, secrets = null, room: roomOptions = {}, reveal = undefined }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const configFile = path.join(dataDir, 'config.json');
   /** @type {{ gameDir?: string, currentProject?: string, mirror?: boolean, assets?: Record<string, object> }} */
@@ -97,6 +100,30 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     pendingCount: () => (currentProject()?.proposals ?? []).filter((x) => x.source === 'guest' && x.status === 'pending').length,
   });
+
+  // 插件管理：原版 plugins/ 里的插件，删除时移到 plugins/_removed/
+  const shelf = new PluginShelf({
+    log,
+    pluginsDir: () => (install ? install.pluginsDir : null),
+    gameInfo: () => game.refresh(),
+    versionLabel: (id) => install?.versions.find((v) => v.id === id)?.label ?? null,
+    projectName: (id) => {
+      try {
+        return store.get(id).name;
+      } catch {
+        return null;
+      }
+    },
+    ...(reveal ? { reveal } : {}),
+  });
+  const shelfCall = async (fn) => {
+    try {
+      return await fn();
+    } catch (err) {
+      if (err instanceof PluginError) throw new HttpError(err.status, err.message);
+      throw err;
+    }
+  };
 
   // 开房：入口设置存在 config.room 里；GitHub 加速和下载原版共用 config.mirror
   const room = new Room({
@@ -796,6 +823,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const out = decide(p, record.id, 'accepted');
       return { ...out, bondKey: bond.key, truncated: intent.length > 4000 };
     },
+    'GET /api/plugins': () => shelfCall(() => shelf.list()),
+    'POST /api/plugins/remove': (body) => shelfCall(async () => ({ ...(await shelf.remove(String(body.id ?? ''))), ...(await shelf.list()) })),
+    'POST /api/plugins/restore': (body) => shelfCall(async () => ({ ...(await shelf.restore(String(body.entry ?? ''))), ...(await shelf.list()) })),
+    'POST /api/plugins/purge': (body) => shelfCall(async () => ({ ...shelf.purge(String(body.entry ?? '')), ...(await shelf.list()) })),
+    'POST /api/plugins/show': (body) => shelfCall(() => shelf.show({ id: body.id ? String(body.id) : undefined, entry: body.entry ? String(body.entry) : undefined })),
     'GET /api/room': async () => ({ ...room.info(), game: await game.refresh() }),
     'POST /api/room/start': async (body) => {
       // 开房时游戏还没开就顺手启动

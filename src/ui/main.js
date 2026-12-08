@@ -6,6 +6,7 @@ import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
+import { PluginsPanel } from './plugins.js';
 
 const html = htm.bind(h);
 
@@ -280,6 +281,7 @@ function EditorScreen({ state, setState }) {
         </button>`}
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
+        <button class=${`ghost small${panel === 'plugins' ? ' active' : ''}`} onClick=${() => setPanel(panel === 'plugins' ? null : 'plugins')} title="原版 plugins 文件夹里的插件：查看、删除、恢复">插件…</button>
         <button onClick=${() => setPanel(panel === 'room' ? null : 'room')} class=${panel === 'room' ? 'active' : ''} title="把游戏分享给朋友">开房</button>
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
         <button class="ghost" onClick=${async () => { resetBondOptions(); resetSummonOptions(); setState(await api.closeProject()); }}>切换工程</button>
@@ -341,6 +343,16 @@ function EditorScreen({ state, setState }) {
         html`<${ExportPanel} result=${exportResult} setResult=${setExportResult} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'export', label })} />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
+        ${panel === 'plugins' &&
+        html`<${PluginsPanel}
+          Panel=${Panel}
+          onClose=${() => setPanel(null)}
+          currentPluginId=${state.project.pluginId}
+          currentProjectId=${state.project.id}
+          onOpenProject=${async (id) => {
+            setState(await api.openProject(id));
+            setPanel(null);
+          }} />`}
         ${panel === 'proposals' &&
         html`<${ProposalsPanel}
           Panel=${Panel}

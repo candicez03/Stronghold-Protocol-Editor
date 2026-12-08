@@ -33,7 +33,7 @@
 
 - [x] Electron 窗口：选择原版目录、启动编辑器和游戏
 - [x] macOS universal 和 Windows 安装包，CI 自动构建；`dev` 构建开发版，`main` 发布正式版
-- [ ] 没装原版时下载固定版本的原版 Release
+- [x] 没装原版时下载固定版本的原版 Release
 
 ## M6 新盟约
 

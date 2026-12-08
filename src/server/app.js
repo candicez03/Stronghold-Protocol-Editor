@@ -1,5 +1,6 @@
 // 编辑器服务：本机 HTTP 服务器，提供网页界面和 JSON 接口。桌面窗口和朋友的浏览器用的是同一套网页。
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +11,8 @@ import { buildPlugin, writePlugin, ExportError } from './exporter.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
+import { OriginalDownloader, DownloadError } from './download.js';
+import { ORIGINAL } from './original.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -46,9 +49,11 @@ class HttpError extends Error {
 }
 
 /**
- * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, gamePort?: number, log?: (msg: string) => void }} o
+ * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, gamePort?: number, log?: (msg: string) => void,
+ *   downloader?: ConstructorParameters<typeof OriginalDownloader>[0] }} o
+ *   downloader：测试时换掉下载地址和包信息
  */
-export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {} }) {
+export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const configFile = path.join(dataDir, 'config.json');
   /** @type {{ gameDir?: string, currentProject?: string }} */
@@ -81,6 +86,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       throw err;
     }
   }
+  const downloader = new OriginalDownloader({ log, ...downloaderOptions, onInstalled: (dir) => useInstall(dir) });
   const initialDir = gameDir || config.gameDir;
   if (initialDir) {
     try {
@@ -238,6 +244,22 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
       return state();
     },
+    'GET /api/original': () => ({
+      tag: ORIGINAL.tag,
+      packages: Object.fromEntries(Object.entries(downloader.packages).map(([k, p]) => [k, { label: p.label, note: p.note, size: p.size }])),
+      suggestedDir: os.homedir(),
+      folder: downloader.folder,
+      download: downloader.info(),
+    }),
+    'POST /api/original/download': (body) => {
+      try {
+        return downloader.start({ kind: String(body.kind ?? ''), parentDir: String(body.parentDir ?? '').trim(), useMirror: !!body.mirror });
+      } catch (err) {
+        if (err instanceof DownloadError) throw new HttpError(400, err.message, { code: err.code });
+        throw err;
+      }
+    },
+    'POST /api/original/cancel': () => downloader.cancel(),
     'POST /api/projects': (body) => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       const gameVersion = body.gameVersion || install.defaultVersion;
@@ -411,10 +433,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     url,
     port: actualPort,
     close: async () => {
+      downloader.cancel();
+      await downloader.job;
       await game.stop();
       await new Promise((resolve) => server.close(() => resolve()));
     },
     game,
+    downloader,
     get install() {
       return install;
     },

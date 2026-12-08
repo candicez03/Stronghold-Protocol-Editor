@@ -21,7 +21,7 @@ export function validatePlugin(gameDir, pluginDir, { timeoutMs = 120_000 } = {})
       process.execPath,
       [CHILD, gameDir, pluginDir],
       // 在 Electron 里 process.execPath 是 Electron 本身，这个变量让它按 Node 运行
-      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024 },
+      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
         try {
           resolve(JSON.parse(stdout));

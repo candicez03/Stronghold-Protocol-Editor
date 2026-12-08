@@ -626,8 +626,14 @@ function GameControl({ onShowLog }) {
   const [busy, setBusy] = useState(false);
   const start = async () => {
     setBusy(true);
-    setInfo((i) => ({ ...(i ?? {}), status: 'starting' }));
     try {
+      // 还没有美术和音频：先到「原版游戏」面板里决定下载还是直接开
+      const assets = await api.assets().catch(() => null);
+      if (assets && (!assets.hasAssets || assets.task.state === 'running')) {
+        onShowLog();
+        return;
+      }
+      setInfo((i) => ({ ...(i ?? {}), status: 'starting' }));
       setInfo(await api.startGame());
     } catch (err) {
       setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
@@ -637,35 +643,117 @@ function GameControl({ onShowLog }) {
   };
   const stop = async () => setInfo(await api.stopGame());
   if (!info) return null;
+  const more = html`<button class="ghost small" onClick=${onShowLog} title="原版游戏的状态、美术和音频">原版…</button>`;
   if (info.status === 'running' || info.status === 'external') {
     return html`<span class="game-control">
       <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已经在运行的原版' : '在浏览器里打开游戏'}>打开游戏 ↗</a>
       ${info.status === 'running' && html`<button class="ghost small" onClick=${stop} title="停止编辑器启动的游戏服务器">停止</button>`}
+      ${more}
     </span>`;
   }
-  if (info.status === 'error') return html`<button class="error-button" onClick=${onShowLog}>游戏没能启动</button>`;
+  if (info.status === 'error') return html`<span class="game-control"><button class="error-button" onClick=${onShowLog}>游戏没能启动</button></span>`;
   if (info.status === 'starting') {
-    return html`<button class="ghost" onClick=${onShowLog} title=${info.log?.at(-1) ?? ''}>游戏启动中…</button>`;
+    return html`<span class="game-control"><button class="ghost" onClick=${onShowLog} title=${info.log?.at(-1) ?? ''}>游戏启动中…</button></span>`;
   }
-  return html`<button onClick=${start} disabled=${busy}>启动游戏</button>`;
+  return html`<span class="game-control"><button onClick=${start} disabled=${busy}>启动游戏</button>${more}</span>`;
 }
 
 function GamePanel({ onClose }) {
   const [info, setInfo] = useGameInfo();
+  const start = async () => {
+    try {
+      setInfo(await api.startGame());
+    } catch (err) {
+      setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
+    }
+  };
   return html`<${Panel} title="原版游戏" onClose=${onClose}>
     ${info &&
     html`<div>
       <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已经在运行的原版）', error: '出错' }[info.status]}</p>
       ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
-      ${info.status === 'starting' && html`<p>原版第一次启动时会下载美术和音频（几百 MB），可能要几分钟，进度见下面的输出。</p>`}
       <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）。端口被别的程序占用时，请先关掉它。</p>
       <div class="actions">
-        <button onClick=${async () => setInfo(await api.startGame())}>启动</button>
+        <button onClick=${start}>启动</button>
         <button onClick=${async () => setInfo(await api.stopGame())}>停止</button>
       </div>
-      ${info.log?.length > 0 && html`<h3>最近的输出</h3><pre class="log">${info.log.join('\n')}</pre>`}
+      <${AssetsSection} gameBusy=${info.status === 'running' || info.status === 'starting'} onStart=${start} />
+      ${info.log?.length > 0 && html`<h3>游戏的输出</h3><pre class="log">${info.log.join('\n')}</pre>`}
     </div>`}
   </${Panel}>`;
+}
+
+const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString() : '');
+
+/** 美术和音频：缺不缺、上次补全的结果、下载进度。 */
+function AssetsSection({ gameBusy, onStart }) {
+  const [a, setA] = useState(null);
+  const [error, setError] = useState(null);
+  const running = a?.task.state === 'running';
+  const load = () => api.assets().then(setA).catch((err) => setError(err.message));
+  useEffect(() => {
+    load();
+  }, []);
+  useEffect(() => {
+    if (!running) return undefined;
+    const t = setInterval(load, 1000);
+    return () => clearInterval(t);
+  }, [running]);
+  if (!a) return error ? html`<div class="error">${error}</div>` : null;
+  const run = async (mirror) => {
+    setError(null);
+    try {
+      setA({ ...a, mirror, task: await api.startAssets(mirror) });
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const result = a.task.state === 'done' ? a.task.result : a.lastRun ?? a.report;
+  const p = a.task.progress;
+  return html`<section class="assets">
+    <h3>美术和音频</h3>
+    ${!a.hasAssets && !running &&
+    html`<div class="warn-box">
+      <p><strong>这份原版还没有美术和音频</strong>（约 1 GB，从原版用的社区素材来源下载）。不下载也能玩，但游戏里会显示占位图、没有声音。</p>
+      <div class="actions">
+        <button class="primary" onClick=${() => run(a.mirror)} disabled=${gameBusy}>下载美术和音频</button>
+        <button onClick=${onStart} disabled=${gameBusy}>先不下载，直接启动游戏</button>
+      </div>
+    </div>`}
+    ${a.hasAssets && !running && html`<${AssetResult} result=${result} />`}
+    ${running &&
+    html`<div>
+      <p>正在下载${p ? `：${p.label} ${p.done} / ${p.total}` : '…'}</p>
+      ${p && html`<progress max=${p.total || 1} value=${p.done}></progress>`}
+      <p class="muted small">${p ? `已下载 ${p.mb} MB · ${p.speed} MB/秒 · 跳过已有 ${p.skip} 个${p.miss ? ` · 来源里没有 ${p.miss} 个` : ''}${p.err ? ` · 网络错误 ${p.err} 个` : ''}` : '正在检查哪些文件需要下载…'}</p>
+      <div class="actions"><button onClick=${async () => setA({ ...a, task: await api.cancelAssets() })}>取消</button></div>
+      <p class="muted small">取消后已经下载的文件会保留，下次只补缺的。</p>
+    </div>`}
+    ${a.task.state === 'error' && html`<div class="error-box"><strong>${a.task.error}</strong><pre class="log">${a.task.log.join('\n')}</pre></div>`}
+    ${error && html`<div class="error">${error}</div>`}
+    ${!running &&
+    html`<div class="actions">
+      ${a.hasAssets && html`<button onClick=${() => run(a.mirror)} disabled=${gameBusy} title=${gameBusy ? '先停止游戏' : ''}>重新检查并补全</button>`}
+      <label class="choice inline"><input type="checkbox" checked=${a.mirror} onChange=${(e) => setA({ ...a, mirror: e.currentTarget.checked })} /> 使用国内加速</label>
+    </div>
+    ${gameBusy && html`<p class="muted small">补全素材前要先停止游戏。</p>`}`}
+  </section>`;
+}
+
+function AssetResult({ result }) {
+  if (!result) return html`<p class="ok">已经有美术和音频。</p>`;
+  if (result.requiredMisses > 0) {
+    return html`<p class="error">缺 ${result.requiredMisses} 个必需的文件，游戏可能显示不正常。可以打开国内加速后重新补全。</p>`;
+  }
+  return html`<div>
+    <p class="ok">美术和音频可以正常使用。</p>
+    ${result.misses > 0 &&
+    html`<p class="muted small">
+      有 ${result.misses} 个文件原版用的素材来源里本来就没有（多是个别干员的背面模型和部分音效），不影响游玩，再补也补不回来，所以启动游戏时不会再自动去下。
+    </p>`}
+    ${result.downloadErrors > 0 && html`<p class="warn">有 ${result.downloadErrors} 个文件因为网络没下载成功，可以稍后点「重新检查并补全」。</p>`}
+    ${result.at && html`<p class="muted small">上次检查：${fmtDate(result.at)}</p>`}
+  </div>`;
 }
 
 function SettingsPanel({ project, onClose, onSaved }) {

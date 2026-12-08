@@ -597,3 +597,29 @@ pre.log {
 .download code {
   word-break: break-all;
 }
+
+/* 原版游戏面板：美术和音频 */
+.ok {
+  color: var(--ok);
+}
+.warn-box {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+}
+.warn-box p {
+  margin: 0 0 8px;
+}
+.assets progress {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--accent);
+}
+.choice.inline {
+  margin: 0;
+  align-items: center;
+}
+.choice.inline input {
+  margin-top: 0;
+}

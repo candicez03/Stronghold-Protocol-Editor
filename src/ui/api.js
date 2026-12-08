@@ -29,4 +29,7 @@ export const api = {
   original: () => request('GET', 'original'),
   downloadOriginal: (kind, parentDir, mirror) => request('POST', 'original/download', { kind, parentDir, mirror }),
   cancelDownload: () => request('POST', 'original/cancel'),
+  assets: () => request('GET', 'assets'),
+  startAssets: (mirror) => request('POST', 'assets/start', { mirror }),
+  cancelAssets: () => request('POST', 'assets/cancel'),
 };

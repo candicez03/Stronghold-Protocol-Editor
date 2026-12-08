@@ -11,6 +11,7 @@ import { buildPlugin, writePlugin, ExportError } from './exporter.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
+import { AssetTask, assetStatus } from './assets.js';
 import { OriginalDownloader, DownloadError } from './download.js';
 import { ORIGINAL } from './original.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -56,7 +57,7 @@ class HttpError extends Error {
 export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const configFile = path.join(dataDir, 'config.json');
-  /** @type {{ gameDir?: string, currentProject?: string }} */
+  /** @type {{ gameDir?: string, currentProject?: string, mirror?: boolean, assets?: Record<string, object> }} */
   let config = {};
   try {
     config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
@@ -66,6 +67,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   const store = new ProjectStore(dataDir);
   const game = new GameServer({ port: gamePort, log });
+  // 美术和音频单独下载；每份原版上次的结果记在 config.assets 里
+  const assets = new AssetTask({
+    log,
+    onFinished: (root, result) => {
+      config.assets = { ...(config.assets ?? {}), [root]: result };
+      saveConfig();
+    },
+  });
 
   /** @type {import('./install.js').GameInstall | null} */
   let install = null;
@@ -253,7 +262,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     }),
     'POST /api/original/download': (body) => {
       try {
-        return downloader.start({ kind: String(body.kind ?? ''), parentDir: String(body.parentDir ?? '').trim(), useMirror: !!body.mirror });
+        const info = downloader.start({ kind: String(body.kind ?? ''), parentDir: String(body.parentDir ?? '').trim(), useMirror: !!body.mirror });
+        // 下载原版时选的加速，之后下载美术和音频也沿用
+        config.mirror = !!body.mirror;
+        saveConfig();
+        return info;
       } catch (err) {
         if (err instanceof DownloadError) throw new HttpError(400, err.message, { code: err.code });
         throw err;
@@ -331,8 +344,23 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/game': () => game.refresh(),
     'POST /api/game/start': () => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再启动游戏。');
       return game.start(install.root);
     },
+    'GET /api/assets': () => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      return { ...assetStatus(install.root), lastRun: config.assets?.[install.root] ?? null, mirror: !!config.mirror, task: assets.info() };
+    },
+    'POST /api/assets/start': (body) => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      if (game.busy) throw new HttpError(409, '先停止游戏，再下载美术和音频。');
+      if (body.mirror !== undefined) {
+        config.mirror = !!body.mirror;
+        saveConfig();
+      }
+      return assets.start(install.root, { mirror: !!config.mirror });
+    },
+    'POST /api/assets/cancel': () => assets.cancel(),
     'POST /api/game/stop': () => game.stop(),
     'GET /api/changes': () => {
       const p = requireProject();
@@ -435,11 +463,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     close: async () => {
       downloader.cancel();
       await downloader.job;
+      await assets.cancel();
       await game.stop();
       await new Promise((resolve) => server.close(() => resolve()));
     },
     game,
     downloader,
+    assets,
     get install() {
       return install;
     },

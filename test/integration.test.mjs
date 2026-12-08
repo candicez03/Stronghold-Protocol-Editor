@@ -70,8 +70,8 @@ test('超出原版界限的数值被检查器拦下，编辑器给出的范围�
 test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, timeout: 150_000 }, async () => {
   const { GameServer, probeGame } = await import('../src/server/gameServer.js');
   const port = 3900 + Math.floor(Math.random() * 90);
-  // setup=false：不跑原版的准备步骤（CI 里的原版是源码，不去下载几百 MB 的素材）
-  const game = new GameServer({ port, setup: false });
+  // 启动游戏不跑原版的准备步骤（CI 里的原版是源码，没有素材也能启动）
+  const game = new GameServer({ port });
   assert.equal((await game.start(GAME)).status, 'starting');
   await game.settled;
   const info = game.info();

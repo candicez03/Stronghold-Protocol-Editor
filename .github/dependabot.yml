@@ -1,0 +1,13 @@
+version: 2
+updates:
+  # workflow 里的 action 都钉在具体提交上，由 Dependabot 每月合成一个 PR 来升级，发到 dev。
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    target-branch: dev
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ['*']

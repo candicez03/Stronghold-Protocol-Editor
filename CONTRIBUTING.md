@@ -1,0 +1,113 @@
+# 参与开发
+
+## 分支
+
+```
+feat/xxx ──squash──▶ dev ──merge commit──▶ main
+fix/xxx  ──squash──▶  │                    │
+                  测试开发版            正式发布 vX.Y.Z
+```
+
+| 分支 | 作用 | 怎么进来 |
+|---|---|---|
+| `main` | 只放正式发布的版本。每次合并都会自动打 tag、发布 GitHub Release | 只接受 `dev` 发来的发版 PR，用 **merge commit** 合并 |
+| `dev` | 下一个版本的集成和测试区。每次推送都会构建开发版安装包 | 只接受功能分支的 PR，用 **squash** 合并 |
+| `feat/…`、`fix/…`、`docs/…`、`chore/…` 等 | 一个改动一个分支，从 `dev` 切出 | 合并后自动删除 |
+
+这样做的结果：
+
+- `dev` 上每个提交都是一个完整的功能或修复（squash 后的 PR 标题）。
+- `main` 的历史由这些功能提交和发版合并组成；`git log --first-parent main` 只显示发版记录。
+- 不需要 force push，也不需要把 `main` 合回 `dev`：发版合并只是在 `main` 上加一个合并提交，`dev` 不受影响。
+
+### 叠起来的 PR
+
+几个功能互相依赖、又想分开审时，可以把 PR 叠起来：第一个 PR 的目标是 `dev`，后一个 PR 的目标是前一个 PR 的分支，这样每个 PR 只显示自己的改动。CI 对叠起来的 PR 一样按进 `dev` 的规则检查。
+
+按顺序合并：前一个 squash 进 `dev` 后，它的分支被删掉，GitHub 会把后一个 PR 的目标自动改成 `dev`。这时把后一个分支 rebase 到新的 `dev` 上（`git rebase --onto origin/dev <前一个分支原来的提交> <后一个分支>`，再 force push 这个功能分支），PR 里就只剩它自己的提交，再 squash。
+
+为什么 `dev → main` 不用 squash 或 rebase：GitHub 的这两种合并都会生成新的提交，`main` 和 `dev` 会分叉，之后每次发版都要把 `dev` 强制重置一次。merge commit 没有这个问题。
+
+## 提交和 PR 标题
+
+PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/)：
+
+```
+类型(可选范围): 说明
+```
+
+| 类型 | 用于 | 要写 CHANGELOG |
+|---|---|---|
+| `feat` | 新功能 | 是 |
+| `fix` | 修复 bug | 是 |
+| `docs` | 只改文档 | |
+| `refactor` | 不改变行为的代码调整 | |
+| `perf` | 性能 | |
+| `test` | 测试 | |
+| `build` | 构建、打包、依赖 | |
+| `ci` | CI 配置 | |
+| `chore` | 其他杂项，包括发版准备 | |
+| `style`、`revert` | 格式调整、回滚 | |
+
+不兼容的改动在类型后加 `!`，例如 `feat(export)!: 插件改用新的目录结构`。
+
+`feat` 和 `fix` 必须在 `CHANGELOG.md` 的 `[Unreleased]` 下写一条，写给用户看，说清楚用户能感知到什么变化。CI 会检查标题格式和这一条。
+
+功能分支里的提交怎么写都可以，合并时会压成一个。
+
+## 版本号
+
+`X.Y.Z`，遵循[语义化版本](https://semver.org/lang/zh-CN/)：
+
+- `X`：不兼容的改动，例如旧的工程文件打不开、导出的插件格式变了。
+- `Y`：新功能。
+- `Z`：只有修复。
+
+`package.json` 里的版本号只在发版准备时修改，平时保持上一次发布的版本（第一次发布前是 `0.0.0`）。开发版安装包用提交号区分。
+
+## 发版流程
+
+1. 在 `dev` 上测试开发版，确认可以发布。
+2. 发版准备：从 `dev` 切出 `chore/release-X.Y.Z`，运行
+
+   ```sh
+   npm run release:prepare -- X.Y.Z
+   ```
+
+   它会把 `package.json` 改成 `X.Y.Z`，把 `CHANGELOG.md` 的 `[Unreleased]` 归入 `[X.Y.Z] - 日期`。PR 标题 `chore(release): vX.Y.Z`，squash 进 `dev`。
+3. 开 `dev → main` 的 PR，标题 `Release vX.Y.Z`，用 **merge commit** 合并。CI 会检查版本号比 `main` 上的大、CHANGELOG 有这一节、tag 还不存在。
+4. 合并后 Release workflow 自动打 tag `vX.Y.Z`，构建安装包，发布 GitHub Release，说明取自 CHANGELOG。
+
+## CI
+
+| Workflow | 触发 | 内容 |
+|---|---|---|
+| `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查、测试 |
+| `Release` | 推送到 `main` | 新版本号还没有 tag 时打 tag 并发布 |
+
+workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 PR 来升级。
+
+## 本地检查
+
+```sh
+npm ci
+npm run check   # 仓库里没有游戏素材
+npm test
+```
+
+## 不能提交的东西
+
+- 游戏素材和游戏数据（美术、模型、音频、原版的 `data/` 文件）。测试用的数据要自己编，不能从原版复制。
+- 原版的代码。
+- 密钥、`.env`、本机路径。
+
+详见 [NOTICE.md](NOTICE.md)。
+
+## 仓库设置
+
+分支保护和合并方式用 `scripts/github-settings.mjs` 配置（需要先 `gh auth login`）：
+
+```sh
+node scripts/github-settings.mjs          # 查看将要应用的设置
+node scripts/github-settings.mjs --apply  # 应用
+```

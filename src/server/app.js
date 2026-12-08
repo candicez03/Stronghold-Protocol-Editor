@@ -15,6 +15,8 @@ import { AssetTask, assetStatus } from './assets.js';
 import { OriginalDownloader, DownloadError } from './download.js';
 import { ORIGINAL } from './original.js';
 import { Room, RoomError } from './room.js';
+import { chatComplete, checkBaseUrl, AiError } from './ai.js';
+import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -305,6 +307,86 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
+  // ---- AI 和待批准区 ----
+
+  /** 给 AI 的资料：成员、召唤物、装备、官方盟约参考、编辑器的检查。 */
+  function aiTask(project, bond, text) {
+    const t = bondTables(project);
+    const options = bondOptions(project);
+    const view = bondView(project, bond.key);
+    return bondTask({
+      bond,
+      text,
+      shop: options.shop.filter((o) => bond.members.includes(o.charId)),
+      diy: options.diy.filter((o) => bond.diyMembers.includes(o.charId)),
+      summons: project.summons ?? [],
+      items: options.items,
+      officialBonds: Object.values(t.bonds).map((r) => ({ name: r.name, thresholds: r.thresholds ?? [], desc: stripRich(String(r.desc ?? '')) })),
+      warnings: [...view.problems, ...view.warnings].map((w) => w.message),
+      itemName: (id) => t.items[id]?.name ?? id,
+    });
+  }
+
+  function findBond(project, key) {
+    const bond = (project.bonds ?? []).find((b) => b.key === key);
+    if (!bond) throw new HttpError(404, '找不到这个新盟约，可能已经删除了。');
+    return bond;
+  }
+
+  /** 检查 AI 的回答；没问题就放进待批准区。 */
+  function addProposal(project, bond, reply, meta) {
+    const parsed = parseReply(reply);
+    if ('error' in parsed) return { ok: false, problems: [parsed.error] };
+    const t = bondTables(project);
+    const checkCtx = { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)) };
+    const { problems, proposal } = checkReply(parsed.data, { bond, summons: project.summons ?? [], checkCtx });
+    if (problems.length) return { ok: false, problems };
+    const record = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, status: 'pending', createdAt: new Date().toISOString(), ...meta, ...proposal };
+    // 只留最近 50 条
+    const next = { ...project, proposals: [...(project.proposals ?? []), record].slice(-50), updatedAt: new Date().toISOString() };
+    store.save(next);
+    return { ok: true, proposal: proposalView(next, record) };
+  }
+
+  function proposalView(project, p) {
+    const bond = (project.bonds ?? []).find((b) => b.key === p.bondKey) ?? null;
+    const t = bondTables(project);
+    const summons = project.summons ?? [];
+    return {
+      id: p.id,
+      status: p.status,
+      source: p.source,
+      model: p.model ?? null,
+      createdAt: p.createdAt,
+      decidedAt: p.decidedAt ?? null,
+      bondKey: p.bondKey,
+      bondName: bond?.name ?? '（已删除的盟约）',
+      missing: !bond,
+      summary: p.summary,
+      lines: proposalLines(p, bond, { itemName: (id) => t.items[id]?.name ?? id, summonName: (k) => summons.find((s) => s.key === k)?.name ?? k }),
+      summons: p.summons.map((s) => ({ name: s.name, style: ATTACK_STYLES[s.style]?.label ?? s.style, stats: s.stats })),
+      unsupported: p.unsupported,
+      balance: p.balance,
+      editorNotes: p.editorNotes,
+      text: p.text ?? '',
+    };
+  }
+
+  function aiSettings() {
+    const a = config.ai ?? {};
+    return { baseUrl: a.baseUrl ?? '', model: a.model ?? '', hasKey: !!a.apiKey?.value, presets: AI_PRESETS, secure: !!secrets };
+  }
+
+  function aiKey() {
+    const k = config.ai?.apiKey;
+    if (!k?.value) return '';
+    if (k.enc === 'os') {
+      if (!secrets) throw new HttpError(400, 'key 是用桌面版的系统钥匙串加密保存的，这里读不出来。请重新填写 key。');
+      return secrets.decrypt(k.value);
+    }
+    return String(k.value);
+  }
+
   // ---- 新召唤物 ----
 
   /** 可以借用的官方召唤物外观：原版美术清单里的 tokens，名字取任意一个游戏版本里的召唤物记录。 */
@@ -363,6 +445,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
             changes: project.changes.length + (project.bonds?.length ?? 0) + (project.summons?.length ?? 0),
+            pending: (project.proposals ?? []).filter((x) => x.status === 'pending').length,
           }
         : null,
     };
@@ -491,6 +574,76 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/assets/cancel': () => assets.cancel(),
     'POST /api/game/stop': () => game.stop(),
+    'GET /api/ai': () => aiSettings(),
+    'POST /api/ai/settings': (body) => {
+      const problem = checkBaseUrl(body.baseUrl);
+      if (problem) throw new HttpError(400, problem);
+      const prev = config.ai ?? {};
+      let apiKey = prev.apiKey ?? null;
+      if (typeof body.apiKey === 'string') {
+        apiKey = body.apiKey ? (secrets ? { enc: 'os', value: secrets.encrypt(body.apiKey) } : { enc: 'plain', value: body.apiKey }) : null;
+      }
+      config.ai = { baseUrl: String(body.baseUrl).trim(), model: String(body.model ?? '').trim(), apiKey };
+      saveConfig();
+      return aiSettings();
+    },
+    'POST /api/ai/task': (body) => {
+      let project = requireProject();
+      const text = String(body.text ?? '');
+      project = updateBond(project, findBond(project, String(body.key)).key, { intent: text });
+      store.save(project);
+      const task = aiTask(project, findBond(project, String(body.key)), text);
+      return { package: taskPackage(task), state: state() };
+    },
+    'POST /api/ai/reply': (body) => {
+      const project = requireProject();
+      const bond = findBond(project, String(body.key));
+      const out = addProposal(project, bond, String(body.reply ?? ''), { source: 'paste', text: bond.intent });
+      return { ...out, state: state() };
+    },
+    'POST /api/ai/run': async (body) => {
+      let project = requireProject();
+      const text = String(body.text ?? '');
+      project = updateBond(project, findBond(project, String(body.key)).key, { intent: text });
+      store.save(project);
+      const bond = findBond(project, String(body.key));
+      const settings = config.ai ?? {};
+      let reply;
+      try {
+        reply = await chatComplete({ baseUrl: settings.baseUrl, model: settings.model, apiKey: aiKey(), system: rulesDoc(), user: aiTask(project, bond, text) });
+      } catch (err) {
+        if (err instanceof AiError) throw new HttpError(400, err.message, { code: err.code });
+        throw err;
+      }
+      const out = addProposal(requireProject(), bond, reply, { source: 'api', model: settings.model, text });
+      return { ...out, reply: out.ok ? undefined : reply.slice(0, 20000), state: state() };
+    },
+    'GET /api/proposals': () => {
+      const p = requireProject();
+      return { rows: (p.proposals ?? []).map((x) => proposalView(p, x)).reverse() };
+    },
+    'POST /api/proposals/accept': (body) => {
+      const p = requireProject();
+      const record = (p.proposals ?? []).find((x) => x.id === body.id);
+      if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
+      let next;
+      try {
+        next = applyProposal(p, record);
+      } catch (err) {
+        throw new HttpError(409, err instanceof Error ? err.message : String(err));
+      }
+      next = { ...next, proposals: next.proposals.map((x) => (x.id === record.id ? { ...x, status: 'accepted', decidedAt: new Date().toISOString() } : x)) };
+      store.save(next);
+      return { state: state(), rows: (next.proposals ?? []).map((x) => proposalView(next, x)).reverse(), bondKey: record.bondKey };
+    },
+    'POST /api/proposals/reject': (body) => {
+      const p = requireProject();
+      const record = (p.proposals ?? []).find((x) => x.id === body.id);
+      if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
+      const next = { ...p, proposals: p.proposals.map((x) => (x.id === record.id ? { ...x, status: 'rejected', decidedAt: new Date().toISOString() } : x)), updatedAt: new Date().toISOString() };
+      store.save(next);
+      return { state: state(), rows: next.proposals.map((x) => proposalView(next, x)).reverse() };
+    },
     'GET /api/room': async () => ({ ...room.info(), game: await game.refresh() }),
     'POST /api/room/start': async (body) => {
       // 开房时游戏还没开就顺手启动

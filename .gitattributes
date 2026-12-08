@@ -1,0 +1,12 @@
+# 统一用 LF，避免 Windows 上开发时整文件换行符改动
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary

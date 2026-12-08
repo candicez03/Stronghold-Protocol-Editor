@@ -1,0 +1,39 @@
+name: Release
+
+# 发版 PR（dev → main）合并后自动运行：main 上 package.json 的版本如果还没有对应的 tag，
+# 就打 tag vX.Y.Z 并发布 GitHub Release，说明取自 CHANGELOG.md。
+# 有了应用代码以后，Windows / macOS 安装包的构建也挂在这里。
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - id: info
+        run: node scripts/release.mjs release-info >> "$GITHUB_OUTPUT"
+      - name: Create GitHub Release
+        if: steps.info.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"

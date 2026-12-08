@@ -1,0 +1,59 @@
+{
+ "testShip": {
+  "bondId": "testShip",
+  "name": "测试盟约",
+  "isCore": true,
+  "thresholds": [
+   3,
+   6
+  ],
+  "countMode": "BOARD",
+  "desc": "【测试】干员攻击力提升",
+  "effectDesc": "【测试】干员攻击力+{0:0%}（受层数影响）",
+  "effectDescParams": [
+   {
+    "index": 0,
+    "format": "0%",
+    "base": "atk_base",
+    "perStack": "atk_per_stack"
+   }
+  ],
+  "bb": {
+   "atk_base": 0.2,
+   "atk_per_stack": 0.01,
+   "need_cnt": 6
+  },
+  "buffs": [
+   {
+    "key": "env",
+    "bb": {
+     "atk_base": 0.2,
+     "atk_per_stack": 0.01,
+     "need_cnt": 6
+    }
+   },
+   {
+    "key": "env",
+    "bb": {
+     "need_cnt": 6
+    }
+   }
+  ],
+  "members": [
+   "chess_a_1",
+   "chess_b_1"
+  ],
+  "visibleMembers": [
+   "chess_a_1",
+   "chess_b_1"
+  ],
+  "spec": {
+   "tiers": [
+    {
+     "need": "3",
+     "effect": "x 0.2"
+    }
+   ]
+  }
+ }
+}

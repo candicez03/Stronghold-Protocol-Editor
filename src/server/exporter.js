@@ -1,0 +1,94 @@
+// 把工程导出成原版插件：plugin.json + data/patch.json，写进原版的 plugins/<插件 id>/。
+// 只覆盖编辑器自己写过的文件夹（README.md 里有标记），绝不碰别人的插件。
+import fs from 'node:fs';
+import path from 'node:path';
+import { toPatchOps } from '../core/project.js';
+
+export const MARKER = 'sp-editor:project=';
+
+export class ExportError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * 生成插件的文件内容（不写盘）。
+ * @param {import('../core/project.js').Project} project
+ * @param {import('./install.js').GameInstall} install
+ */
+export function buildPlugin(project, install) {
+  const tableOf = (file) => install.table(project.gameVersion, file);
+  const { ops, problems } = toPatchOps(project, tableOf);
+  const label = install.version(project.gameVersion).label;
+  const manifest = {
+    manifest: 2,
+    id: project.pluginId,
+    name: { zh: project.name },
+    description: { zh: project.description || `用 Stronghold-Protocol-Editor 制作，基于${label}。` },
+    version: project.pluginVersion,
+    app: install.appRange,
+    api: 1,
+    class: 'content',
+    scope: ['room'],
+    versions: [project.gameVersion],
+    authors: ['Stronghold-Protocol-Editor'],
+  };
+  /** @type {Record<string, string>} */
+  const files = {};
+  if (ops.length) {
+    manifest.permissions = ['data.patch'];
+    manifest.data = ['data/patch.json'];
+    files['data/patch.json'] = `${JSON.stringify({ patch: 1, ops }, null, 2)}\n`;
+  }
+  files['plugin.json'] = `${JSON.stringify(manifest, null, 2)}\n`;
+  files['README.md'] = [
+    `# ${project.name}`,
+    '',
+    `由 [Stronghold-Protocol-Editor](https://github.com/candicez03/Stronghold-Protocol-Editor) 生成，基于${label}（${project.gameVersion}）。`,
+    '这是非官方插件。请不要手动修改这个文件夹，重新导出会覆盖它；要改请回到编辑器里修改工程。',
+    '',
+    `<!-- ${MARKER}${project.id} -->`,
+    '',
+  ].join('\n');
+  return { manifest, files, ops, problems };
+}
+
+/** 文件夹是不是这个工程导出的。 */
+export function ownedBy(dir, projectId) {
+  try {
+    return fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes(`${MARKER}${projectId}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 写进原版的 plugins/。目标文件夹被别的插件占用时报错。
+ * @param {import('../core/project.js').Project} project
+ * @param {import('./install.js').GameInstall} install
+ * @param {ReturnType<typeof buildPlugin>} built
+ * @returns {string} 插件文件夹
+ */
+export function writePlugin(project, install, built) {
+  const dir = path.join(install.pluginsDir, project.pluginId);
+  if (fs.existsSync(dir)) {
+    if (fs.lstatSync(dir).isSymbolicLink() || !ownedBy(dir, project.id)) {
+      throw new ExportError('EXPORT_OCCUPIED', `原版的 plugins/${project.pluginId} 已经是另一个插件，请在工程设置里换一个插件 id。`);
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  for (const [rel, text] of Object.entries(built.files)) {
+    const abs = path.join(dir, ...rel.split('/'));
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, text);
+  }
+  return dir;
+}
+
+/** 从原版里移除这个工程导出的插件。 */
+export function removePlugin(project, install) {
+  const dir = path.join(install.pluginsDir, project.pluginId);
+  if (fs.existsSync(dir) && ownedBy(dir, project.id)) fs.rmSync(dir, { recursive: true, force: true });
+}

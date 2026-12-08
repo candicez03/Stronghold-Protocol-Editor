@@ -49,3 +49,13 @@ jobs:
       - name: 不含游戏素材
         run: npm run check
       - run: npm test
+      # 集成测试：导出的插件要能通过原版自己的检查器。原版只下载到临时目录，不进仓库
+      - name: 准备原版
+        run: |
+          tag=$(node --input-type=module -e "const { ORIGINAL } = await import('./src/server/original.js'); console.log(ORIGINAL.tag)")
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/sganggs/Stronghold-Protocol.git "$RUNNER_TEMP/original"
+          npm ci --omit=dev --prefix "$RUNNER_TEMP/original"
+      - name: 集成测试
+        run: npm run test:integration
+        env:
+          SP_GAME_DIR: ${{ runner.temp }}/original

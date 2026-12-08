@@ -1,0 +1,26 @@
+// 和编辑器服务通信。出错时抛出带中文说明的 Error。
+
+async function request(method, path, body) {
+  const res = await fetch(`/api/${path}`, {
+    method,
+    headers: body ? { 'content-type': 'application/json' } : {},
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `请求失败（${res.status}）`);
+  return data;
+}
+
+export const api = {
+  state: () => request('GET', 'state'),
+  setInstall: (dir) => request('POST', 'install', { dir }),
+  createProject: (name, gameVersion) => request('POST', 'projects', { name, gameVersion }),
+  openProject: (id) => request('POST', 'projects/open', { id }),
+  closeProject: () => request('POST', 'projects/close'),
+  updateProject: (patch) => request('POST', 'project', patch),
+  list: (kind, q) => request('GET', `list?kind=${encodeURIComponent(kind)}&q=${encodeURIComponent(q || '')}`),
+  record: (kind, id) => request('GET', `record?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`),
+  change: (change) => request('POST', 'change', change),
+  changes: () => request('GET', 'changes'),
+  exportPlugin: () => request('POST', 'export'),
+};

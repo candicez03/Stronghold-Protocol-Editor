@@ -1,0 +1,145 @@
+// 工程：一份「和官方的差异」。改动清单就是唯一的真相，导出插件时再展开成原版的补丁操作。
+//
+//   数值改动  { file, id, path, value }            path 是 numericFields 给出的主路径；副本在导出时一起写
+//   描述替换  { file, id, replace: { from, to } }  把这条记录所有描述字段里的 from 换成 to
+import { KIND_OF_TABLE } from './kinds.js';
+import { numericFields, descriptionPaths, getAt, pathKey } from './fields.js';
+import { replaceLiteral } from './desc.js';
+
+export const PROJECT_FORMAT = 1;
+export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
+
+/**
+ * @typedef {import('./fields.js').Path} Path
+ * @typedef {{ file: string, id: string, path: Path, value: number }} NumberChange
+ * @typedef {{ file: string, id: string, replace: { from: string, to: string } }} TextChange
+ * @typedef {NumberChange | TextChange} Change
+ * @typedef {{ format: number, id: string, name: string, pluginId: string, pluginVersion: string, gameVersion: string,
+ *   description: string, createdAt: string, updatedAt: string, changes: Change[] }} Project
+ */
+
+/** 改动的唯一键：同一个位置只保留最后一次改动。 */
+export function changeKey(c) {
+  if ('replace' in c) return `${c.file}|${c.id}|text|${c.replace.from}`;
+  return `${c.file}|${c.id}|${pathKey(c.path)}`;
+}
+
+/**
+ * 新工程。
+ * @param {{ id: string, name: string, pluginId: string, gameVersion: string, now?: string }} o
+ * @returns {Project}
+ */
+export function newProject({ id, name, pluginId, gameVersion, now = new Date().toISOString() }) {
+  if (!PLUGIN_ID_RE.test(pluginId)) throw new Error(`插件 id 只能用小写字母、数字和 -，2–32 个字符：${pluginId}`);
+  return {
+    format: PROJECT_FORMAT,
+    id,
+    name: String(name || '未命名插件'),
+    pluginId,
+    pluginVersion: '0.1.0',
+    gameVersion,
+    description: '',
+    createdAt: now,
+    updatedAt: now,
+    changes: [],
+  };
+}
+
+/**
+ * 设置一个数值。等于官方值时删除这条改动。
+ * @param {Project} project @param {NumberChange} change @param {number} official
+ * @returns {Project}
+ */
+export function setNumber(project, change, official) {
+  if (typeof change.value !== 'number' || !Number.isFinite(change.value)) throw new Error('数值必须是有限的数字');
+  const key = changeKey(change);
+  const rest = project.changes.filter((c) => changeKey(c) !== key);
+  const changes = change.value === official ? rest : [...rest, { file: change.file, id: change.id, path: [...change.path], value: change.value }];
+  return touch({ ...project, changes });
+}
+
+/**
+ * 添加或更新一条描述替换；to 等于 from 时删除。
+ * @param {Project} project @param {TextChange} change
+ */
+export function setText(project, change) {
+  const { from, to } = change.replace;
+  if (!from) throw new Error('要替换的文字不能为空');
+  const key = changeKey(change);
+  const rest = project.changes.filter((c) => changeKey(c) !== key);
+  const changes = from === to ? rest : [...rest, { file: change.file, id: change.id, replace: { from, to: String(to) } }];
+  return touch({ ...project, changes });
+}
+
+/** 按键删除改动。 */
+export function removeChange(project, key) {
+  return touch({ ...project, changes: project.changes.filter((c) => changeKey(c) !== key) });
+}
+
+/** 某条记录上的改动。 */
+export function changesOf(project, file, id) {
+  return project.changes.filter((c) => c.file === file && c.id === id);
+}
+
+function touch(p) {
+  return { ...p, updatedAt: new Date().toISOString() };
+}
+
+/**
+ * 改动 → 原版补丁操作。数值改动展开到所有副本；描述替换作用在所有包含原文的描述字段上。
+ * 找不到的记录或字段作为问题返回，不生成操作。
+ * @param {Project} project
+ * @param {(file: string) => Record<string, any>} tableOf 官方数据表
+ * @returns {{ ops: object[], problems: { key: string, message: string }[] }}
+ */
+export function toPatchOps(project, tableOf) {
+  const ops = [];
+  const problems = [];
+  /** @type {Map<string, Map<string, string>>} 记录 → 描述路径 → 当前文字 */
+  const texts = new Map();
+  for (const c of project.changes) {
+    const key = changeKey(c);
+    const record = tableOf(c.file)?.[c.id];
+    if (!record) {
+      problems.push({ key, message: `找不到记录 ${c.file}/${c.id}，这个游戏版本里可能没有它。` });
+      continue;
+    }
+    if ('replace' in c) {
+      const rk = `${c.file}|${c.id}`;
+      if (!texts.has(rk)) texts.set(rk, new Map(descriptionPaths(record).map((p) => [pathKey(p), getAt(record, p)])));
+      const current = texts.get(rk);
+      let hit = false;
+      for (const [pk, text] of current) {
+        const next = replaceLiteral(text, c.replace.from, c.replace.to);
+        if (next !== text) {
+          current.set(pk, next);
+          hit = true;
+        }
+      }
+      if (!hit) problems.push({ key, message: `描述里找不到「${c.replace.from}」。` });
+      continue;
+    }
+    const kind = KIND_OF_TABLE[c.file];
+    const field = numericFields(record, kind).find((f) => pathKey(f.path) === pathKey(c.path));
+    if (!field) {
+      problems.push({ key, message: `找不到数值 ${c.file}/${c.id} ${c.path.join('.')}。` });
+      continue;
+    }
+    for (const path of [field.path, ...field.mirrors]) ops.push({ op: 'set', file: c.file, id: c.id, path, value: c.value });
+  }
+  for (const [rk, current] of texts) {
+    const [file, id] = rk.split('|');
+    const record = tableOf(file)[id];
+    for (const [pk, text] of current) {
+      const path = JSON.parse(pk);
+      if (getAt(record, path) !== text) ops.push({ op: 'set', file, id, path, value: text });
+    }
+  }
+  return { ops, problems };
+}
+
+/** 插件版本号的下一个修订号：0.1.0 → 0.1.1。 */
+export function bumpPatch(version) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  return m ? `${m[1]}.${m[2]}.${Number(m[3]) + 1}` : '0.1.0';
+}

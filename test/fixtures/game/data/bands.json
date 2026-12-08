@@ -1,0 +1,37 @@
+{
+ "band_demo": {
+  "bandId": "band_demo",
+  "name": "测试策略",
+  "effectName": "稳扎稳打",
+  "totalHp": 30,
+  "desc": "【稳扎稳打】\n攻击力+20%，持续120秒",
+  "descRaw": "【稳扎稳打】\n攻击力<@ba.vup>+20%</>，持续120秒",
+  "buffs": [
+   {
+    "key": "env",
+    "bb": {
+     "atk": 0.2,
+     "duration": 120
+    }
+   }
+  ],
+  "params": {
+   "atk": 0.2,
+   "duration": 120,
+   "key": "x"
+  },
+  "skills": [
+   {
+    "desc": "【稳扎稳打】\n攻击力+20%，持续120秒",
+    "buffs": [
+     {
+      "bb": {
+       "atk": 0.2,
+       "duration": 120
+      }
+     }
+    ]
+   }
+  ]
+ }
+}

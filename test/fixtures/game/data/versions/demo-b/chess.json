@@ -1,0 +1,26 @@
+{
+ "chess_a_1": {
+  "chessId": "chess_a_1",
+  "name": "甲",
+  "isGolden": false,
+  "bonds": [
+   "testShip"
+  ]
+ },
+ "chess_a_2": {
+  "chessId": "chess_a_2",
+  "name": "甲",
+  "isGolden": true,
+  "bonds": [
+   "testShip"
+  ]
+ },
+ "chess_b_1": {
+  "chessId": "chess_b_1",
+  "name": "乙",
+  "isGolden": false,
+  "bonds": [
+   "testShip"
+  ]
+ }
+}

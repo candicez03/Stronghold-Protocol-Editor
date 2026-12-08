@@ -1,0 +1,12 @@
+{
+ "garrison_demo_a": {
+  "garrisonId": "garrison_demo_a",
+  "desc": "击倒敌人时层数+2",
+  "bb": {
+   "bond_add_count": 2
+  },
+  "owners": [
+   "chess_a_1"
+  ]
+ }
+}

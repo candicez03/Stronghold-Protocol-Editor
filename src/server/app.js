@@ -20,6 +20,7 @@ import { pathKey, getAt } from '../core/fields.js';
 import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import { addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES } from '../core/bonds.js';
+import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, ATTACK_STYLES, SUMMON_STATS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const UI_DIR = path.join(ROOT, 'src', 'ui');
@@ -272,8 +273,47 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     if (!b) throw new HttpError(404, '找不到这个新盟约，可能已经删除了。');
     const t = bondTables(project);
     const itemName = (id) => t.items[id]?.name ?? id;
-    const check = checkBond(b, { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)) });
-    return { bond: b, recordId: bondRecordId(project.pluginId, b.key), generatedDesc: describeBond(b, itemName), ...check };
+    const summons = project.summons ?? [];
+    const summonName = (k) => summons.find((x) => x.key === k)?.name ?? k;
+    const check = checkBond(b, { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)), summons });
+    return {
+      bond: b,
+      recordId: bondRecordId(project.pluginId, b.key),
+      generatedDesc: describeBond(b, itemName, summonName),
+      summons: summons.map((x) => ({ key: x.key, name: x.name })),
+      ...check,
+    };
+  }
+
+  // ---- 新召唤物 ----
+
+  /** 可以借用的官方召唤物外观：原版美术清单里的 tokens，名字取任意一个游戏版本里的召唤物记录。 */
+  function summonOptions(project) {
+    const names = {};
+    for (const v of install.versions) for (const [id, r] of Object.entries(install.table(v.id, 'tokens'))) if (r?.name && !names[id]) names[id] = r.name;
+    return {
+      looks: Object.keys(install.summonLooks()).map((key) => ({ key, name: names[key] ?? key })),
+      styles: Object.entries(ATTACK_STYLES).map(([id, st]) => ({ id, label: st.label })),
+      stats: SUMMON_STATS,
+      usedBy: (project.bonds ?? []).flatMap((b) => b.effects.filter((e) => e.kind === 'summon').map((e) => ({ summon: e.summon, bond: b.key, bondName: b.name, tier: e.tier }))),
+    };
+  }
+
+  function summonView(project, key) {
+    const s = (project.summons ?? []).find((x) => x.key === key);
+    if (!s) throw new HttpError(404, '找不到这个新召唤物，可能已经删除了。');
+    const usedBy = (project.bonds ?? []).filter((b) => b.effects.some((e) => e.kind === 'summon' && e.summon === key)).map((b) => ({ key: b.key, name: b.name }));
+    return { summon: s, recordId: summonRecordId(project.pluginId, s.key), usedBy, ...checkSummon(s, { looks: install.summonLooks() }) };
+  }
+
+  function summonRows(project) {
+    return (project.summons ?? []).map((s) => ({
+      id: `new:${s.key}`,
+      name: s.name || '（没有名字）',
+      sub: `新召唤物 · ${ATTACK_STYLES[s.style].label.split('：')[0]}`,
+      isNew: true,
+      changes: 1,
+    }));
   }
 
   function bondRows(project) {
@@ -302,7 +342,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             description: project.description,
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
-            changes: project.changes.length + (project.bonds?.length ?? 0),
+            changes: project.changes.length + (project.bonds?.length ?? 0) + (project.summons?.length ?? 0),
           }
         : null,
     };
@@ -383,7 +423,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       for (const c of p.changes) if (c.file === KINDS[kind].table) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
       const q = url.searchParams.get('q') ?? '';
       const rows = catalog(p.gameVersion).list(kind, q);
-      const mine = kind === 'bond' ? bondRows(p).filter((r) => !q.trim() || `${r.name} ${r.sub}`.toLowerCase().includes(q.trim().toLowerCase())) : [];
+      const added = kind === 'bond' ? bondRows(p) : kind === 'token' ? summonRows(p) : [];
+      const mine = added.filter((r) => !q.trim() || `${r.name} ${r.sub}`.toLowerCase().includes(q.trim().toLowerCase()));
       return { kind, rows: [...mine, ...rows.map((r) => ({ ...r, changes: counts.get(r.id) ?? 0 }))] };
     },
     'GET /api/record': async (_body, url) => {
@@ -441,7 +482,55 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         label: `${b.thresholds.join(' / ')} 人 · ${b.members.length + b.diyMembers.length} 名成员 · ${b.effects.length} 个效果`,
         isNew: true,
       }));
-      return { rows: [...added, ...changeList(p)] };
+      const summons = (p.summons ?? []).map((s) => ({
+        key: `newsummon|${s.key}`,
+        kind: 'token',
+        kindLabel: '新召唤物',
+        id: `new:${s.key}`,
+        name: s.name || '（没有名字）',
+        label: `生命 ${s.stats.maxHp} · 攻击 ${s.stats.atk} · ${ATTACK_STYLES[s.style].label.split('：')[0]}`,
+        isNew: true,
+      }));
+      return { rows: [...added, ...summons, ...changeList(p)] };
+    },
+    'GET /api/newsummon/options': () => summonOptions(requireProject()),
+    'GET /api/newsummon': (_body, url) => summonView(requireProject(), String(url.searchParams.get('key'))),
+    'POST /api/newsummon': (body) => {
+      const { project, summon } = addSummon(requireProject(), body.init ?? {});
+      store.save(project);
+      return { state: state(), view: summonView(project, summon.key) };
+    },
+    'POST /api/newsummon/update': (body) => {
+      const patch = { ...(body.patch ?? {}) };
+      if (patch.look?.png) {
+        const problem = pngProblem(new Uint8Array(Buffer.from(String(patch.look.png), 'base64')));
+        if (problem) throw new HttpError(400, `这张图片用不了：${problem}`);
+      }
+      let project;
+      try {
+        project = updateSummon(requireProject(), String(body.key), patch);
+      } catch (err) {
+        throw new HttpError(404, err instanceof Error ? err.message : String(err));
+      }
+      store.save(project);
+      return { state: state(), view: summonView(project, String(body.key)) };
+    },
+    'POST /api/newsummon/remove': (body) => {
+      const p = requireProject();
+      const key = String(body.key);
+      const users = (p.bonds ?? []).filter((b) => b.effects.some((e) => e.kind === 'summon' && e.summon === key));
+      if (users.length) throw new HttpError(409, `新盟约「${users.map((b) => b.name).join('、')}」还在用这个召唤物，先把那里的效果删掉。`);
+      const project = removeSummon(p, key);
+      store.save(project);
+      return { state: state() };
+    },
+    'GET /api/summon-look': (_body, url, res) => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      const file = install.summonLookFile(String(url.searchParams.get('key')));
+      if (!file) throw new HttpError(404, '这份原版还没有下载美术，看不到官方外观。');
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
+      res.end(fs.readFileSync(file));
+      return SENT;
     },
     'GET /api/newbond/options': () => bondOptions(requireProject()),
     'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),
@@ -482,7 +571,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const built = buildPlugin(p, install);
       if (built.problems.length) {
-        return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(bondIssue(w), 'warning')) };
+        return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(w, 'warning')) };
       }
       let dir;
       try {
@@ -492,8 +581,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         throw err;
       }
       const result = await validatePlugin(install.root, dir);
-      const warnings = [...built.warnings.map((w) => editorIssue(bondIssue(w), 'warning')), ...result.warnings];
-      return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length };
+      const warnings = [...built.warnings.map((w) => editorIssue(w, 'warning')), ...result.warnings];
+      return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length, script: built.script };
     },
   };
 
@@ -592,19 +681,18 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 /** 路由自己写完了响应（图片等）。 */
 const SENT = Symbol('sent');
 
-/** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分> 或改动的键。 */
+/** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分>、newsummon|…，或改动的键。 */
 function editorIssue(x, level) {
-  const isBond = x.key.startsWith('newbond|');
+  const m = /^(newbond|newsummon)\|([^|]+)\|(.+)$/.exec(x.key);
   return {
-    code: isBond ? 'EDITOR_BOND' : 'EDITOR_CHANGE',
+    code: m ? (m[1] === 'newbond' ? 'EDITOR_BOND' : 'EDITOR_SUMMON') : 'EDITOR_CHANGE',
     level,
-    where: isBond ? `newbond.${x.key.split('|')[1]}.${x.key.split('|')[2]}` : x.key,
+    where: m ? `${m[1]}.${m[2]}.${m[3]}` : x.key,
     message: x.message,
-    fix: isBond ? '' : '在改动清单里删掉或改正这一条。',
+    fix: m ? '' : '在改动清单里删掉或改正这一条。',
     detail: '',
   };
 }
-const bondIssue = (w) => ({ key: `newbond|${w.bond}|${w.section}`, message: w.message });
 
 function send(res, status, body, type) {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });

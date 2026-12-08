@@ -37,4 +37,9 @@ export const api = {
   newBond: (init) => request('POST', 'newbond', { init }),
   updateBond: (key, patch) => request('POST', 'newbond/update', { key, patch }),
   removeBond: (key) => request('POST', 'newbond/remove', { key }),
+  summonOptions: () => request('GET', 'newsummon/options'),
+  summon: (key) => request('GET', `newsummon?key=${encodeURIComponent(key)}`),
+  newSummon: (init) => request('POST', 'newsummon', { init }),
+  updateSummon: (key, patch) => request('POST', 'newsummon/update', { key, patch }),
+  removeSummon: (key) => request('POST', 'newsummon/remove', { key }),
 };

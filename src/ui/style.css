@@ -790,3 +790,36 @@ button.tiny {
   background: var(--warn-soft);
   color: var(--warn);
 }
+
+/* ---- 新召唤物 ---- */
+.look-preview {
+  width: 56px;
+  height: 56px;
+  border-radius: 6px;
+  background: #34343a;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.look-preview img {
+  max-width: 100%;
+  max-height: 100%;
+}
+.look-grid {
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+}
+.look-grid button img,
+.look-grid .icon-missing {
+  width: 48px;
+  height: 48px;
+}
+.newbond textarea {
+  resize: vertical;
+}
+.icon-grid button > span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

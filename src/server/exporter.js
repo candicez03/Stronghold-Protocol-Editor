@@ -6,10 +6,15 @@
 //   data/operators.json 成员身上的盟约效果（特性，DSL 天赋）        权限 dsl、data.patch
 //   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
 //   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
+//   assets/summons/*.png 上传的召唤物图片                          权限 assets.add
+//   sim/index.js        召唤物出场、寒风（生成的沙箱脚本）            插件类型 script，权限 sim.code
+//   plugin.lock.json    脚本插件要有：导出后检查时由原版的打包工具写入（validate-child.mjs）
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPatchOps } from '../core/project.js';
 import { buildBonds } from '../core/bonds.js';
+import { buildSummons } from '../core/summons.js';
+import { simScript } from '../core/script.js';
 
 export const MARKER = 'sp-editor:project=';
 
@@ -35,8 +40,17 @@ export function buildPlugin(project, install) {
     bonds: tableOf('bonds'),
     icons: install.bondIcons(),
   });
+  const summons = buildSummons(project, { looks: install.summonLooks() });
   const ops = [...patch.ops, ...bonds.ops];
-  const problems = [...patch.problems, ...bonds.problems.map((p) => ({ key: `newbond|${p.bond}|${p.section}`, message: p.message }))];
+  const problems = [
+    ...patch.problems,
+    ...bonds.problems.map((p) => ({ key: `newbond|${p.bond}|${p.section}`, message: p.message })),
+    ...summons.problems.map((p) => ({ key: `newsummon|${p.summon}|${p.section}`, message: p.message })),
+  ];
+  const warnings = [
+    ...bonds.warnings.map((w) => ({ key: `newbond|${w.bond}|${w.section}`, message: w.message })),
+    ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
+  ];
   const label = install.version(project.gameVersion).label;
   const manifest = {
     manifest: 2,
@@ -56,10 +70,11 @@ export function buildPlugin(project, install) {
   const permissions = new Set();
   const data = [];
   const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-  if (bonds.entries.length) {
+  const records = [...bonds.entries, ...summons.entries];
+  if (records.length) {
     permissions.add('data.add');
     data.push('data/records.json');
-    files['data/records.json'] = json({ records: 1, entries: bonds.entries });
+    files['data/records.json'] = json({ records: 1, entries: records });
   }
   if (ops.length) {
     permissions.add('data.patch');
@@ -77,12 +92,20 @@ export function buildPlugin(project, install) {
     manifest.dsl = ['dsl/bonds.json'];
     files['dsl/bonds.json'] = json(bonds.dsl);
   }
-  if (Object.keys(bonds.icons).length) {
+  if (Object.keys(bonds.icons).length || Object.keys(summons.looks).length) {
     permissions.add('assets.add');
-    manifest.assets = { bonds: bonds.icons };
-    for (const [rel, b64] of Object.entries(bonds.pngs)) files[rel] = Buffer.from(b64, 'base64');
+    manifest.assets = {};
+    if (Object.keys(bonds.icons).length) manifest.assets.bonds = bonds.icons;
+    if (Object.keys(summons.looks).length) manifest.assets.tokens = summons.looks;
+    for (const [rel, b64] of Object.entries({ ...bonds.pngs, ...summons.pngs })) files[rel] = Buffer.from(b64, 'base64');
   }
-  if (permissions.size) manifest.permissions = ['data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
+  if (bonds.script) {
+    manifest.class = 'script';
+    manifest.entry = { sim: 'sim/index.js' };
+    permissions.add('sim.code');
+    files['sim/index.js'] = simScript(bonds.script);
+  }
+  if (permissions.size) manifest.permissions = ['sim.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
   files['README.md'] = [
     `# ${project.name}`,
@@ -93,7 +116,7 @@ export function buildPlugin(project, install) {
     `<!-- ${MARKER}${project.id} -->`,
     '',
   ].join('\n');
-  return { manifest, files, ops, problems, warnings: bonds.warnings };
+  return { manifest, files, ops, problems, warnings, script: !!bonds.script };
 }
 
 /** 文件夹是不是这个工程导出的。 */

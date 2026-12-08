@@ -145,6 +145,30 @@ export class GameInstall {
     return /** @type {Record<string, string>} */ (this.cache.get('art/bonds'));
   }
 
+  /** 原版美术清单里的召唤物外观（data/assets.json 的 tokens）：key → 清单条目。新召唤物可以借用。 */
+  summonLooks() {
+    if (!this.cache.has('art/tokens')) {
+      let looks = {};
+      try {
+        const art = JSON.parse(fs.readFileSync(path.join(this.root, 'data', 'assets.json'), 'utf8'));
+        looks = Object.fromEntries(Object.entries(art.tokens ?? {}).filter(([k, v]) => /^[A-Za-z0-9_]+$/.test(k) && v && typeof v === 'object'));
+      } catch {
+        looks = {};
+      }
+      this.cache.set('art/tokens', looks);
+    }
+    return /** @type {Record<string, any>} */ (this.cache.get('art/tokens'));
+  }
+
+  /** 官方召唤物外观的头像文件（编辑器里预览用）；没有下载美术时返回 null。 */
+  summonLookFile(key) {
+    const look = this.summonLooks()[key];
+    const url = typeof look?.avatar === 'string' ? look.avatar : null;
+    if (!url || !/^\/assets\/[A-Za-z0-9_/.-]+\.png$/.test(url) || url.includes('..')) return null;
+    const file = path.join(this.root, 'public', ...url.split('/').filter(Boolean));
+    return fs.existsSync(file) ? file : null;
+  }
+
   /** 本机已下载的盟约图标文件；没有下载美术时返回 null。 */
   bondIconFile(key) {
     const url = this.bondIcons()[key];

@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { NewBondEditor, resetBondOptions } from './bonds.js';
+import { SummonEditor, resetSummonOptions } from './summons.js';
 
 const html = htm.bind(h);
 
@@ -258,7 +259,7 @@ function EditorScreen({ state, setState }) {
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
-        <button class="ghost" onClick=${async () => { resetBondOptions(); setState(await api.closeProject()); }}>切换工程</button>
+        <button class="ghost" onClick=${async () => { resetBondOptions(); resetSummonOptions(); setState(await api.closeProject()); }}>切换工程</button>
       </header>
       <div class="body">
         <${Sidebar}
@@ -272,21 +273,42 @@ function EditorScreen({ state, setState }) {
             onChanged(out.state);
             go({ kind: 'bond', id: `new:${out.view.bond.key}`, focusKey: 'basic' });
           }}
+          onNewSummon=${async () => {
+            const out = await api.newSummon();
+            onChanged(out.state);
+            go({ kind: 'token', id: `new:${out.view.summon.key}`, focusKey: 'basic' });
+          }}
           version=${listVersion} />
         <main class="detail">
           ${returnTo &&
           html`<div class="return-bar">
             <span>正在处理：${returnTo.label}</span>
-            <button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${returnTo.panel === 'export' ? '检查结果' : '改动清单'}</button>
+            ${returnTo.back
+              ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ ...back, focusKey: 'effects' }); }}>返回盟约</button>`
+              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${returnTo.panel === 'export' ? '检查结果' : '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
-          ${selected && selected.id.startsWith('new:')
+          ${selected && selected.kind === 'bond' && selected.id.startsWith('new:')
             ? html`<${NewBondEditor}
                 key=${selected.id}
                 bondKey=${selected.id.slice(4)}
                 focusSection=${focusKey}
                 onChanged=${onChanged}
-                onDeleted=${(next) => { onChanged(next); setSelected(null); }} />`
+                onDeleted=${(next) => { onChanged(next); setSelected(null); }}
+                createSummon=${async () => {
+                  const out = await api.newSummon();
+                  onChanged(out.state);
+                  return out.view.summon.key;
+                }}
+                openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id } })} />`
+            : selected && selected.kind === 'token' && selected.id.startsWith('new:')
+              ? html`<${SummonEditor}
+                  key=${selected.id}
+                  summonKey=${selected.id.slice(4)}
+                  focusSection=${focusKey}
+                  onChanged=${onChanged}
+                  onDeleted=${(next) => { onChanged(next); setSelected(null); }}
+                  openBond=${(key) => go({ kind: 'bond', id: `new:${key}`, focusKey: 'effects' })} />`
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged} />`
               : html`<${Welcome} />`}
@@ -304,12 +326,12 @@ function Welcome() {
   return html`<div class="welcome">
     <h2>从左边选一项开始</h2>
     <p>每个数值旁边都有官方值。改过的数值会标出来，可以单独恢复原版。</p>
-    <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」。</p>
+    <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」；新的召唤物在「召唤物」列表顶上新建，再到盟约的效果里让它在战斗开始时出现。</p>
     <p>改完点「导出到游戏」：编辑器会生成插件，放进原版的 <code>plugins/</code>，并用原版自己的检查器检查。</p>
   </div>`;
 }
 
-function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, version }) {
+function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, version }) {
   const [q, setQ] = useState('');
   const [rows, setRows] = useState([]);
   const [error, setError] = useState(null);
@@ -333,6 +355,7 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, version 
       </div>
       <input class="search" type="search" placeholder="搜索名字、描述…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
       ${kind === 'bond' && html`<button class="new-item" onClick=${onNewBond}>＋ 新建盟约</button>`}
+      ${kind === 'token' && html`<button class="new-item" onClick=${onNewSummon}>＋ 新建召唤物</button>`}
       ${error && html`<div class="error small">${error}</div>`}
       <ul class="list">
         ${rows.map(
@@ -627,11 +650,13 @@ const FILE_KIND = { bonds: 'bond', bands: 'band', enemies: 'enemy', items: 'item
 function targetOf(where) {
   const m = /^([a-z]+)\.([A-Za-z0-9_@-]+)(?:\.(.*))?$/.exec(String(where || ''));
   if (!m) return null;
-  // 编辑器自己检查新盟约：newbond.<key>.<哪一部分>
+  // 编辑器自己检查新盟约、新召唤物：newbond.<key>.<哪一部分>、newsummon.<key>.<哪一部分>
   if (m[1] === 'newbond') return { kind: 'bond', id: `new:${m[2]}`, focusKey: m[3] ?? null };
+  if (m[1] === 'newsummon') return { kind: 'token', id: `new:${m[2]}`, focusKey: m[3] ?? null };
   if (!FILE_KIND[m[1]]) return null;
   // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
   if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };
+  if (m[1] === 'tokens' && m[2].startsWith('token_x_')) return { kind: 'token', id: `new:${m[2].split('_').pop()}`, focusKey: null };
   return { kind: FILE_KIND[m[1]], id: m[2], focusKey: null };
 }
 

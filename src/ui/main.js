@@ -40,22 +40,127 @@ function SetupScreen({ state, onDone }) {
   };
   return html`
     <div class="center">
-      <form class="card setup" onSubmit=${submit}>
-        <h1>卫戍协议编辑器</h1>
-        <p>编辑器需要读取你电脑上的「卫戍协议」原版（0.4.x）。请填写原版所在的文件夹，就是里面有 <code>package.json</code>、<code>server</code>、<code>data</code> 的那一层。</p>
-        <label class="field">
-          <span>原版文件夹</span>
-          <span class="input-row">
-            <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/你/Stronghold-Protocol" autofocus />
-            ${window.spEditor?.pickFolder &&
-            html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setDir(picked); }}>选择…</button>`}
-          </span>
-        </label>
-        ${error && html`<div class="error">${error}</div>`}
-        <div class="actions"><button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button></div>
-        <p class="muted small">编辑器只读取原版的数据，导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
-      </form>
+      <div class="setup-stack">
+        <form class="card setup" onSubmit=${submit}>
+          <h1>卫戍协议编辑器</h1>
+          <p>编辑器需要读取你电脑上的「卫戍协议」原版（0.4.x）。请选择原版所在的文件夹，就是里面有 <code>package.json</code>、<code>server</code>、<code>data</code> 的那一层。</p>
+          <label class="field">
+            <span>原版文件夹</span>
+            <span class="input-row">
+              <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/你/Stronghold-Protocol" autofocus />
+              ${window.spEditor?.pickFolder &&
+              html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setDir(picked); }}>选择…</button>`}
+            </span>
+          </label>
+          ${error && html`<div class="error">${error}</div>`}
+          <div class="actions"><button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button></div>
+          <p class="muted small">编辑器只读取原版的数据，导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
+        </form>
+        <${DownloadOriginal} onDone=${onDone} />
+      </div>
     </div>`;
+}
+
+const mb = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
+
+/** 没装原版：下载固定版本的官方 Release，解压后直接使用。 */
+function DownloadOriginal({ onDone }) {
+  const [meta, setMeta] = useState(null);
+  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState('full');
+  const [parent, setParent] = useState('');
+  const [mirror, setMirror] = useState(false);
+  const [error, setError] = useState(null);
+  const dl = meta?.download;
+  const busy = dl && ['downloading', 'verifying', 'extracting'].includes(dl.state);
+  useEffect(() => {
+    let alive = true;
+    api.original().then((m) => {
+      if (!alive) return;
+      setMeta(m);
+      setParent((p) => p || m.suggestedDir);
+      if (m.download.state !== 'idle') setOpen(true);
+      if (m.download.kind) setKind(m.download.kind);
+    }).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+  // 下载中每秒刷新进度；装好以后进入下一步
+  useEffect(() => {
+    if (!busy) return undefined;
+    const t = setInterval(async () => {
+      try {
+        const m = await api.original();
+        setMeta(m);
+        if (m.download.state === 'done') onDone(await api.state());
+      } catch {
+        /* 下一秒再试 */
+      }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+  if (!meta) return null;
+  const start = async () => {
+    setError(null);
+    try {
+      const download = await api.downloadOriginal(kind, parent.trim(), mirror);
+      setMeta({ ...meta, download });
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  const cancel = async () => setMeta({ ...meta, download: await api.cancelDownload() });
+  const sep = parent.includes('\\') ? '\\' : '/';
+  const target = `${parent.trim().replace(/[\\/]+$/, '')}${sep}${meta.folder}`;
+  if (!open) {
+    return html`<div class="card setup">
+      <p>还没有原版？编辑器可以替你下载原版作者发布的 ${meta.tag}，装好后直接使用。</p>
+      <div class="actions"><button onClick=${() => setOpen(true)}>下载原版…</button></div>
+    </div>`;
+  }
+  return html`<div class="card setup download">
+    <h2>下载原版 ${meta.tag}</h2>
+    ${!busy &&
+    html`<div>
+      ${Object.entries(meta.packages).map(
+        ([k, p]) => html`<label class="choice">
+          <input type="radio" name="pkg" checked=${kind === k} onChange=${() => setKind(k)} />
+          <span><strong>${p.label}</strong>（${mb(p.size)}）<br /><span class="muted small">${p.note}</span></span>
+        </label>`,
+      )}
+      <label class="field">
+        <span>放在哪里</span>
+        <span class="input-row">
+          <input value=${parent} onInput=${(e) => setParent(e.currentTarget.value)} />
+          ${window.spEditor?.pickFolder &&
+          html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setParent(picked); }}>选择…</button>`}
+        </span>
+        <span class="muted small">会装到 <code>${target}</code></span>
+      </label>
+      <label class="choice">
+        <input type="checkbox" checked=${mirror} onChange=${(e) => setMirror(e.currentTarget.checked)} />
+        <span>使用国内加速（经 gh-proxy.com 下载 GitHub 文件；下载后仍按官方发布的校验码检查，内容不会被换掉）</span>
+      </label>
+      ${(error || dl.state === 'error') && html`<div class="error">${error || dl.error}</div>`}
+      ${dl.state === 'cancelled' && html`<p class="muted small">已取消。已经下载的部分保留着，再点下载会接着下。</p>`}
+      <div class="actions">
+        <button class="primary" onClick=${start} disabled=${!parent.trim()}>${dl.state === 'error' || dl.state === 'cancelled' ? '继续下载' : '下载并安装'}</button>
+      </div>
+    </div>`}
+    ${busy &&
+    html`<div>
+      <p>${{ downloading: '正在下载…', verifying: '正在校验…', extracting: '正在解压…' }[dl.state]}</p>
+      <progress max=${dl.state === 'extracting' ? dl.filesTotal || 1 : dl.total || 1} value=${dl.state === 'extracting' ? dl.files : dl.received}></progress>
+      <p class="muted small">
+        ${dl.state === 'downloading' && html`${mb(dl.received)} / ${mb(dl.total)}${dl.speed > 0 ? ` · ${mb(dl.speed)}/秒` : ''}`}
+        ${dl.state === 'extracting' && html`${dl.files} / ${dl.filesTotal} 个文件`}
+      </p>
+      <p class="muted small">装到 <code>${dl.target}</code></p>
+      ${dl.state === 'downloading' && html`<div class="actions"><button onClick=${cancel}>取消</button></div>`}
+    </div>`}
+    <p class="muted small">原版是独立的同人项目，下载来自它的 GitHub Release。完整包包含原版作者附带的美术和音频，仅供非商业使用。</p>
+  </div>`;
 }
 
 function ProjectScreen({ state, onDone }) {
@@ -501,16 +606,18 @@ function targetOf(where) {
 
 function useGameInfo() {
   const [info, setInfo] = useState(null);
+  // 启动中（原版第一次准备素材可能要几分钟）每秒刷新，其余时候慢一点
+  const starting = info?.status === 'starting';
   useEffect(() => {
     let alive = true;
     const tick = () => api.game().then((i) => alive && setInfo(i)).catch(() => {});
     tick();
-    const t = setInterval(tick, 4000);
+    const t = setInterval(tick, starting ? 1000 : 4000);
     return () => {
       alive = false;
       clearInterval(t);
     };
-  }, []);
+  }, [starting]);
   return [info, setInfo];
 }
 
@@ -537,7 +644,10 @@ function GameControl({ onShowLog }) {
     </span>`;
   }
   if (info.status === 'error') return html`<button class="error-button" onClick=${onShowLog}>游戏没能启动</button>`;
-  return html`<button onClick=${start} disabled=${busy || info.status === 'starting'}>${info.status === 'starting' ? '游戏启动中…' : '启动游戏'}</button>`;
+  if (info.status === 'starting') {
+    return html`<button class="ghost" onClick=${onShowLog} title=${info.log?.at(-1) ?? ''}>游戏启动中…</button>`;
+  }
+  return html`<button onClick=${start} disabled=${busy}>启动游戏</button>`;
 }
 
 function GamePanel({ onClose }) {
@@ -547,6 +657,7 @@ function GamePanel({ onClose }) {
     html`<div>
       <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已经在运行的原版）', error: '出错' }[info.status]}</p>
       ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
+      ${info.status === 'starting' && html`<p>原版第一次启动时会下载美术和音频（几百 MB），可能要几分钟，进度见下面的输出。</p>`}
       <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）。端口被别的程序占用时，请先关掉它。</p>
       <div class="actions">
         <button onClick=${async () => setInfo(await api.startGame())}>启动</button>

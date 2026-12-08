@@ -24,7 +24,8 @@
   },
   "dependencies": {
     "htm": "^3.1.1",
-    "preact": "^11.3.0"
+    "preact": "^11.3.0",
+    "yauzl": "3.4.0"
   },
   "devDependencies": {
     "electron": "^45.6.1",

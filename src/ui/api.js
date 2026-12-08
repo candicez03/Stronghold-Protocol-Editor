@@ -26,4 +26,7 @@ export const api = {
   game: () => request('GET', 'game'),
   startGame: () => request('POST', 'game/start'),
   stopGame: () => request('POST', 'game/stop'),
+  original: () => request('GET', 'original'),
+  downloadOriginal: (kind, parentDir, mirror) => request('POST', 'original/download', { kind, parentDir, mirror }),
+  cancelDownload: () => request('POST', 'original/cancel'),
 };

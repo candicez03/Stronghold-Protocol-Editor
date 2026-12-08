@@ -1,8 +1,7 @@
 name: Release
 
 # 发版 PR（dev → main）合并后自动运行：main 上 package.json 的版本如果还没有对应的 tag，
-# 就打 tag vX.Y.Z 并发布 GitHub Release，说明取自 CHANGELOG.md。
-# 有了应用代码以后，Windows / macOS 安装包的构建也挂在这里。
+# 就打出 Windows / macOS 安装包，打 tag vX.Y.Z 并发布 GitHub Release，说明取自 CHANGELOG.md。
 on:
   push:
     branches: [main]
@@ -15,11 +14,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Tag and publish
+  info:
+    name: Version
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      release: ${{ steps.info.outputs.release }}
+      version: ${{ steps.info.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,11 +29,35 @@ jobs:
           node-version: 24
       - id: info
         run: node scripts/release.mjs release-info >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Installers
+    needs: info
+    if: needs.info.outputs.release == 'true'
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ needs.info.outputs.version }}
+
+  publish:
+    name: Tag and publish
+    needs: [info, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/installers
+          merge-multiple: true
       - name: Create GitHub Release
-        if: steps.info.outputs.release == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.info.outputs.version }}
+          VERSION: ${{ needs.info.outputs.version }}
         run: |
           node scripts/release.mjs notes "$VERSION" > "$RUNNER_TEMP/notes.md"
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP"/installers/*

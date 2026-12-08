@@ -13,16 +13,31 @@
 
 本项目与原版作者、上海鹰角网络科技有限公司（Hypergryph）、Yostar 及其关联方**没有任何关联**，也未获得其授权或认可。
 
-## 开发版试用
+## 下载
 
-需要 Node.js 22 或更新版本，以及一份装好的原版 0.4.x（[原版的安装方法](https://github.com/sganggs/Stronghold-Protocol#readme)）。
+正式版发布后，在 [Releases](https://github.com/candicez03/Stronghold-Protocol-Editor/releases) 下载：
+
+- **macOS**（Intel 和 Apple 芯片通用）：`…-mac-universal.dmg`，打开后把应用拖进「应用程序」。
+- **Windows**（64 位）：`…-win-x64.exe`，双击安装。
+
+使用前需要一份装好的原版 0.4.x（[原版的安装方法](https://github.com/sganggs/Stronghold-Protocol#readme)），第一次打开编辑器时选择它所在的文件夹。
+
+安装包没有购买开发者证书签名，系统第一次会拦一下，放行一次以后就正常了：
+
+- **macOS**：提示「无法验证开发者」时先点「完成」，再打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」。
+- **Windows**：出现「Windows 已保护你的电脑」时点「更多信息 → 仍要运行」。
+
+## 从源码运行
+
+需要 Node.js 22 或更新版本。
 
 ```sh
 npm install
-npm run serve -- --game /path/to/Stronghold-Protocol
+npm start                                   # 桌面应用
+npm run serve -- --game /path/to/Stronghold-Protocol   # 或者只开网页版：http://127.0.0.1:3100/editor/
 ```
 
-然后打开 http://127.0.0.1:3100/editor/ 。改完点「导出到游戏」，插件会出现在原版的 `plugins/` 里；原版游戏不用重启，房主在房间的「插件」面板里打开它即可。
+改完点「导出到游戏」，插件会出现在原版的 `plugins/` 里。顶栏的「启动游戏」会用沙箱模式启动原版，点「打开游戏」进去开房，在房间的「插件」面板里打开这个插件即可。
 
 ## 问题反馈
 

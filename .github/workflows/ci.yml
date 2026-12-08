@@ -45,7 +45,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+          cache: npm
+      # 这里只跑测试，用不到 Electron 本体（打包在 build.yml 里）
       - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: 不含游戏素材
         run: npm run check
       - run: npm test

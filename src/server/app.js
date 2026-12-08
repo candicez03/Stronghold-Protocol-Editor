@@ -9,6 +9,7 @@ import { ProjectStore } from './projects.js';
 import { buildPlugin, writePlugin, ExportError } from './exporter.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
+import { GameServer } from './gameServer.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -45,9 +46,9 @@ class HttpError extends Error {
 }
 
 /**
- * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, log?: (msg: string) => void }} o
+ * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, gamePort?: number, log?: (msg: string) => void }} o
  */
-export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, log = () => {} }) {
+export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const configFile = path.join(dataDir, 'config.json');
   /** @type {{ gameDir?: string, currentProject?: string }} */
@@ -59,6 +60,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   }
   const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   const store = new ProjectStore(dataDir);
+  const game = new GameServer({ port: gamePort, log });
 
   /** @type {import('./install.js').GameInstall | null} */
   let install = null;
@@ -304,6 +306,12 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(p);
       return { state: state(), record: await recordView(p, kind, body.id) };
     },
+    'GET /api/game': () => game.refresh(),
+    'POST /api/game/start': () => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      return game.start(install.root);
+    },
+    'POST /api/game/stop': () => game.stop(),
     'GET /api/changes': () => {
       const p = requireProject();
       return { rows: changeList(p) };
@@ -402,7 +410,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   return {
     url,
     port: actualPort,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    close: async () => {
+      await game.stop();
+      await new Promise((resolve) => server.close(() => resolve()));
+    },
+    game,
     get install() {
       return install;
     },

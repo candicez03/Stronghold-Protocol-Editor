@@ -1,0 +1,72 @@
+name: Build
+
+# 打安装包：macOS（Intel + Apple 芯片通用 .dmg）和 Windows（.exe 安装程序）。没有购买证书，macOS 用 ad-hoc 签名。
+# - dev 每次更新、每个 PR 每次更新都打一份测试包，版本号是 <package.json 版本>-dev.<运行次数>，
+#   在这次运行的 Artifacts 里下载：合并前在 PR 里试，正式发布前在 dev 上验收。
+# - 发版时由 release.yml 调用，传入正式版本号，打好的包挂到 GitHub Release 上。
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    paths-ignore: ['docs/**', '**.md']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: 正式版本号（x.y.z）
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ inputs.version || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ !inputs.version }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-latest
+            target: --mac
+          - name: Windows
+            os: windows-latest
+            target: --win
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: 版本号
+        shell: bash
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$RELEASE_VERSION" ]; then
+            version="$RELEASE_VERSION"
+          else
+            version="$(node -p "require('./package.json').version")-dev.$GITHUB_RUN_NUMBER"
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: 打包
+        shell: bash
+        env:
+          # 没有签名证书：不去钥匙串里找，也不公证
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npx electron-builder ${{ matrix.target }} --publish never -c.extraMetadata.version="$VERSION"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Stronghold-Protocol-Editor-${{ env.VERSION }}-${{ matrix.name }}
+          path: |
+            release/*.dmg
+            release/*.exe
+          if-no-files-found: error
+          retention-days: ${{ inputs.version && 7 || 30 }}

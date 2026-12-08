@@ -523,3 +523,45 @@ input.short {
 .settings textarea {
   resize: vertical;
 }
+
+a.button {
+  display: inline-block;
+  color: inherit;
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 12px;
+}
+a.button:hover {
+  border-color: var(--accent);
+}
+.game-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.error-button {
+  border-color: var(--error);
+  color: var(--error);
+}
+pre.log {
+  font-family: var(--mono);
+  font-size: 11px;
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 360px;
+  overflow: auto;
+}
+
+.input-row {
+  display: flex;
+  gap: 6px;
+}
+.input-row input {
+  flex: 1;
+  min-width: 0;
+}

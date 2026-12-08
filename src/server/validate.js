@@ -2,7 +2,8 @@
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url));
+// 打包后这个脚本在 app.asar.unpacked 里（package.json 的 asarUnpack），子进程从那里读取
+const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url)).replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
 
 /**
  * @typedef {{ code: string, level: string, where: string, message: string, fix: string, detail: string }} Issue

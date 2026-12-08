@@ -45,7 +45,11 @@ function SetupScreen({ state, onDone }) {
         <p>编辑器需要读取你电脑上的「卫戍协议」原版（0.4.x）。请填写原版所在的文件夹，就是里面有 <code>package.json</code>、<code>server</code>、<code>data</code> 的那一层。</p>
         <label class="field">
           <span>原版文件夹</span>
-          <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/你/Stronghold-Protocol" autofocus />
+          <span class="input-row">
+            <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/你/Stronghold-Protocol" autofocus />
+            ${window.spEditor?.pickFolder &&
+            html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setDir(picked); }}>选择…</button>`}
+          </span>
         </label>
         ${error && html`<div class="error">${error}</div>`}
         <div class="actions"><button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button></div>
@@ -146,6 +150,7 @@ function EditorScreen({ state, setState }) {
           改动清单 <span class="badge">${state.project.changes}</span>
         </button>
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
+        <${GameControl} onShowLog=${() => setPanel('game')} />
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
         <button class="ghost" onClick=${async () => setState(await api.closeProject())}>切换工程</button>
       </header>
@@ -165,6 +170,7 @@ function EditorScreen({ state, setState }) {
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${panel === 'export' &&
         html`<${ExportPanel} result=${exportResult} setResult=${setExportResult} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'export', label })} />`}
+        ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;
@@ -463,7 +469,7 @@ function ExportPanel({ result, setResult, onClose, onJump }) {
       ${result.ok
         ? html`<div class="ok-box">
             <strong>导出成功，原版检查通过。</strong>
-            <p class="small">插件在原版的 <code>plugins/${result.pluginId}</code>。打开原版游戏，房主在房间的「插件」面板里打开它即可（原版会自动发现新插件，不用重启）。</p>
+            <p class="small">插件在原版的 <code>plugins/${result.pluginId}</code>。点顶上的「启动游戏」或「打开游戏」，建好房间后在房间的「插件」面板里打开它（原版会自动发现新插件，不用重启）。</p>
           </div>`
         : html`<div class="error-box"><strong>${result.written ? '插件已写入，但原版检查没有通过' : '没有导出'}</strong><p class="small">按下面的问题逐条修改，改完再导出一次。</p></div>`}
       ${issues.length > 0 &&
@@ -489,6 +495,66 @@ function targetOf(where) {
   const m = /^([a-z]+)\.([A-Za-z0-9_@-]+)(?:\.(.*))?$/.exec(String(where || ''));
   if (!m || !FILE_KIND[m[1]]) return null;
   return { kind: FILE_KIND[m[1]], id: m[2], focusKey: null };
+}
+
+// 原版游戏服务器：启动、停止、打开
+
+function useGameInfo() {
+  const [info, setInfo] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const tick = () => api.game().then((i) => alive && setInfo(i)).catch(() => {});
+    tick();
+    const t = setInterval(tick, 4000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, []);
+  return [info, setInfo];
+}
+
+function GameControl({ onShowLog }) {
+  const [info, setInfo] = useGameInfo();
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    setInfo((i) => ({ ...(i ?? {}), status: 'starting' }));
+    try {
+      setInfo(await api.startGame());
+    } catch (err) {
+      setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const stop = async () => setInfo(await api.stopGame());
+  if (!info) return null;
+  if (info.status === 'running' || info.status === 'external') {
+    return html`<span class="game-control">
+      <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已经在运行的原版' : '在浏览器里打开游戏'}>打开游戏 ↗</a>
+      ${info.status === 'running' && html`<button class="ghost small" onClick=${stop} title="停止编辑器启动的游戏服务器">停止</button>`}
+    </span>`;
+  }
+  if (info.status === 'error') return html`<button class="error-button" onClick=${onShowLog}>游戏没能启动</button>`;
+  return html`<button onClick=${start} disabled=${busy || info.status === 'starting'}>${info.status === 'starting' ? '游戏启动中…' : '启动游戏'}</button>`;
+}
+
+function GamePanel({ onClose }) {
+  const [info, setInfo] = useGameInfo();
+  return html`<${Panel} title="原版游戏" onClose=${onClose}>
+    ${info &&
+    html`<div>
+      <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已经在运行的原版）', error: '出错' }[info.status]}</p>
+      ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
+      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）。端口被别的程序占用时，请先关掉它。</p>
+      <div class="actions">
+        <button onClick=${async () => setInfo(await api.startGame())}>启动</button>
+        <button onClick=${async () => setInfo(await api.stopGame())}>停止</button>
+      </div>
+      ${info.log?.length > 0 && html`<h3>最近的输出</h3><pre class="log">${info.log.join('\n')}</pre>`}
+    </div>`}
+  </${Panel}>`;
 }
 
 function SettingsPanel({ project, onClose, onSaved }) {

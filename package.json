@@ -4,6 +4,7 @@
   "private": true,
   "description": "「卫戍协议：盟约」网页复刻的非官方内容编辑器，产出原版插件",
   "license": "GPL-3.0-or-later",
+  "author": "Stronghold Protocol Editor contributors",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/candicez03/Stronghold-Protocol-Editor.git"
@@ -13,17 +14,72 @@
     "node": ">=22"
   },
   "scripts": {
+    "start": "node scripts/start-desktop.mjs",
     "check": "node scripts/check-no-assets.mjs",
     "serve": "node bin/editor.mjs",
     "test": "node --test test/*.test.mjs",
     "test:integration": "node --test test/integration.test.mjs",
-    "release:prepare": "node scripts/release.mjs prepare"
+    "release:prepare": "node scripts/release.mjs prepare",
+    "dist": "electron-builder --publish never"
   },
   "dependencies": {
     "htm": "^3.1.1",
     "preact": "^11.3.0"
   },
   "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "playwright": "^1.57.0"
+  },
+  "main": "electron/main.js",
+  "build": {
+    "appId": "io.github.candicez03.stronghold-protocol-editor",
+    "productName": "Stronghold Protocol Editor",
+    "artifactName": "Stronghold-Protocol-Editor-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/**",
+      "src/**",
+      "package.json",
+      "LICENSE",
+      "NOTICE.md"
+    ],
+    "asarUnpack": [
+      "src/server/validate-child.mjs"
+    ],
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "identity": "-",
+      "hardenedRuntime": false
+    },
+    "dmg": {
+      "title": "Stronghold Protocol Editor ${version}"
+    },
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "卫戍协议编辑器"
+    }
   }
 }

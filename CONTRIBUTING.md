@@ -63,11 +63,11 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 - `Y`：新功能。
 - `Z`：只有修复。
 
-`package.json` 里的版本号只在发版准备时修改，平时保持上一次发布的版本（第一次发布前是 `0.0.0`）。开发版安装包用提交号区分。
+`package.json` 里的版本号只在发版准备时修改，平时保持上一次发布的版本（第一次发布前是 `0.0.0`）。开发版安装包的版本号是 `x.y.z-dev.N`，N 是 Build 的运行编号。
 
 ## 发版流程
 
-1. 在 `dev` 上测试开发版，确认可以发布。
+1. 在 `dev` 上测试开发版（Actions → Build → 最新一次运行 → Artifacts），确认可以发布。
 2. 发版准备：从 `dev` 切出 `chore/release-X.Y.Z`，运行
 
    ```sh
@@ -83,7 +83,8 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 | Workflow | 触发 | 内容 |
 |---|---|---|
 | `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查、测试 |
-| `Release` | 推送到 `main` | 新版本号还没有 tag 时打 tag 并发布 |
+| `Build` | 推送到 `dev`、PR 更新（只改文档的不打），或手动运行 | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），在这次运行的 Artifacts 里下载 |
+| `Release` | 推送到 `main` | 新版本号还没有 tag 时打正式安装包、打 tag 并发布，安装包挂在 Release 上 |
 
 workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 PR 来升级。
 

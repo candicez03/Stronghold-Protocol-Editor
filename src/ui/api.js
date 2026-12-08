@@ -23,4 +23,7 @@ export const api = {
   change: (change) => request('POST', 'change', change),
   changes: () => request('GET', 'changes'),
   exportPlugin: () => request('POST', 'export'),
+  game: () => request('GET', 'game'),
+  startGame: () => request('POST', 'game/start'),
+  stopGame: () => request('POST', 'game/stop'),
 };

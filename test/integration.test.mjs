@@ -66,3 +66,23 @@ test('超出原版界限的数值被检查器拦下，编辑器给出的范围�
     if (!ok) assert.ok(result.problems.every((x) => x.code === 'PLUGIN_DATA_BOUND' && x.message));
   }
 });
+
+test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, timeout: 150_000 }, async () => {
+  const { GameServer, probeGame } = await import('../src/server/gameServer.js');
+  const port = 3900 + Math.floor(Math.random() * 90);
+  const game = new GameServer({ port });
+  const info = await game.start(GAME);
+  try {
+    assert.equal(info.status, 'running', `${info.error}\n${info.log.join('\n')}`);
+    const health = await probeGame(port);
+    assert.ok(health?.app);
+    // 第二个编辑器看到端口上已有原版时，不再另起一个
+    const other = new GameServer({ port });
+    assert.equal((await other.start(GAME)).status, 'external');
+    assert.equal(other.child, null);
+  } finally {
+    await game.stop();
+  }
+  assert.equal(game.status, 'stopped');
+  assert.equal(await probeGame(port), null);
+});

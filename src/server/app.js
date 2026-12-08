@@ -21,7 +21,7 @@ import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
-import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
+import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
 import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
@@ -29,6 +29,14 @@ import { addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId,
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, ATTACK_STYLES, SUMMON_STATS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+/** 编辑器的版本号（测试版安装包是 x.y.z-dev.N），反馈问题时要写。 */
+const EDITOR_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? '?';
+  } catch {
+    return '?';
+  }
+})();
 const UI_DIR = path.join(ROOT, 'src', 'ui');
 const CORE_DIR = path.join(ROOT, 'src', 'core');
 
@@ -597,6 +605,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function state() {
     const project = currentProject();
     return {
+      editorVersion: EDITOR_VERSION,
       install: install ? install.summary() : null,
       installError,
       kinds: KIND_ORDER.map((k) => ({ kind: k, label: KINDS[k].label })),
@@ -608,6 +617,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             pluginId: project.pluginId,
             pluginVersion: project.pluginVersion,
             description: project.description,
+            ...pluginMeta(project),
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
             changes: project.changes.length + (project.bonds?.length ?? 0) + (project.summons?.length ?? 0),
@@ -680,6 +690,17 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (body.pluginVersion !== undefined) {
         if (!/^\d+\.\d+\.\d+$/.test(body.pluginVersion)) throw new HttpError(400, '版本号要写成 x.y.z。');
         next.pluginVersion = body.pluginVersion;
+      }
+      if (body.authors !== undefined) next.authors = parseAuthors(body.authors);
+      if (body.license !== undefined) {
+        const license = String(body.license).trim();
+        if (license.length > 100) throw new HttpError(400, '许可证写短一点（100 个字以内），例如 CC-BY-4.0。');
+        next.license = license || DEFAULT_LICENSE;
+      }
+      if (body.homepage !== undefined) {
+        const homepage = String(body.homepage).trim();
+        if (homepage && !HOMEPAGE_RE.test(homepage)) throw new HttpError(400, '反馈地址要以 http:// 或 https:// 开头，中间不能有空格。');
+        next.homepage = homepage;
       }
       store.save({ ...next, updatedAt: new Date().toISOString() });
       return state();
@@ -1067,6 +1088,9 @@ const SENT = Symbol('sent');
 
 /** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分>、newsummon|…，或改动的键。 */
 function editorIssue(x, level) {
+  if (x.key.startsWith('settings|')) {
+    return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点顶栏的「工程设置」填写。', detail: '' };
+  }
   const m = /^(newbond|newsummon)\|([^|]+)\|(.+)$/.exec(x.key);
   return {
     code: m ? (m[1] === 'newbond' ? 'EDITOR_BOND' : 'EDITOR_SUMMON') : 'EDITOR_CHANGE',

@@ -8,6 +8,10 @@ import { replaceLiteral } from './desc.js';
 
 export const PROJECT_FORMAT = 1;
 export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
+/** 插件许可证的默认值，和原版插件模板一样。作者可以在工程设置里改。 */
+export const DEFAULT_LICENSE = 'CC-BY-4.0';
+/** 原版插件清单里 homepage 的格式。 */
+export const HOMEPAGE_RE = /^https?:\/\/\S+$/;
 
 /**
  * @typedef {import('./fields.js').Path} Path
@@ -15,8 +19,36 @@ export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
  * @typedef {{ file: string, id: string, replace: { from: string, to: string } }} TextChange
  * @typedef {NumberChange | TextChange} Change
  * @typedef {{ format: number, id: string, name: string, pluginId: string, pluginVersion: string, gameVersion: string,
- *   description: string, createdAt: string, updatedAt: string, changes: Change[] }} Project
+ *   description: string, authors?: string[], license?: string, homepage?: string,
+ *   createdAt: string, updatedAt: string, changes: Change[] }} Project
  */
+
+/**
+ * 作者、许可证、反馈地址：写进导出插件的清单和 README，告诉拿到插件的人找谁、能怎么用。
+ * 旧工程没有这几项，按默认值处理。
+ * @param {Project} project
+ */
+export function pluginMeta(project) {
+  return {
+    authors: Array.isArray(project.authors) ? project.authors : [],
+    license: project.license || DEFAULT_LICENSE,
+    homepage: project.homepage || '',
+  };
+}
+
+/**
+ * 把输入框里的作者拆成名单：逗号、顿号、分号或换行隔开，去掉空的和重复的。
+ * @param {string | string[]} input
+ */
+export function parseAuthors(input) {
+  const parts = Array.isArray(input) ? input : String(input ?? '').split(/[,，、;；\n]/);
+  const out = [];
+  for (const raw of parts) {
+    const name = String(raw).trim().slice(0, 80);
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 16);
+}
 
 /** 改动的唯一键：同一个位置只保留最后一次改动。 */
 export function changeKey(c) {
@@ -39,6 +71,9 @@ export function newProject({ id, name, pluginId, gameVersion, now = new Date().t
     pluginVersion: '0.1.0',
     gameVersion,
     description: '',
+    authors: [],
+    license: DEFAULT_LICENSE,
+    homepage: '',
     createdAt: now,
     updatedAt: now,
     changes: [],

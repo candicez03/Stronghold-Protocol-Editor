@@ -13,6 +13,17 @@
 
 本项目与原版作者、上海鹰角网络科技有限公司（Hypergryph）、Yostar 及其关联方**没有任何关联**，也未获得其授权或认可。
 
+## 开发版试用
+
+需要 Node.js 22 或更新版本，以及一份装好的原版 0.4.x（[原版的安装方法](https://github.com/sganggs/Stronghold-Protocol#readme)）。
+
+```sh
+npm install
+npm run serve -- --game /path/to/Stronghold-Protocol
+```
+
+然后打开 http://127.0.0.1:3100/editor/ 。改完点「导出到游戏」，插件会出现在原版的 `plugins/` 里；原版游戏不用重启，房主在房间的「插件」面板里打开它即可。
+
 ## 问题反馈
 
 编辑器和它产出的插件有问题，请在[本仓库提 Issue](https://github.com/candicez03/Stronghold-Protocol-Editor/issues)，不要报到原版仓库。

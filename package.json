@@ -14,7 +14,16 @@
   },
   "scripts": {
     "check": "node scripts/check-no-assets.mjs",
-    "test": "node --test",
+    "serve": "node bin/editor.mjs",
+    "test": "node --test test/*.test.mjs",
+    "test:integration": "node --test test/integration.test.mjs",
     "release:prepare": "node scripts/release.mjs prepare"
+  },
+  "dependencies": {
+    "htm": "^3.1.1",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.57.0"
   }
 }

@@ -1,0 +1,22 @@
+{
+ "enemy_dummy": {
+  "key": "enemy_dummy",
+  "name": "训练假人",
+  "rank": "NORMAL",
+  "desc": "不会动",
+  "stats": {
+   "maxHp": 1000,
+   "atk": 100,
+   "def": 50,
+   "res": 0,
+   "moveSpeed": 1,
+   "dmgType": "phys",
+   "immunities": {
+    "stun": false
+   }
+  },
+  "talents": {
+   "bb": {}
+  }
+ }
+}

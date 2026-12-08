@@ -1,0 +1,38 @@
+{
+ "item_demo_a": {
+  "id": "item_demo_a",
+  "name": "测试短剑",
+  "isGolden": false,
+  "tier": 1,
+  "price": 2,
+  "desc": "攻击力+10%",
+  "buffs": [
+   {
+    "bb": {
+     "atk": 0.1
+    }
+   }
+  ],
+  "params": {
+   "atk": 0.1
+  }
+ },
+ "item_demo_b": {
+  "id": "item_demo_b",
+  "name": "测试短剑",
+  "isGolden": true,
+  "tier": 1,
+  "price": 6,
+  "desc": "攻击力+25%",
+  "buffs": [
+   {
+    "bb": {
+     "atk": 0.25
+    }
+   }
+  ],
+  "params": {
+   "atk": 0.25
+  }
+ }
+}

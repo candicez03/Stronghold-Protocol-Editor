@@ -1,0 +1,437 @@
+// 编辑器服务：本机 HTTP 服务器，提供网页界面和 JSON 接口。桌面窗口和朋友的浏览器用的是同一套网页。
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { openInstall, InstallError } from './install.js';
+import { Catalog } from './catalog.js';
+import { ProjectStore } from './projects.js';
+import { buildPlugin, writePlugin, ExportError } from './exporter.js';
+import { validatePlugin } from './validate.js';
+import { boundsFor } from './bounds.js';
+import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
+import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
+import { pathKey, getAt } from '../core/fields.js';
+import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
+import { friendlyNumber } from '../core/labels.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const UI_DIR = path.join(ROOT, 'src', 'ui');
+const CORE_DIR = path.join(ROOT, 'src', 'core');
+
+/** 浏览器端用到的第三方模块：URL → node_modules 里的文件。 */
+const VENDOR = {
+  'preact.mjs': 'preact/dist/preact.mjs',
+  'preact-hooks.mjs': 'preact/hooks/dist/hooks.mjs',
+  'htm.mjs': 'htm/dist/htm.module.js',
+};
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+};
+
+class HttpError extends Error {
+  constructor(status, message, extra = {}) {
+    super(message);
+    this.status = status;
+    this.extra = extra;
+  }
+}
+
+/**
+ * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, log?: (msg: string) => void }} o
+ */
+export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, log = () => {} }) {
+  fs.mkdirSync(dataDir, { recursive: true });
+  const configFile = path.join(dataDir, 'config.json');
+  /** @type {{ gameDir?: string, currentProject?: string }} */
+  let config = {};
+  try {
+    config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
+  } catch {
+    config = {};
+  }
+  const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
+  const store = new ProjectStore(dataDir);
+
+  /** @type {import('./install.js').GameInstall | null} */
+  let install = null;
+  let installError = null;
+  /** @type {Map<string, Catalog>} */
+  const catalogs = new Map();
+
+  async function useInstall(dir) {
+    try {
+      install = await openInstall(dir);
+      installError = null;
+      catalogs.clear();
+      config.gameDir = install.root;
+      saveConfig();
+    } catch (err) {
+      install = null;
+      installError = err instanceof InstallError ? { code: err.code, message: err.message } : { code: 'INSTALL_ERROR', message: String(err) };
+      throw err;
+    }
+  }
+  const initialDir = gameDir || config.gameDir;
+  if (initialDir) {
+    try {
+      await useInstall(initialDir);
+    } catch {
+      // 界面会显示 installError，让用户重新选择
+    }
+  }
+
+  const catalog = (versionId) => {
+    if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+    if (!catalogs.has(versionId)) catalogs.set(versionId, new Catalog(install, versionId));
+    return catalogs.get(versionId);
+  };
+
+  function currentProject() {
+    if (!config.currentProject) return null;
+    try {
+      return store.get(config.currentProject);
+    } catch {
+      return null;
+    }
+  }
+  function requireProject() {
+    const p = currentProject();
+    if (!p) throw new HttpError(409, '请先新建或打开一个工程。');
+    if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+    return p;
+  }
+
+  /** 把一条记录在工程里的改动应用到官方记录的副本上，用来预览。 */
+  function patchedRecord(project, file, id) {
+    const record = install.table(project.gameVersion, file)[id];
+    const mine = { ...project, changes: changesOf(project, file, id) };
+    const { ops } = toPatchOps(mine, (f) => install.table(project.gameVersion, f));
+    const copy = structuredClone(record);
+    for (const op of ops) {
+      let node = copy;
+      for (const k of op.path.slice(0, -1)) node = node[k];
+      node[op.path[op.path.length - 1]] = op.value;
+    }
+    return copy;
+  }
+
+  async function recordView(project, kind, id) {
+    const cat = catalog(project.gameVersion);
+    const detail = cat.detail(kind, id);
+    if (!detail) throw new HttpError(404, `找不到 ${KINDS[kind]?.label ?? kind}：${id}`);
+    const bound = await boundsFor(install, project.gameVersion);
+    const mine = changesOf(project, detail.file, id);
+    const byPath = new Map(mine.filter((c) => 'path' in c).map((c) => [pathKey(c.path), c]));
+    const texts = mine.filter((c) => 'replace' in c).map((c) => ({ key: changeKey(c), ...c.replace }));
+    const patched = patchedRecord(project, detail.file, id);
+    const currentDescs = [patched.desc, patched.effectDesc, ...(patched.skills ?? []).map((s) => s?.desc)].filter((x) => typeof x === 'string');
+    const fields = detail.fields.map((f) => {
+      const change = byPath.get(pathKey(f.path));
+      const value = change ? change.value : f.value;
+      const range = f.family === 'bb' ? bound(f.key) : null;
+      // 改过的数值：当前描述里如果还写着旧值，提示同步
+      const mentions = change ? [...new Set(currentDescs.flatMap((t) => literalMentions(t, f.value)))] : [];
+      return {
+        key: pathKey(f.path),
+        path: f.path,
+        bbKey: f.key,
+        label: f.label,
+        family: f.family,
+        official: f.value,
+        value,
+        friendly: friendlyNumber(value),
+        changed: !!change,
+        changeKey: change ? changeKey(change) : null,
+        mirrors: f.mirrors.length,
+        where: whereOf(cat, f.path),
+        range,
+        mentions,
+      };
+    });
+    const view = {
+      kind,
+      file: detail.file,
+      id,
+      name: detail.name,
+      sub: detail.sub,
+      fields,
+      texts,
+      descriptions: describeCurrent(kind, patched, detail),
+    };
+    if (detail.bond) {
+      view.bond = {
+        ...detail.bond,
+        template: detail.bond.template ? renderTemplate(patched.effectDesc ?? detail.bond.template, patched, 0) : null,
+      };
+    }
+    return view;
+  }
+
+  function changeList(project) {
+    const rows = [];
+    for (const c of project.changes) {
+      const kind = KIND_OF_TABLE[c.file];
+      const cat = catalog(project.gameVersion);
+      const r = cat.record(kind, c.id);
+      const name = r ? cat.heading(kind, c.id, r).name : c.id;
+      if ('replace' in c) {
+        rows.push({ key: changeKey(c), kind, kindLabel: KINDS[kind]?.label, id: c.id, name, label: '描述文字', official: c.replace.from, value: c.replace.to });
+      } else {
+        const official = r ? getAt(r, c.path) : null;
+        const field = r ? cat.detail(kind, c.id)?.fields.find((f) => pathKey(f.path) === pathKey(c.path)) : null;
+        rows.push({
+          key: changeKey(c),
+          kind,
+          kindLabel: KINDS[kind]?.label,
+          id: c.id,
+          name,
+          label: field?.label ?? c.path.join('.'),
+          official,
+          value: c.value,
+          missing: !field,
+        });
+      }
+    }
+    return rows;
+  }
+
+  function state() {
+    const project = currentProject();
+    return {
+      install: install ? install.summary() : null,
+      installError,
+      kinds: KIND_ORDER.map((k) => ({ kind: k, label: KINDS[k].label })),
+      projects: store.list(),
+      project: project
+        ? {
+            id: project.id,
+            name: project.name,
+            pluginId: project.pluginId,
+            pluginVersion: project.pluginVersion,
+            description: project.description,
+            gameVersion: project.gameVersion,
+            gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
+            changes: project.changes.length,
+          }
+        : null,
+    };
+  }
+
+  /** @type {Record<string, (body: any, url: URL) => any>} */
+  const routes = {
+    'GET /api/state': () => state(),
+    'POST /api/install': async (body) => {
+      try {
+        await useInstall(String(body.dir ?? ''));
+      } catch (err) {
+        throw new HttpError(400, err instanceof Error ? err.message : String(err));
+      }
+      return state();
+    },
+    'POST /api/projects': (body) => {
+      if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      const gameVersion = body.gameVersion || install.defaultVersion;
+      install.version(gameVersion);
+      const p = store.create({ name: String(body.name || '').trim() || '未命名插件', gameVersion });
+      config.currentProject = p.id;
+      saveConfig();
+      return state();
+    },
+    'POST /api/projects/open': (body) => {
+      store.get(String(body.id));
+      config.currentProject = String(body.id);
+      saveConfig();
+      return state();
+    },
+    'POST /api/projects/close': () => {
+      delete config.currentProject;
+      saveConfig();
+      return state();
+    },
+    'POST /api/project': (body) => {
+      const p = requireProject();
+      const next = { ...p };
+      if (body.name !== undefined) next.name = String(body.name).trim() || p.name;
+      if (body.description !== undefined) next.description = String(body.description);
+      if (body.pluginId !== undefined) {
+        if (!PLUGIN_ID_RE.test(body.pluginId)) throw new HttpError(400, '插件 id 只能用小写字母、数字和 -，2–32 个字符。');
+        next.pluginId = body.pluginId;
+      }
+      if (body.pluginVersion !== undefined) {
+        if (!/^\d+\.\d+\.\d+$/.test(body.pluginVersion)) throw new HttpError(400, '版本号要写成 x.y.z。');
+        next.pluginVersion = body.pluginVersion;
+      }
+      store.save({ ...next, updatedAt: new Date().toISOString() });
+      return state();
+    },
+    'GET /api/list': (_body, url) => {
+      const p = requireProject();
+      const kind = url.searchParams.get('kind') ?? 'bond';
+      if (!KINDS[kind]) throw new HttpError(400, `不认识的类型：${kind}`);
+      const counts = new Map();
+      for (const c of p.changes) if (c.file === KINDS[kind].table) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
+      const rows = catalog(p.gameVersion).list(kind, url.searchParams.get('q') ?? '');
+      return { kind, rows: rows.map((r) => ({ ...r, changes: counts.get(r.id) ?? 0 })) };
+    },
+    'GET /api/record': async (_body, url) => {
+      const p = requireProject();
+      return recordView(p, url.searchParams.get('kind'), url.searchParams.get('id'));
+    },
+    'POST /api/change': async (body) => {
+      let p = requireProject();
+      const kind = KIND_OF_TABLE[body.file];
+      if (!kind) throw new HttpError(400, `不认识的数据表：${body.file}`);
+      if (body.removeKey) {
+        p = removeChange(p, String(body.removeKey));
+      } else if (body.replace) {
+        p = setText(p, { file: body.file, id: body.id, replace: { from: String(body.replace.from), to: String(body.replace.to) } });
+      } else {
+        const detail = catalog(p.gameVersion).detail(kind, body.id);
+        const field = detail?.fields.find((f) => pathKey(f.path) === pathKey(body.path));
+        if (!field) throw new HttpError(400, '找不到这个数值。');
+        const value = Number(body.value);
+        if (!Number.isFinite(value)) throw new HttpError(400, '请输入数字。');
+        p = setNumber(p, { file: body.file, id: body.id, path: field.path, value }, field.value);
+      }
+      store.save(p);
+      return { state: state(), record: await recordView(p, kind, body.id) };
+    },
+    'GET /api/changes': () => {
+      const p = requireProject();
+      return { rows: changeList(p) };
+    },
+    'POST /api/export': async () => {
+      const p = requireProject();
+      const built = buildPlugin(p, install);
+      if (built.problems.length) {
+        return { ok: false, written: false, problems: built.problems.map((x) => ({ code: 'EDITOR_CHANGE', level: 'problem', where: x.key, message: x.message, fix: '在改动清单里删掉或改正这一条。', detail: '' })), warnings: [] };
+      }
+      let dir;
+      try {
+        dir = writePlugin(p, install, built);
+      } catch (err) {
+        if (err instanceof ExportError) throw new HttpError(409, err.message);
+        throw err;
+      }
+      const result = await validatePlugin(install.root, dir);
+      return { ...result, written: true, dir, pluginId: p.pluginId, ops: built.ops.length };
+    },
+  };
+
+  async function handleApi(req, res, url) {
+    const route = routes[`${req.method} ${url.pathname}`];
+    if (!route) throw new HttpError(404, '没有这个接口');
+    let body = {};
+    if (req.method === 'POST') {
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 1024 * 1024) throw new HttpError(413, '请求太大');
+        chunks.push(chunk);
+      }
+      const text = Buffer.concat(chunks).toString('utf8');
+      body = text ? JSON.parse(text) : {};
+    }
+    const out = await route(body, url);
+    send(res, 200, JSON.stringify(out), MIME['.json']);
+  }
+
+  function serveFile(res, file) {
+    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new HttpError(404, '没有这个文件');
+    send(res, 200, fs.readFileSync(file), MIME[path.extname(file)] ?? 'application/octet-stream');
+  }
+
+  function serveStatic(req, res, url) {
+    let rel = decodeURIComponent(url.pathname.slice('/editor/'.length));
+    if (rel.startsWith('vendor/')) {
+      const target = VENDOR[rel.slice('vendor/'.length)];
+      if (!target) throw new HttpError(404, '没有这个文件');
+      return serveFile(res, path.join(ROOT, 'node_modules', target));
+    }
+    if (rel.startsWith('core/')) {
+      const file = path.resolve(CORE_DIR, rel.slice('core/'.length));
+      if (!file.startsWith(CORE_DIR + path.sep)) throw new HttpError(404, '没有这个文件');
+      return serveFile(res, file);
+    }
+    if (!rel) rel = 'index.html';
+    const file = path.resolve(UI_DIR, rel);
+    if (!file.startsWith(UI_DIR + path.sep)) throw new HttpError(404, '没有这个文件');
+    return serveFile(res, file);
+  }
+
+  const allowedHosts = new Set();
+  const server = http.createServer(async (req, res) => {
+    try {
+      // 只接受本机地址访问，防止网页通过 DNS 重绑定调用接口
+      const hostHeader = String(req.headers.host ?? '').toLowerCase();
+      if (!allowedHosts.has(hostHeader)) throw new HttpError(403, '只允许本机访问');
+      const url = new URL(req.url ?? '/', `http://${hostHeader}`);
+      if (url.pathname === '/' || url.pathname === '/editor') {
+        res.writeHead(302, { location: '/editor/' });
+        return res.end();
+      }
+      if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
+      if (url.pathname.startsWith('/editor/')) return serveStatic(req, res, url);
+      throw new HttpError(404, '没有这个页面');
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) log(`[editor] ${err?.stack ?? err}`);
+      const message = err instanceof Error ? err.message : String(err);
+      if (!res.headersSent) send(res, status, JSON.stringify({ error: message, ...(err?.extra ?? {}) }), MIME['.json']);
+      else res.end();
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, host, resolve);
+  });
+  const actualPort = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+  for (const h of ['127.0.0.1', 'localhost', '[::1]']) allowedHosts.add(`${h}:${actualPort}`);
+  const url = `http://127.0.0.1:${actualPort}/editor/`;
+  log(`[editor] ${url}`);
+  return {
+    url,
+    port: actualPort,
+    close: () => new Promise((resolve) => server.close(() => resolve())),
+    get install() {
+      return install;
+    },
+  };
+}
+
+function send(res, status, body, type) {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+  res.end(body);
+}
+
+/** 字段在记录里的位置说明：召唤物的不同变体、技能等。 */
+function whereOf(cat, p) {
+  const i = p.indexOf('variants');
+  if (i >= 0 && typeof p[i + 1] === 'string') {
+    const chess = p[i + 1];
+    return `${cat.chessName(chess)}${/_b$/.test(chess) ? '（精英）' : ''}的召唤物`;
+  }
+  if (p[0] === 'skills') return `技能 ${Number(p[1]) + 1}`;
+  if (p[0] === 'talents') return '天赋';
+  if (p[0] === 'abilities') return '能力';
+  return '';
+}
+
+/** 详情页的描述（应用了描述替换后的当前文字）。 */
+function describeCurrent(kind, patched, detail) {
+  return detail.descriptions.map((d, i) => {
+    const source = i === 0 ? patched.desc ?? d.text : d.text;
+    return { title: d.title, text: stripRich(source) };
+  });
+}
+

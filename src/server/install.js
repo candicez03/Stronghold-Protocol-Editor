@@ -1,0 +1,138 @@
+// 原版安装目录：检查能不能用、列出游戏版本、按需读取某个版本的数据表。
+// 只读，不改原版的任何文件（导出插件写的是 plugins/<id>/，见 exporter.js）。
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+/** 原版 package.json 的 name。 */
+export const ORIGINAL_PACKAGE = 'stronghold-protocol-alliance';
+/** 编辑器认识的原版版本线：0.4.x（插件 API 1–2）。 */
+export const SUPPORTED_APP = { major: 0, minor: 4 };
+
+/** 编辑器会读的数据表。backups 很大，只在用到自选干员时读。 */
+export const TABLES = ['bonds', 'bands', 'enemies', 'items', 'garrisons', 'tokens', 'chess', 'config', 'effects', 'choices', 'backups'];
+
+export class InstallError extends Error {
+  /** @param {string} code @param {string} message */
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/**
+ * @typedef {{ id: string, label: string, family: string, dir: string }} GameVersion
+ */
+
+/** 解析 x.y.z。 */
+function parseAppVersion(v) {
+  const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? ''));
+  return m ? { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) } : null;
+}
+
+/**
+ * 打开一个原版安装目录。不可用时抛出 InstallError，message 是给用户看的中文。
+ * @param {string} dir
+ */
+export async function openInstall(dir) {
+  if (!dir || typeof dir !== 'string') throw new InstallError('INSTALL_MISSING', '还没有选择原版的安装目录。');
+  const root = path.resolve(dir);
+  if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+    throw new InstallError('INSTALL_MISSING', `找不到这个文件夹：${root}`);
+  }
+  let pkg;
+  try {
+    pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  } catch {
+    throw new InstallError('INSTALL_NOT_GAME', '这个文件夹里没有原版的 package.json，请选择「卫戍协议」原版解压或克隆后的那一层文件夹。');
+  }
+  if (pkg.name !== ORIGINAL_PACKAGE) {
+    throw new InstallError('INSTALL_NOT_GAME', `这个文件夹看起来不是「卫戍协议」原版（package.json 的 name 是 ${pkg.name ?? '空'}）。`);
+  }
+  const app = parseAppVersion(pkg.version);
+  if (!app || app.major !== SUPPORTED_APP.major || app.minor !== SUPPORTED_APP.minor) {
+    throw new InstallError(
+      'INSTALL_VERSION',
+      `原版版本是 ${pkg.version}，编辑器目前支持 ${SUPPORTED_APP.major}.${SUPPORTED_APP.minor}.x。`,
+    );
+  }
+  for (const rel of ['shared/versions.js', 'server/index.js', 'data']) {
+    if (!fs.existsSync(path.join(root, rel))) {
+      throw new InstallError('INSTALL_INCOMPLETE', `原版文件不完整，缺少 ${rel}。`);
+    }
+  }
+  let mod;
+  try {
+    mod = await import(pathToFileURL(path.join(root, 'shared/versions.js')).href);
+  } catch (err) {
+    throw new InstallError('INSTALL_INCOMPLETE', `读取原版的版本列表失败：${err instanceof Error ? err.message : err}`);
+  }
+  /** @type {GameVersion[]} */
+  const versions = (mod.VERSIONS ?? [])
+    .map((v) => ({ id: v.id, label: v.label, family: v.family, dir: v.dir ?? '' }))
+    .filter((v) => fs.existsSync(path.join(root, 'data', v.dir, 'bonds.json')));
+  if (!versions.length) throw new InstallError('INSTALL_INCOMPLETE', '原版里没有找到任何游戏版本的数据。');
+  const preferred = versions.find((v) => v.id === mod.LOBBY_DEFAULT_VERSION) ?? versions[0];
+  return new GameInstall(root, pkg.version, versions, preferred.id);
+}
+
+export class GameInstall {
+  /**
+   * @param {string} root @param {string} appVersion @param {GameVersion[]} versions @param {string} defaultVersion
+   */
+  constructor(root, appVersion, versions, defaultVersion) {
+    this.root = root;
+    this.appVersion = appVersion;
+    this.versions = versions;
+    this.defaultVersion = defaultVersion;
+    /** @type {Map<string, unknown>} */
+    this.cache = new Map();
+  }
+
+  get pluginsDir() {
+    return path.join(this.root, 'plugins');
+  }
+
+  /** 插件 manifest 的 app 字段：与这份原版同一条 x.y 版本线。 */
+  get appRange() {
+    const v = parseAppVersion(this.appVersion);
+    return `>=${v.major}.${v.minor}.0 <${v.major}.${v.minor + 1}.0`;
+  }
+
+  /** @param {string} versionId */
+  version(versionId) {
+    const v = this.versions.find((x) => x.id === versionId);
+    if (!v) throw new InstallError('INSTALL_GAME_VERSION', `原版里没有这个游戏版本：${versionId}`);
+    return v;
+  }
+
+  /** @param {string} versionId */
+  dataDir(versionId) {
+    return path.join(this.root, 'data', this.version(versionId).dir);
+  }
+
+  /**
+   * 某个版本的一张数据表（缓存，调用方不要修改返回值）。
+   * @param {string} versionId @param {string} name
+   * @returns {any}
+   */
+  table(versionId, name) {
+    if (!TABLES.includes(name)) throw new Error(`不认识的数据表：${name}`);
+    const key = `${versionId}/${name}`;
+    if (!this.cache.has(key)) {
+      const file = path.join(this.dataDir(versionId), `${name}.json`);
+      this.cache.set(key, fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+    }
+    return this.cache.get(key);
+  }
+
+  /** 给界面看的摘要。 */
+  summary() {
+    return {
+      root: this.root,
+      appVersion: this.appVersion,
+      versions: this.versions.map(({ id, label, family }) => ({ id, label, family })),
+      defaultVersion: this.defaultVersion,
+    };
+  }
+}

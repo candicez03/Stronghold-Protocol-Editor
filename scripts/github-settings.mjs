@@ -64,8 +64,10 @@ function branchRuleset(name, branch, mergeMethod, { strict, linear }) {
 export const RULESETS = [
   // dev：功能分支 squash 进来，历史保持线性
   branchRuleset('dev', 'dev', 'squash', { strict: false, linear: true }),
-  // main：只接受 dev 的发版 PR，用 merge commit
-  branchRuleset('main', 'main', 'merge', { strict: true, linear: false }),
+  // main：只接受 dev 的发版 PR，用 merge commit。
+  // 不要求「和 main 同步」：发版合并会在 main 上留下一个 dev 没有的合并提交，
+  // 要求同步的话下一次发版就得把 main 合回 dev，和 dev 的线性历史冲突。
+  branchRuleset('main', 'main', 'merge', { strict: false, linear: false }),
 ];
 
 function gh(args, input) {

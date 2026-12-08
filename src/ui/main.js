@@ -248,6 +248,21 @@ function EditorScreen({ state, setState }) {
     setListVersion((v) => v + 1);
   };
 
+  // 朋友随时可能提建议：定时看一下待处理的条数，变了才重新读取整个状态
+  const pending = state.project.pending;
+  useEffect(() => {
+    const t = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const { pending: n } = await api.pendingCount();
+        if (n !== pending) setState(await api.state());
+      } catch {
+        // 下次再看
+      }
+    }, 8000);
+    return () => clearInterval(t);
+  }, [pending]);
+
   return html`
     <div class="editor">
       <header class="topbar">
@@ -260,7 +275,7 @@ function EditorScreen({ state, setState }) {
           改动清单 <span class="badge">${state.project.changes}</span>
         </button>
         ${state.project.pending > 0 &&
-        html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="AI 的方案等你决定">
+        html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="AI 的方案和朋友的建议等你决定">
           待批准 <span class="badge">${state.project.pending}</span>
         </button>`}
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
@@ -330,11 +345,13 @@ function EditorScreen({ state, setState }) {
         html`<${ProposalsPanel}
           Panel=${Panel}
           onClose=${() => setPanel(null)}
-          onChanged=${(next, bondKey) => {
+          version=${state.project.pending}
+          onOpen=${(target, label) => go(target, { panel: 'proposals', label: label ? `处理朋友的建议：${label}` : '处理朋友的建议' })}
+          onChanged=${(next, bondKey, focus) => {
             onChanged(next);
             if (bondKey) {
               setBondReload((n) => n + 1);
-              go({ kind: 'bond', id: `new:${bondKey}`, focusKey: 'effects' });
+              go({ kind: 'bond', id: `new:${bondKey}`, focusKey: focus ?? 'effects' });
             }
           }}
           onJump=${(bondKey, section) => go({ kind: 'bond', id: `new:${bondKey}`, focusKey: section }, { panel: 'proposals', label: '处理待批准的提案' })} />`}

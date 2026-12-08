@@ -3,7 +3,7 @@ import { h } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { ENTRANCES, HOST_PLACES, FRIEND_PLACES, WHO, guessHostPlace, recommend, shareText, fmtBytes, checkFrp } from './core/hosting.js';
+import { ENTRANCES, HOST_PLACES, FRIEND_PLACES, WHO, guessHostPlace, recommend, shareText, guestUrl, fmtBytes, checkFrp } from './core/hosting.js';
 
 const html = htm.bind(h);
 
@@ -48,7 +48,7 @@ export function RoomPanel({ Panel, onClose }) {
   const others = Object.keys(ENTRANCES).filter((id) => !picked.has(id));
   const byId = Object.fromEntries((info?.entrances ?? []).map((e) => [e.id, e]));
   const open = (info?.entrances ?? []).filter((e) => e.state === 'running' && e.urls.length);
-  const share = shareText(open.map((e) => ({ entrance: e.id, urls: e.urls, for: picks.find((p) => p.entrance === e.id)?.for })));
+  const share = shareText(open.map((e) => ({ entrance: e.id, urls: e.urls, for: picks.find((p) => p.entrance === e.id)?.for })), { guests: !!info?.guests });
 
   const act = async (fn) => {
     try {
@@ -85,6 +85,14 @@ export function RoomPanel({ Panel, onClose }) {
       others.length > 0 &&
       html`<p class="small"><button class="link" onClick=${() => setShowAll(!showAll)}>${showAll ? '收起其他入口' : `其他入口（${others.length}）`}</button></p>
         ${showAll && others.map((id) => html`<${EntranceCard} key=${id} id=${id} entrance=${byId[id]} info=${info} act=${act} />`)}`}
+
+      ${info &&
+      html`<h3>让朋友提建议</h3>
+        <label class="small"><input type="checkbox" checked=${info.guests} onChange=${(e) => act(() => api.roomGuests(e.currentTarget.checked))} /> 让朋友看这个工程的新内容，并给你提建议</label>
+        <p class="muted small">朋友打开游戏链接后面加 <span class="mono">/editor/</span> 的页面，能看到你的新盟约、新召唤物和改了的数值（名字、数值和说明），可以对每一项写建议。建议出现在顶栏的「待批准」里，由你决定怎么处理；朋友改不了任何东西。</p>
+        ${info.guests &&
+        open.length > 0 &&
+        html`<ul class="room-urls">${open.flatMap((e) => e.urls).map((u) => html`<li><a href=${guestUrl(u)} target="_blank" rel="noopener" class="mono">${guestUrl(u)}</a></li>`)}</ul>`}`}
 
       ${open.length > 0 &&
       html`<h3>发给朋友</h3>

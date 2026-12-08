@@ -5,7 +5,11 @@
   "isGolden": false,
   "bonds": [
    "testShip"
-  ]
+  ],
+  "charId": "char_a",
+  "nationId": "laterano",
+  "tier": 1,
+  "isDiy": false
  },
  "chess_a_2": {
   "chessId": "chess_a_2",
@@ -13,7 +17,11 @@
   "isGolden": true,
   "bonds": [
    "testShip"
-  ]
+  ],
+  "charId": "char_a",
+  "nationId": "laterano",
+  "tier": 1,
+  "isDiy": false
  },
  "chess_b_1": {
   "chessId": "chess_b_1",
@@ -21,6 +29,10 @@
   "isGolden": false,
   "bonds": [
    "testShip"
-  ]
+  ],
+  "charId": "char_b",
+  "nationId": "yan",
+  "tier": 1,
+  "isDiy": false
  }
 }

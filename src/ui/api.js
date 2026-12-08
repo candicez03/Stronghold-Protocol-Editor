@@ -32,4 +32,9 @@ export const api = {
   assets: () => request('GET', 'assets'),
   startAssets: (mirror) => request('POST', 'assets/start', { mirror }),
   cancelAssets: () => request('POST', 'assets/cancel'),
+  bondOptions: () => request('GET', 'newbond/options'),
+  bond: (key) => request('GET', `newbond?key=${encodeURIComponent(key)}`),
+  newBond: (init) => request('POST', 'newbond', { init }),
+  updateBond: (key, patch) => request('POST', 'newbond/update', { key, patch }),
+  removeBond: (key) => request('POST', 'newbond/remove', { key }),
 };

@@ -25,7 +25,7 @@ export class ProjectStore {
       try {
         const p = JSON.parse(fs.readFileSync(path.join(this.dir, name), 'utf8'));
         if (p.format !== PROJECT_FORMAT) continue;
-        out.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: p.changes.length, updatedAt: p.updatedAt });
+        out.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: p.changes.length + (p.bonds?.length ?? 0), updatedAt: p.updatedAt });
       } catch {
         // 读不了的文件跳过，不影响其他工程
       }

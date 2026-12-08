@@ -126,6 +126,33 @@ export class GameInstall {
     return this.cache.get(key);
   }
 
+  /**
+   * 原版的美术清单（data/assets.json，所有游戏版本共用）里的盟约图标：key → 网址（/assets/bond/x.png）。
+   * 新盟约可以借用其中任何一个，插件里只写引用，不带图片。
+   * @returns {Record<string, string>}
+   */
+  bondIcons() {
+    if (!this.cache.has('art/bonds')) {
+      let icons = {};
+      try {
+        const art = JSON.parse(fs.readFileSync(path.join(this.root, 'data', 'assets.json'), 'utf8'));
+        icons = Object.fromEntries(Object.entries(art.bonds ?? {}).filter(([k, v]) => /^[A-Za-z0-9_]+$/.test(k) && typeof v === 'string'));
+      } catch {
+        icons = {};
+      }
+      this.cache.set('art/bonds', icons);
+    }
+    return /** @type {Record<string, string>} */ (this.cache.get('art/bonds'));
+  }
+
+  /** 本机已下载的盟约图标文件；没有下载美术时返回 null。 */
+  bondIconFile(key) {
+    const url = this.bondIcons()[key];
+    if (!url || !/^\/assets\/[A-Za-z0-9_/.-]+\.png$/.test(url) || url.includes('..')) return null;
+    const file = path.join(this.root, 'public', ...url.split('/').filter(Boolean));
+    return fs.existsSync(file) ? file : null;
+  }
+
   /** 给界面看的摘要。 */
   summary() {
     return {

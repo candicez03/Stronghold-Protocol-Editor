@@ -169,10 +169,10 @@ export class Room {
    * @param {{ dataDir: string, gamePort: number, log?: (line: string) => void,
    *   settings: { get: () => any, set: (next: any) => void },
    *   secrets?: { encrypt: (s: string) => string, decrypt: (s: string) => string } | null,
-   *   toolbox?: ToolBox, gateway?: Gateway, lanPort?: number, dnsWait?: typeof waitForDns }} o
-   *   settings：存在编辑器 config.json 里的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时换掉等 DNS
+   *   toolbox?: ToolBox, gateway?: Gateway, lanPort?: number, dnsWait?: typeof waitForDns, route?: ConstructorParameters<typeof Gateway>[0]['route'] }} o
+   *   settings：存在编辑器 config.json 里的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时换掉等 DNS；route：房客页
    */
-  constructor({ dataDir, gamePort, log = () => {}, settings, secrets = null, toolbox, gateway, lanPort = LAN_PORT, dnsWait = waitForDns }) {
+  constructor({ dataDir, gamePort, log = () => {}, settings, secrets = null, toolbox, gateway, lanPort = LAN_PORT, dnsWait = waitForDns, route }) {
     this.dnsWait = dnsWait;
     this.dir = path.join(dataDir, 'room');
     this.log = log;
@@ -180,7 +180,7 @@ export class Room {
     this.secrets = secrets;
     this.lanPort = lanPort;
     this.probeToken = crypto.randomBytes(16).toString('hex');
-    this.gateway = gateway ?? new Gateway({ gamePort, log, probeToken: this.probeToken });
+    this.gateway = gateway ?? new Gateway({ gamePort, log, probeToken: this.probeToken, route });
     this.tools = toolbox ?? new ToolBox({ dir: path.join(dataDir, 'tools') });
     /** @type {Record<string, ReturnType<typeof newEntrance>>} */
     this.entrances = Object.fromEntries(Object.keys(ENTRANCES).map((id) => [id, newEntrance(id)]));
@@ -198,8 +198,15 @@ export class Room {
       tools: this.tools.progress,
       frp: { serverAddr: frp.serverAddr ?? '', serverPort: frp.serverPort ?? 7000, remotePort: frp.remotePort ?? '', publicUrl: frp.publicUrl ?? '', hasToken: !!frp.token?.value },
       mirror: !!this.settings.get()?.mirror,
+      guests: !!this.settings.get()?.guests,
       secure: !!this.secrets,
     };
+  }
+
+  /** 让朋友打开 /editor/ 看工程、提建议。 */
+  setGuests(on) {
+    this.settings.set({ ...(this.settings.get() ?? {}), guests: !!on });
+    return this.info();
   }
 
   /** 保存 frp 设置。token 为 undefined 时保留原来的令牌。 */

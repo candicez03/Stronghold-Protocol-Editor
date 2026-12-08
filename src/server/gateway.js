@@ -85,8 +85,8 @@ function newStats() {
 export class Gateway {
   /**
    * @param {{ gamePort: number, log?: (line: string) => void, probeToken?: string,
-   *   route?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, entrance: string) => boolean | Promise<boolean> }} o
-   *   route：以后给房客编辑器用的额外路由，返回 true 表示已经处理；
+   *   route?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, entrance: string, ip: string) => boolean | Promise<boolean> }} o
+   *   route：房客页（/editor）的额外路由，返回 true 表示已经处理；ip 是朋友的真实地址；
    *   probeToken：房主自己的健康检查带着它（x-sp-room-check 头），不算进朋友的流量和人数
    */
   constructor({ gamePort, log = () => {}, route, probeToken = '' }) {
@@ -242,7 +242,7 @@ export class Gateway {
     const ip = this.clientIp(entrance, req);
     if (!probe) this.seen(entrance, ip);
     try {
-      if (this.route && (await this.route(req, res, entrance))) return;
+      if (this.route && (await this.route(req, res, entrance, ip))) return;
     } catch (err) {
       this.log(`[room] ${err?.stack ?? err}`);
       if (!res.headersSent) res.writeHead(500);

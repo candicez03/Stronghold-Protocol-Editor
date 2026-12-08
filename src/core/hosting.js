@@ -101,7 +101,13 @@ export const WHO = Object.freeze({ lan: '同一个 Wi-Fi', cn: '大陆', abroad:
  * @param {{ entrance: string, urls: string[], for?: string[] }[]} open 已经开好的入口和链接
  * @param {{ title?: string }} [o]
  */
-export function shareText(open, { title = '来打卫戍协议' } = {}) {
+/** 房客页（看工程、提建议）的地址：游戏链接后面加 /editor/。 */
+export function guestUrl(url) {
+  return `${String(url).replace(/\/+$/, '')}/editor/`;
+}
+
+/** guests：房主打开了「让朋友提建议」，分享文字里带上房客页的地址。 */
+export function shareText(open, { title = '来打卫戍协议', guests = false } = {}) {
   const lines = [`${title}！用浏览器打开下面的链接就能进房间（不用装任何东西）：`];
   for (const e of open) {
     if (!e.urls.length) continue;
@@ -113,6 +119,8 @@ export function shareText(open, { title = '来打卫戍协议' } = {}) {
   }
   if (open.filter((e) => e.urls.length).length > 1) lines.push('一个链接打不开或很卡，就换另一个试试。');
   lines.push('第一次进房要下载美术和音频，可能要等一会儿，之后会快很多。');
+  const first = open.find((e) => e.urls.length)?.urls[0];
+  if (guests && first) lines.push(`想看我做的新内容、给我提建议：在链接后面加 /editor/，比如 ${guestUrl(first)}`);
   return lines.join('\n');
 }
 

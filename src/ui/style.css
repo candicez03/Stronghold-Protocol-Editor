@@ -1006,3 +1006,4 @@ table.traffic td {
 .proposal li {
   margin: 2px 0;
 }
+.proposal .note-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; }

@@ -6,7 +6,7 @@ import { api } from './api.js';
 
 const html = htm.bind(h);
 
-const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '房客' };
+const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '朋友的建议' };
 
 /** 复制文字；剪贴板不能用时选中文本框让用户自己复制。 */
 async function copyText(text, area) {
@@ -88,7 +88,7 @@ export function AiSection({ b, onAccepted, onState }) {
   return html`<section data-section="ai" class="ai-box">
     <h3>用自己的话写效果，让 AI 翻译 <span class="chip">可选</span></h3>
     <p class="muted small">每一档写一行，想怎么写都行（例如「6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风」）。AI 会翻译成下面能做的效果，附上平衡说明；做不到的部分会单独列出来。AI 的方案先放进「待批准」，你点接受才会改。</p>
-    <textarea rows=${Math.max(3, b.thresholds.length + 1)} value=${text} onInput=${(e) => setText(e.currentTarget.value)} maxlength="4000"></textarea>
+    <textarea rows=${Math.min(14, Math.max(3, b.thresholds.length + 1, Math.ceil(text.length / 48) + text.split('\n').length))} value=${text} onInput=${(e) => setText(e.currentTarget.value)} maxlength="4000"></textarea>
     <div class="actions">
       <button onClick=${makePackage} disabled=${!!busy || !text.trim()} title="不需要 key：复制到任意聊天 AI（网页版也行），再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制任务包'}</button>
       <button class=${ready ? 'primary' : ''} onClick=${direct} disabled=${!!busy || !ready || !text.trim()} title=${ready ? `用 ${settings.model} 直接翻译` : '先在「AI 设置」里填接口'}>${busy === 'run' ? 'AI 正在翻译…（可能要一两分钟）' : '直接让 AI 翻译'}</button>
@@ -116,7 +116,52 @@ export function AiSection({ b, onAccepted, onState }) {
 }
 
 /** 一条提案：效果、新召唤物、做不到的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
-export function ProposalCard({ p, onDone, onJump }) {
+export function ProposalCard({ p, onDone, onJump, onOpen }) {
+  if (p.kind === 'note') return html`<${NoteCard} p=${p} onDone=${onDone} onOpen=${onOpen} />`;
+  return html`<${AiProposalCard} p=${p} onDone=${onDone} onJump=${onJump} />`;
+}
+
+const STATUS_LABEL = { pending: '待批准', accepted: '已接受', rejected: '已拒绝' };
+
+/** 朋友在 /editor/ 提的建议：只是一段话，房主处理（交给 AI、自己改、标记已处理或不采用）。 */
+function NoteCard({ p, onDone, onOpen }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const run = async (fn, extra = {}) => {
+    setBusy(true);
+    setError(null);
+    try {
+      onDone?.({ ...(await fn()), ...extra });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const when = new Date(p.createdAt).toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const done = { pending: '待处理', accepted: p.usedForAi ? '已交给 AI' : '已处理', rejected: '没有采用' }[p.status];
+  const target = p.bondKey ? { kind: 'bond', id: `new:${p.bondKey}` } : p.summonKey ? { kind: 'token', id: `new:${p.summonKey}` } : null;
+  return html`<div class=${`proposal note ${p.status}`}>
+    <div class="proposal-head">
+      <strong>${p.from}</strong>
+      <span class="small muted">对${p.target?.label ?? '整个工程'}</span>
+      <span class="spacer"></span>
+      <span class="chip">${SOURCE_LABEL.guest}</span>
+      <span class="small muted">${when} · ${done}</span>
+    </div>
+    <p class="note-text">${p.text}</p>
+    ${error && html`<div class="error-box small">${error}</div>`}
+    ${p.status === 'pending' &&
+    html`<div class="actions">
+      ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加进这个盟约的「用自己的话写效果」，然后由你交给 AI" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: 'ai' })}>交给 AI 翻译</button>`}
+      ${target && onOpen && html`<button disabled=${busy} onClick=${() => onOpen(target, p.target?.label)}>去看看</button>`}
+      <button disabled=${busy} title="你已经看过或自己改好了" onClick=${() => run(() => api.acceptProposal(p.id))}>标记已处理</button>
+      <button disabled=${busy} onClick=${() => run(() => api.rejectProposal(p.id))}>不采用</button>
+    </div>`}
+  </div>`;
+}
+
+function AiProposalCard({ p, onDone, onJump }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const decide = async (accept) => {
@@ -136,7 +181,7 @@ export function ProposalCard({ p, onDone, onJump }) {
       <strong>${p.bondName}</strong>
       <span class="chip">${SOURCE_LABEL[p.source] ?? p.source}${p.model ? ` · ${p.model}` : ''}</span>
       <span class="spacer"></span>
-      <span class="small muted">${{ pending: '待批准', accepted: '已接受', rejected: '已拒绝' }[p.status]}</span>
+      <span class="small muted">${STATUS_LABEL[p.status]}</span>
     </div>
     ${p.summary && html`<p class="small">${p.summary}</p>`}
     <h4>效果（会替换这个盟约现在的效果）</h4>
@@ -159,20 +204,21 @@ export function ProposalCard({ p, onDone, onJump }) {
   </div>`;
 }
 
-/** 待批准区：AI 的提案（以后房客的修改建议也在这里）。 */
-export function ProposalsPanel({ Panel, onClose, onChanged, onJump }) {
+/** 待批准区：AI 的提案和朋友的建议。 */
+export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, version }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
+  // version：待处理的条数变了（朋友刚提了建议）就重新读取
   useEffect(() => {
     api.proposals().then((o) => setRows(o.rows)).catch((e) => setError(e.message));
-  }, []);
+  }, [version]);
   const pending = rows?.filter((r) => r.status === 'pending') ?? [];
   const done = rows?.filter((r) => r.status !== 'pending') ?? [];
   return html`<${Panel} title="待批准" onClose=${onClose} wide=${true}>
-    <p class="muted small">AI 的方案先放在这里，你接受了才会改进工程。</p>
+    <p class="muted small">AI 的方案和朋友的建议先放在这里，你接受了才会改进工程。</p>
     ${error && html`<div class="error">${error}</div>`}
     ${rows && pending.length === 0 && html`<p class="muted">现在没有待批准的提案。</p>`}
-    ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null); }} />`)}
+    ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onOpen=${onOpen} onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null, out.focus); }} />`)}
     ${done.length > 0 &&
     html`<details class="small"><summary>处理过的（${done.length}）</summary>
       ${done.map((p) => html`<${ProposalCard} key=${p.id} p=${p} />`)}

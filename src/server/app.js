@@ -1,5 +1,6 @@
 // 编辑器服务：本机 HTTP 服务器，提供网页界面和 JSON 接口。桌面窗口和朋友的浏览器用的是同一套网页。
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -15,6 +16,7 @@ import { AssetTask, assetStatus } from './assets.js';
 import { OriginalDownloader, DownloadError } from './download.js';
 import { ORIGINAL } from './original.js';
 import { Room, RoomError } from './room.js';
+import { GuestDesk, GuestError } from './guest.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -82,8 +84,23 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
   });
 
+  // 房客页：朋友从开房链接的 /editor/ 进来看工程、提建议（房主在开房面板里打开）
+  const guests = new GuestDesk({
+    log,
+    enabled: () => !!config.room?.guests,
+    view: () => guestView(),
+    suggest: (input) => guestSuggest(input),
+    statuses: (ids) => guestStatuses(ids),
+    image: (key) => {
+      const png = currentProject()?.summons?.find((x) => x.key === key)?.look?.png;
+      return png ? Buffer.from(png, 'base64') : null;
+    },
+    pendingCount: () => (currentProject()?.proposals ?? []).filter((x) => x.source === 'guest' && x.status === 'pending').length,
+  });
+
   // 开房：入口设置存在 config.room 里；GitHub 加速和下载原版共用 config.mirror
   const room = new Room({
+    route: (req, res, entrance, ip) => guests.route(req, res, entrance, ip),
     dataDir,
     gamePort,
     log,
@@ -342,13 +359,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const { problems, proposal } = checkReply(parsed.data, { bond, summons: project.summons ?? [], checkCtx });
     if (problems.length) return { ok: false, problems };
     const record = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, status: 'pending', createdAt: new Date().toISOString(), ...meta, ...proposal };
-    // 只留最近 50 条
-    const next = { ...project, proposals: [...(project.proposals ?? []), record].slice(-50), updatedAt: new Date().toISOString() };
+    const next = { ...project, proposals: trimProposals([...(project.proposals ?? []), record]), updatedAt: new Date().toISOString() };
     store.save(next);
     return { ok: true, proposal: proposalView(next, record) };
   }
 
   function proposalView(project, p) {
+    if (p.kind === 'note') return noteView(project, p);
     const bond = (project.bonds ?? []).find((b) => b.key === p.bondKey) ?? null;
     const t = bondTables(project);
     const summons = project.summons ?? [];
@@ -370,6 +387,128 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       editorNotes: p.editorNotes,
       text: p.text ?? '',
     };
+  }
+
+  // ---- 朋友的建议 ----
+
+  /** 朋友在 /editor/ 看到的内容：只有名字和说明，没有任何官方文件。 */
+  function guestView() {
+    const p = currentProject();
+    if (!p || !install) return null;
+    const t = bondTables(p);
+    const names = new Map();
+    for (const r of Object.values(t.chess)) if (r.charId && r.name && !names.has(r.charId)) names.set(r.charId, r.name);
+    for (const [id, o] of Object.entries(t.diy)) if (!names.has(id)) names.set(id, o.name ?? id);
+    const summons = p.summons ?? [];
+    const itemName = (id) => t.items[id]?.name ?? id;
+    const summonName = (k) => summons.find((x) => x.key === k)?.name ?? k;
+    const short = (v) => {
+      const text = typeof v === 'number' ? friendlyNumber(v) : String(v ?? '');
+      return text.length > 300 ? `${text.slice(0, 300)}…` : text;
+    };
+    return {
+      id: p.id,
+      name: p.name,
+      version: install.versions.find((v) => v.id === p.gameVersion)?.label ?? p.gameVersion,
+      bonds: (p.bonds ?? []).map((b) => ({
+        key: b.key,
+        name: b.name || '（没有名字）',
+        kind: b.isCore ? '核心盟约' : '附加盟约',
+        thresholds: b.thresholds,
+        members: b.members.map((id) => names.get(id) ?? id),
+        diyMembers: b.diyMembers.map((id) => names.get(id) ?? id),
+        desc: describeBond(b, itemName, summonName),
+      })),
+      summons: summons.map((x) => ({
+        key: x.key,
+        name: x.name || '（没有名字）',
+        desc: x.desc,
+        style: ATTACK_STYLES[x.style]?.label ?? x.style,
+        stats: Object.entries(SUMMON_STATS).map(([k, d]) => ({ label: d.label, value: x.stats[k] })),
+        image: x.look?.png ? `/editor/img/summon/${x.key}.png` : null,
+        borrowed: !!x.look?.ref,
+      })),
+      changes: changeList(p).map((r) => ({ key: guestChangeRef(r.key), kind: r.kindLabel ?? '', name: r.name, label: r.label, official: short(r.official), value: short(r.value) })),
+    };
+  }
+
+  /** 官方内容改动的引用：改动的 key 里可能有描述文字，给朋友的只是一段摘要。 */
+  function guestChangeRef(key) {
+    return `c${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
+  }
+
+  function guestSuggest({ projectId, name, target, text }) {
+    const p = currentProject();
+    if (!p || !install) throw new GuestError(409, '房主现在没有打开工程。');
+    if (projectId !== p.id) throw new GuestError(409, '房主换了一个工程，请刷新页面再看。');
+    let label = '整体建议';
+    if (target.kind === 'bond') {
+      const b = (p.bonds ?? []).find((x) => x.key === target.key);
+      if (!b) throw new GuestError(409, '这个盟约已经被房主删掉了，请刷新页面。');
+      label = `新盟约「${b.name || '（没有名字）'}」`;
+    } else if (target.kind === 'summon') {
+      const x = (p.summons ?? []).find((y) => y.key === target.key);
+      if (!x) throw new GuestError(409, '这个召唤物已经被房主删掉了，请刷新页面。');
+      label = `新召唤物「${x.name || '（没有名字）'}」`;
+    } else if (target.kind === 'change') {
+      const r = changeList(p).find((y) => guestChangeRef(y.key) === target.key);
+      if (!r) throw new GuestError(409, '房主已经改回这一项了，请刷新页面。');
+      label = `${r.kindLabel ?? ''}「${r.name}」的${r.label}`;
+    }
+    const record = {
+      id: `g${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
+      kind: 'note',
+      status: 'pending',
+      source: 'guest',
+      createdAt: new Date().toISOString(),
+      from: name,
+      target: { ...target, label },
+      text,
+    };
+    store.save({ ...p, proposals: trimProposals([...(p.proposals ?? []), record]), updatedAt: new Date().toISOString() });
+    log(`[guest] 收到 ${name} 的建议（${label}）`);
+    return { id: record.id };
+  }
+
+  function guestStatuses(ids) {
+    const all = currentProject()?.proposals ?? [];
+    const out = {};
+    for (const id of ids) {
+      const r = all.find((x) => x.id === id && x.source === 'guest');
+      out[id] = r ? r.status : 'unknown';
+    }
+    return out;
+  }
+
+  function noteView(project, p) {
+    const bond = p.target?.kind === 'bond' ? (project.bonds ?? []).find((b) => b.key === p.target.key) ?? null : null;
+    return {
+      id: p.id,
+      kind: 'note',
+      status: p.status,
+      source: p.source,
+      createdAt: p.createdAt,
+      decidedAt: p.decidedAt ?? null,
+      from: p.from,
+      target: p.target,
+      text: p.text,
+      bondKey: bond?.key ?? null,
+      summonKey: p.target?.kind === 'summon' && (project.summons ?? []).some((x) => x.key === p.target.key) ? p.target.key : null,
+      usedForAi: !!p.usedForAi,
+    };
+  }
+
+  /** 待处理的全留着；处理过的只留最近 50 条。 */
+  function trimProposals(list) {
+    const decided = list.filter((x) => x.status !== 'pending');
+    const drop = new Set(decided.slice(0, Math.max(0, decided.length - 50)));
+    return list.filter((x) => !drop.has(x));
+  }
+
+  function decide(p, id, status) {
+    const next = { ...p, proposals: p.proposals.map((x) => (x.id === id ? { ...x, status, decidedAt: new Date().toISOString() } : x)), updatedAt: new Date().toISOString() };
+    store.save(next);
+    return { state: state(), rows: next.proposals.map((x) => proposalView(next, x)).reverse() };
   }
 
   function aiSettings() {
@@ -618,6 +757,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const out = addProposal(requireProject(), bond, reply, { source: 'api', model: settings.model, text });
       return { ...out, reply: out.ok ? undefined : reply.slice(0, 20000), state: state() };
     },
+    'GET /api/proposals/count': () => ({ pending: (currentProject()?.proposals ?? []).filter((x) => x.status === 'pending').length }),
     'GET /api/proposals': () => {
       const p = requireProject();
       return { rows: (p.proposals ?? []).map((x) => proposalView(p, x)).reverse() };
@@ -626,6 +766,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const record = (p.proposals ?? []).find((x) => x.id === body.id);
       if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
+      if (record.kind === 'note') return decide(p, record.id, 'accepted');
       let next;
       try {
         next = applyProposal(p, record);
@@ -640,9 +781,20 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const record = (p.proposals ?? []).find((x) => x.id === body.id);
       if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
-      const next = { ...p, proposals: p.proposals.map((x) => (x.id === record.id ? { ...x, status: 'rejected', decidedAt: new Date().toISOString() } : x)), updatedAt: new Date().toISOString() };
-      store.save(next);
-      return { state: state(), rows: next.proposals.map((x) => proposalView(next, x)).reverse() };
+      return decide(p, record.id, 'rejected');
+    },
+    // 把朋友对某个新盟约的建议加进「用自己的话写效果」，房主再交给 AI
+    'POST /api/proposals/to-ai': (body) => {
+      let p = requireProject();
+      const record = (p.proposals ?? []).find((x) => x.id === body.id);
+      if (!record || record.kind !== 'note' || record.status !== 'pending') throw new HttpError(404, '找不到这条朋友的建议。');
+      const bond = record.target?.kind === 'bond' ? findBond(p, record.target.key) : null;
+      if (!bond) throw new HttpError(400, '只有对新盟约的建议能交给 AI。');
+      const intent = [bond.intent.trim(), `朋友「${record.from}」的建议：${record.text}`].filter(Boolean).join('\n\n');
+      p = updateBond(p, bond.key, { intent });
+      p = { ...p, proposals: p.proposals.map((x) => (x.id === record.id ? { ...x, usedForAi: true } : x)) };
+      const out = decide(p, record.id, 'accepted');
+      return { ...out, bondKey: bond.key, truncated: intent.length > 4000 };
     },
     'GET /api/room': async () => ({ ...room.info(), game: await game.refresh() }),
     'POST /api/room/start': async (body) => {
@@ -658,6 +810,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/room/stop': async (body) => ({ ...(await room.stop(String(body.id))), game: game.info() }),
     'POST /api/room/frp': (body) => roomCall(() => room.saveFrp(body ?? {})),
     'POST /api/room/mirror': (body) => room.setMirror(!!body.on),
+    'POST /api/room/guests': (body) => room.setGuests(!!body.on),
     'GET /api/changes': () => {
       const p = requireProject();
       const added = (p.bonds ?? []).map((b) => ({

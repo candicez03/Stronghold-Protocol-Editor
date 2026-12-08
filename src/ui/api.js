@@ -50,9 +50,12 @@ export const api = {
   proposals: () => request('GET', 'proposals'),
   acceptProposal: (id) => request('POST', 'proposals/accept', { id }),
   rejectProposal: (id) => request('POST', 'proposals/reject', { id }),
+  proposalToAi: (id) => request('POST', 'proposals/to-ai', { id }),
+  pendingCount: () => request('GET', 'proposals/count'),
   room: () => request('GET', 'room'),
   roomStart: (id) => request('POST', 'room/start', { id }),
   roomStop: (id) => request('POST', 'room/stop', { id }),
   roomFrp: (settings) => request('POST', 'room/frp', settings),
   roomMirror: (on) => request('POST', 'room/mirror', { on }),
+  roomGuests: (on) => request('POST', 'room/guests', { on }),
 };

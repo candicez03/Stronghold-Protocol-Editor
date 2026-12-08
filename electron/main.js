@@ -1,5 +1,5 @@
 // 桌面应用的主进程：启动编辑器服务，打开窗口。游戏服务器由编辑器服务按需启动，退出时一起关掉。
-import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEditor } from '../src/server/app.js';
@@ -40,6 +40,10 @@ async function start() {
     gameDir: argValue('game'),
     port: 0,
     log: (msg) => console.log(msg),
+    // 开房用的 frp 令牌用系统钥匙串加密后再存（macOS 钥匙串、Windows DPAPI）
+    secrets: safeStorage.isEncryptionAvailable()
+      ? { encrypt: (text) => safeStorage.encryptString(text).toString('base64'), decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')) }
+      : null,
   });
   ipcMain.handle('pick-folder', async () => {
     const result = await dialog.showOpenDialog(win, { title: '选择「卫戍协议」原版所在的文件夹', properties: ['openDirectory'] });

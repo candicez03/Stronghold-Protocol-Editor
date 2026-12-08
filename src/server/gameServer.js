@@ -5,6 +5,8 @@
 // 准备步骤每次都会去重试下载素材来源里本来就没有的文件，网络不好时要等很久。美术和音频由 assets.js
 // 单独下载，用户看得到进度、能取消，结果会记下来。没有启动器的旧安装直接运行 server/index.js。
 //
+// 只监听本机（HOST=127.0.0.1）：朋友一律从开房的网关（gateway.js）进来，网关会挡住原版的插件工作室。
+//
 // 子进程用编辑器自己的运行时（process.execPath + ELECTRON_RUN_AS_NODE），用户不需要另装 Node.js。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -103,7 +105,7 @@ export class GameServer {
     const args = fs.existsSync(launcher) ? [launcher, '--no-setup'] : [path.join(root, 'server', 'index.js')];
     const child = spawnScript(args, {
       cwd: root,
-      env: { ...this.extraEnv, PORT: String(this.port), SP_NO_BROWSER: '1', SP_PLUGIN_SCRIPTS: 'sandbox' },
+      env: { HOST: '127.0.0.1', ...this.extraEnv, PORT: String(this.port), SP_NO_BROWSER: '1', SP_PLUGIN_SCRIPTS: 'sandbox' },
     });
     this.child = child;
     this.lastOutput = Date.now();

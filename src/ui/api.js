@@ -42,4 +42,9 @@ export const api = {
   newSummon: (init) => request('POST', 'newsummon', { init }),
   updateSummon: (key, patch) => request('POST', 'newsummon/update', { key, patch }),
   removeSummon: (key) => request('POST', 'newsummon/remove', { key }),
+  room: () => request('GET', 'room'),
+  roomStart: (id) => request('POST', 'room/start', { id }),
+  roomStop: (id) => request('POST', 'room/stop', { id }),
+  roomFrp: (settings) => request('POST', 'room/frp', settings),
+  roomMirror: (on) => request('POST', 'room/mirror', { on }),
 };

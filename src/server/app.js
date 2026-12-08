@@ -14,6 +14,7 @@ import { GameServer } from './gameServer.js';
 import { AssetTask, assetStatus } from './assets.js';
 import { OriginalDownloader, DownloadError } from './download.js';
 import { ORIGINAL } from './original.js';
+import { Room, RoomError } from './room.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -53,10 +54,11 @@ class HttpError extends Error {
 
 /**
  * @param {{ dataDir: string, gameDir?: string, host?: string, port?: number, gamePort?: number, log?: (msg: string) => void,
- *   downloader?: ConstructorParameters<typeof OriginalDownloader>[0] }} o
- *   downloader：测试时换掉下载地址和包信息
+ *   downloader?: ConstructorParameters<typeof OriginalDownloader>[0],
+ *   secrets?: ConstructorParameters<typeof Room>[0]['secrets'], room?: Partial<ConstructorParameters<typeof Room>[0]> }} o
+ *   downloader：测试时换掉下载地址和包信息；secrets：桌面版用系统钥匙串加密开房的令牌；room：测试时换掉开房用的工具和端口
  */
-export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {} }) {
+export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {}, secrets = null, room: roomOptions = {} }) {
   fs.mkdirSync(dataDir, { recursive: true });
   const configFile = path.join(dataDir, 'config.json');
   /** @type {{ gameDir?: string, currentProject?: string, mirror?: boolean, assets?: Record<string, object> }} */
@@ -76,6 +78,24 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       config.assets = { ...(config.assets ?? {}), [root]: result };
       saveConfig();
     },
+  });
+
+  // 开房：入口设置存在 config.room 里；GitHub 加速和下载原版共用 config.mirror
+  const room = new Room({
+    dataDir,
+    gamePort,
+    log,
+    secrets,
+    settings: {
+      get: () => ({ ...(config.room ?? {}), mirror: !!config.mirror }),
+      set: (next) => {
+        const { mirror, ...rest } = next;
+        config.room = rest;
+        config.mirror = !!mirror;
+        saveConfig();
+      },
+    },
+    ...roomOptions,
   });
 
   /** @type {import('./install.js').GameInstall | null} */
@@ -471,6 +491,20 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/assets/cancel': () => assets.cancel(),
     'POST /api/game/stop': () => game.stop(),
+    'GET /api/room': async () => ({ ...room.info(), game: await game.refresh() }),
+    'POST /api/room/start': async (body) => {
+      // 开房时游戏还没开就顺手启动
+      const g = await game.refresh();
+      if (!['running', 'starting', 'external'].includes(g.status)) {
+        if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+        if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再开房。');
+        await game.start(install.root);
+      }
+      return { ...roomCall(() => room.start(String(body.id))), game: game.info() };
+    },
+    'POST /api/room/stop': async (body) => ({ ...(await room.stop(String(body.id))), game: game.info() }),
+    'POST /api/room/frp': (body) => roomCall(() => room.saveFrp(body ?? {})),
+    'POST /api/room/mirror': (body) => room.setMirror(!!body.on),
     'GET /api/changes': () => {
       const p = requireProject();
       const added = (p.bonds ?? []).map((b) => ({
@@ -666,16 +700,28 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       downloader.cancel();
       await downloader.job;
       await assets.cancel();
+      await room.close();
       await game.stop();
       await new Promise((resolve) => server.close(() => resolve()));
     },
     game,
+    room,
     downloader,
     assets,
     get install() {
       return install;
     },
   };
+}
+
+/** 开房的出错变成 400，带上白话说明。 */
+function roomCall(fn) {
+  try {
+    return fn();
+  } catch (err) {
+    if (err instanceof RoomError) throw new HttpError(400, err.message, { code: err.code });
+    throw err;
+  }
 }
 
 /** 路由自己写完了响应（图片等）。 */

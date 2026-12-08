@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { AiSection } from './ai.js';
 import { BOND_STATS, EFFECT_KINDS, FACTIONS, effectText } from './core/bonds.js';
 
 const html = htm.bind(h);
@@ -84,6 +85,8 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       ${error && html`<div class="error">${error}</div>`}
       <${BasicSection} b=${b} save=${save} options=${options} issues=${issues('basic')} />
       <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} />
+      <${AiSection} key=${`ai-${b.key}`} b=${b} onState=${onChanged}
+        onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <${EffectsSection} b=${b} save=${save} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} issues=${issues('effects')} />
       <${DescSection} b=${b} view=${view} save=${save} />
       <section class="danger-zone">

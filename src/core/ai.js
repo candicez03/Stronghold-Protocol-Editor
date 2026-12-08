@@ -1,0 +1,289 @@
+// AI 辅助：把用户用自己的话写的盟约效果，翻译成编辑器能做的效果，附平衡说明，放进待批准区。
+// 浏览器和服务端共用，不联网、不读文件。AI 不可用时编辑器照常工作：这里只负责出题、读回答、检查。
+//
+// 一次翻译的流程：bondTask() 出题（规则背景 + 这个盟约的资料 + 用户写的话）→ 交给 AI（复制粘贴到任意聊天 AI，
+// 或者用户自己的 key 直接调用）→ parseReply() 从回答里取出 JSON → checkReply() 逐条检查 → 待批准区 →
+// 用户接受时 applyProposal() 写进工程。AI 提的东西不会不经用户同意就生效。
+
+import { BOND_STATS, EFFECT_KINDS, COUNT_MODES, DIY_SLOTS, normalizeBond, checkBond, effectText, updateBond } from './bonds.js';
+import { ATTACK_STYLES, SUMMON_STATS, normalizeSummon, addSummon, summonDesc } from './summons.js';
+
+/**
+ * 常见的 OpenAI 兼容接口，只是帮用户填好地址。模型名由用户自己填（各家的模型更新很快，编辑器不写死）。
+ * 也可以把整段任务包复制到任意聊天 AI（包括网页版），不需要 key。
+ */
+export const AI_PRESETS = Object.freeze([
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: '' },
+  { id: 'ollama', label: '本机 Ollama', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
+  { id: 'custom', label: '其他 OpenAI 兼容接口', baseUrl: '', model: '' },
+]);
+
+export const AI_LIMITS = Object.freeze({ textMax: 4000, replyMax: 100_000, effects: 24, summons: 4, notes: 12, noteMax: 400 });
+
+const pct = (v) => `${Math.round(v * 1000) / 10}%`;
+
+/** 规则背景：AI 能做什么、不能做什么、数值界限、回答的格式。只由编辑器的代码生成，和编辑器的能力保持一致。 */
+export function rulesDoc() {
+  const stats = Object.entries(BOND_STATS)
+    .map(([k, s]) => `    - \`${k}\`：${s.label}，${s.pct ? `比例（0.15 表示 +15%），上限 ${s.max}（${pct(s.max)}）` : `数值，上限 ${s.max}`}`)
+    .join('\n');
+  const styles = Object.entries(ATTACK_STYLES).map(([k, s]) => `    - \`${k}\`：${s.label}`).join('\n');
+  const sstats = Object.entries(SUMMON_STATS).map(([k, s]) => `    - \`${k}\`：${s.label}，${s.min}–${s.max}，默认 ${s.value}`).join('\n');
+  return `# 卫戍协议编辑器：新盟约效果的规则
+
+你在帮「卫戍协议：盟约」（明日方舟自走棋的同人网页复刻）的一个插件作者。作者用自己的话写了一个新盟约每一档的效果，你要把它翻译成编辑器能做的效果，并写平衡说明。编辑器会逐条检查你的回答，作者确认后才会生效。
+
+## 游戏里的盟约
+
+- 玩家把干员放上棋盘；一个盟约的成员凑够人数（例如 3 / 6）就激活对应的档位。
+- 档位是叠加的：到了高档，低档的效果仍然生效。
+- 计数方式：${COUNT_MODES.map((m) => m.label).join('；')}。
+- 干员从商店买，分 1–6 阶，阶数越高越贵、越晚才容易买到。另外每名玩家有 ${DIY_SLOTS} 个「自选」位，可以放自选干员。所以一名玩家最多能凑出的不同成员 = 商店成员数 + min(${DIY_SLOTS}, 自选成员数)。
+- 战斗是自动的；备战阶段是回合制，买卖干员、拿资金和装备。
+
+## 能做的效果（只有这些）
+
+每条效果都写 \`at\`：它属于哪一档，填这一档的人数（必须是这个盟约已有的人数档位之一）。
+
+- \`stat\`：成员属性提升。战斗中这个盟约的成员（在场的）获得属性提升。字段 \`stat\`、\`value\`：
+${stats}
+- \`summon\`：战斗开始时，达到这一档的玩家在自己半场、离自己干员最近的空位上得到召唤物。字段 \`summon\`（召唤物 id，见下面）、\`count\`（1–3）。
+- \`coldWind\`：寒风。战斗中每隔 \`interval\` 秒（1–60），让全场敌人寒冷 \`duration\` 秒（大于 0，最多 30）；已经寒冷的敌人再次寒冷会冻结。
+- \`funds\`：每回合开始时获得资金，\`value\` 是 1–99 的整数。
+- \`income\`：每回合收入增加，\`value\` 是 1–99 的整数。
+- \`layers\`：每回合开始时本盟约层数增加，\`value\` 1–99 整数。新盟约里目前没有别的效果会用到层数，除非作者明确要求，不要用。
+- \`item\`：第 \`round\` 回合（≥1）开始时获得一件装备，\`item\` 是装备 id（只能用任务里列出的）。
+
+## 召唤物
+
+召唤物只能由 \`summon\` 效果放到场上。可以用任务里列出的、工程已有的召唤物（写它的 id），也可以在 \`summons\` 里新建：
+
+- \`id\`：你起的名字，小写字母和数字，例如 \`s1\`，效果里用它引用
+- \`name\`：中文名，最多 24 字
+- \`style\`（攻击方式）：
+${styles}
+- \`stats\`：
+${sstats}
+- \`desc\`：可选，一句说明
+
+新召唤物没有任何特殊技能，只会按攻击方式普通攻击或阻挡。
+
+## 做不到的
+
+上面没列的都做不到，例如：治疗、直接伤害、减速、眩晕、光环、技能、只在某些条件下生效（如「血量低于一半时」）、随机效果、改商店、影响非成员或别的盟约、召唤物的特殊能力。
+遇到做不到的部分：写进 \`unsupported\`，说清楚是作者原话的哪一部分；可以在 \`balance\` 里建议一个能做到的近似替代，但不要擅自把它放进 \`effects\`，除非作者的原话允许。
+
+## 平衡说明（必须写）
+
+\`balance\` 至少写 2 条，每条一句话，具体到数字：
+- 风险：哪一档可能太强或太弱，和官方盟约比怎么样，有没有凑不齐人数的档位（看任务里的成员和编辑器的检查）。
+- 建议：建议把哪个数加多少、减多少，或者加什么成员、改什么档位。成员和档位由作者决定，你只提建议，不要在回答里改。
+
+## 回答的格式
+
+只回答一个 JSON 对象，放在 \`\`\`json 代码块里，不要别的内容：
+
+\`\`\`json
+{
+  "summary": "一句话说明你的方案",
+  "effects": [
+    { "at": 3, "kind": "stat", "stat": "atkPct", "value": 0.15 },
+    { "at": 6, "kind": "summon", "summon": "s1", "count": 1 }
+  ],
+  "summons": [
+    { "id": "s1", "name": "示例召唤物", "style": "wall", "stats": { "maxHp": 3000, "atk": 0, "def": 300, "res": 20, "blockCnt": 2, "bat": 1.2 } }
+  ],
+  "unsupported": ["作者原话里做不到的部分"],
+  "balance": ["风险……", "建议……"]
+}
+\`\`\`
+
+\`effects\` 是这个盟约完整的效果清单，会替换现在的效果。`;
+}
+
+/**
+ * 这次的任务：盟约的资料和用户写的话。
+ * @param {{ bond: import('./bonds.js').NewBond, text: string,
+ *   shop: { charId: string, name: string, tier: number }[], diy: { charId: string, name: string, hasTraitData: boolean }[],
+ *   summons: import('./summons.js').NewSummon[], items: { id: string, name: string, tier?: number }[],
+ *   officialBonds: { name: string, thresholds: number[], desc: string }[], warnings: string[], itemName?: (id: string) => string }} o
+ */
+export function bondTask({ bond, text, shop, diy, summons, items, officialBonds, warnings, itemName = (id) => id }) {
+  const mode = COUNT_MODES.find((m) => m.id === bond.countMode)?.label ?? bond.countMode;
+  const shopLine = shop.length ? shop.map((o) => `${o.name}（${o.tier} 阶）`).join('、') : '没有';
+  const diyLine = diy.length ? diy.map((o) => `${o.name}${o.hasTraitData ? '' : '（拿不到属性提升）'}`).join('、') : '没有';
+  const reach = shop.length + Math.min(DIY_SLOTS, diy.length);
+  const summonName = (k) => summons.find((s) => s.key === k)?.name ?? k;
+  const lines = [
+    '## 这次的任务',
+    '',
+    `盟约「${bond.name || '（还没起名）'}」，${bond.isCore ? '核心' : '附加'}盟约。人数档位：${bond.thresholds.join(' / ') || '（还没有）'}。计数方式：${mode}。`,
+    '',
+    '成员：',
+    `- 商店干员 ${shop.length} 名：${shopLine}`,
+    `- 自选干员 ${diy.length} 名：${diyLine}`,
+    `- 一名玩家最多能凑出 ${reach} 名不同成员。`,
+    '',
+    '编辑器的检查：',
+    ...(warnings.length ? warnings.map((w) => `- ${w}`) : ['- 没有发现问题。']),
+    '',
+    '工程里已有的召唤物（可以直接用 id）：',
+    ...(summons.length ? summons.map((s) => `- \`${s.key}\` ${s.name}：${summonDesc(s)}，生命 ${s.stats.maxHp}、攻击 ${s.stats.atk}、防御 ${s.stats.def}、法抗 ${s.stats.res}、阻挡 ${s.stats.blockCnt}`) : ['- 没有']),
+    '',
+    '现在的效果（会被你的方案整个替换）：',
+    ...(bond.effects.length ? bond.effects.map((e) => `- ${bond.thresholds[e.tier - 1] ?? '?'} 人：${effectText(e, itemName, summonName)}`) : ['- 没有']),
+    '',
+    '可以用的装备（id：名字）：',
+    items.length ? items.map((i) => `${i.id}：${i.name}${i.tier ? `（${i.tier} 阶）` : ''}`).join('；') : '没有',
+    '',
+    '官方盟约参考（名字、档位、说明），用来比较强弱：',
+    ...officialBonds.map((b) => `- ${b.name}（${b.thresholds.join('/')}）：${b.desc.replace(/\s+/g, ' ').slice(0, 240)}`),
+    '',
+    '作者写的效果：',
+    '"""',
+    String(text).slice(0, AI_LIMITS.textMax),
+    '"""',
+    '',
+    '请按规则里的格式回答。',
+  ];
+  return lines.join('\n');
+}
+
+/** 完整的任务包（无 key 模式复制给用户，粘贴到任意聊天 AI）。 */
+export function taskPackage(task) {
+  return `${rulesDoc()}\n\n${task}\n`;
+}
+
+/**
+ * 从 AI 的回答里取出 JSON 对象：优先 ```json 代码块，否则第一个 { 到最后一个 }。
+ * @returns {{ data: any } | { error: string }}
+ */
+export function parseReply(text) {
+  const s = String(text ?? '').slice(0, AI_LIMITS.replyMax);
+  if (!s.trim()) return { error: '回复是空的。' };
+  const fenced = [...s.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map((m) => m[1].trim()).filter((x) => x.startsWith('{'));
+  const candidates = fenced.length ? fenced : s.includes('{') ? [s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)] : [];
+  if (!candidates.length) return { error: '回复里找不到 JSON。请让 AI 按任务包最后的格式回答，或者把整段回复都粘贴进来。' };
+  for (const c of candidates) {
+    try {
+      const data = JSON.parse(c);
+      if (data && typeof data === 'object' && !Array.isArray(data)) return { data };
+    } catch {
+      // 试下一个
+    }
+  }
+  return { error: '回复里的 JSON 格式不对（可能被截断了）。请让 AI 重新回答，只回答一个完整的 JSON。' };
+}
+
+const strList = (v, max = AI_LIMITS.notes) =>
+  (Array.isArray(v) ? v : [])
+    .filter((x) => typeof x === 'string' && x.trim())
+    .slice(0, max)
+    .map((x) => x.trim().slice(0, AI_LIMITS.noteMax));
+
+/**
+ * 检查 AI 的回答，整理成待批准的提案。problems 不为空时不能放进待批准区。
+ * @param {any} data parseReply 取出的对象
+ * @param {{ bond: import('./bonds.js').NewBond, summons: import('./summons.js').NewSummon[], checkCtx: any }} ctx
+ *   checkCtx：checkBond 用的资料（chess、diy、units、items、officialNames）
+ */
+export function checkReply(data, { bond, summons, checkCtx }) {
+  const problems = [];
+  // 新召唤物
+  const newSummons = [];
+  const rawSummons = Array.isArray(data.summons) ? data.summons : [];
+  if (rawSummons.length > AI_LIMITS.summons) problems.push(`一次最多新建 ${AI_LIMITS.summons} 个召唤物。`);
+  for (const [i, s] of rawSummons.slice(0, AI_LIMITS.summons).entries()) {
+    const ref = String(s?.id ?? '');
+    if (!/^[a-z0-9]{1,12}$/.test(ref)) {
+      problems.push(`第 ${i + 1} 个新召唤物的 id「${ref}」不对：只能用小写字母和数字。`);
+      continue;
+    }
+    if (newSummons.some((x) => x.ref === ref)) problems.push(`新召唤物的 id「${ref}」重复了。`);
+    if (!ATTACK_STYLES[s.style]) problems.push(`召唤物「${s.name ?? ref}」的攻击方式「${s.style}」不认识。`);
+    for (const [k, def] of Object.entries(SUMMON_STATS)) {
+      const v = s.stats?.[k];
+      if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物「${s.name ?? ref}」的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
+    }
+    const norm = normalizeSummon({ key: 'tmp', name: s.name, desc: s.desc ?? '', style: s.style, stats: s.stats ?? {}, look: null });
+    if (!norm.name.trim()) problems.push(`第 ${i + 1} 个新召唤物没有名字。`);
+    newSummons.push({ ref, name: norm.name, desc: norm.desc, style: norm.style, stats: norm.stats });
+  }
+  // 效果
+  const rawEffects = Array.isArray(data.effects) ? data.effects : null;
+  if (!rawEffects) problems.push('回复里没有 effects（效果清单）。');
+  const effects = [];
+  for (const [i, e] of (rawEffects ?? []).slice(0, AI_LIMITS.effects).entries()) {
+    const where = `第 ${i + 1} 条效果`;
+    if (!e || !EFFECT_KINDS[e.kind]) {
+      problems.push(`${where}的种类「${e?.kind}」编辑器做不到。`);
+      continue;
+    }
+    const tier = bond.thresholds.indexOf(Number(e.at)) + 1;
+    if (!tier) {
+      problems.push(`${where}写在 ${e.at} 人档，但这个盟约的档位是 ${bond.thresholds.join(' / ')}。`);
+      continue;
+    }
+    const eff = { ...e, id: `e${i + 1}`, tier };
+    delete eff.at;
+    if (e.kind === 'stat' && !BOND_STATS[e.stat]) problems.push(`${where}的属性「${e.stat}」不认识。`);
+    if (e.kind === 'summon') {
+      const ref = String(e.summon ?? '');
+      if (newSummons.some((s) => s.ref === ref)) eff.newSummon = ref;
+      else if (!summons.some((s) => s.key === ref)) problems.push(`${where}用的召唤物「${ref}」不存在：既不是新建的，也不是工程里已有的。`);
+    }
+    effects.push(eff);
+  }
+  if (rawEffects && rawEffects.length > AI_LIMITS.effects) problems.push(`效果最多 ${AI_LIMITS.effects} 条。`);
+  const balance = strList(data.balance);
+  if (!balance.length) problems.push('回复里没有平衡说明（balance）。每个方案都必须写风险和建议。');
+
+  // 把方案放到盟约的副本上，用和界面一样的检查再过一遍
+  const temp = newSummons.map((s, i) => ({ ...s, key: `zz${i}` }));
+  const candidate = normalizeBond({ ...bond, effects: effects.map((e) => (e.newSummon ? { ...e, summon: temp[newSummons.findIndex((s) => s.ref === e.newSummon)].key } : e)) });
+  const check = checkBond(candidate, { ...checkCtx, summons: [...summons, ...temp] });
+  for (const p of check.problems) if (p.section === 'effects') problems.push(p.message);
+  const normalized = candidate.effects.map((e, i) => (effects[i]?.newSummon ? { ...e, summon: '', newSummon: effects[i].newSummon } : e));
+  return {
+    problems: [...new Set(problems)],
+    proposal: {
+      kind: 'bondEffects',
+      bondKey: bond.key,
+      summary: typeof data.summary === 'string' ? data.summary.trim().slice(0, AI_LIMITS.noteMax) : '',
+      effects: normalized,
+      summons: newSummons,
+      unsupported: strList(data.unsupported),
+      balance,
+      // 编辑器自己发现的问题（和 AI 说的无关）：人数凑不齐等，界面上可以跳过去改
+      editorNotes: check.warnings.map((w) => ({ section: w.section, message: w.message })),
+    },
+  };
+}
+
+/**
+ * 接受提案：新建召唤物，替换盟约的效果。
+ * @param {any} project
+ * @param {ReturnType<typeof checkReply>['proposal']} proposal
+ */
+export function applyProposal(project, proposal) {
+  if (!(project.bonds ?? []).some((b) => b.key === proposal.bondKey)) throw new Error('这个提案对应的盟约已经删掉了。');
+  let p = project;
+  const keyOf = {};
+  for (const s of proposal.summons) {
+    const out = addSummon(p, { name: s.name, desc: s.desc, style: s.style, stats: s.stats });
+    p = out.project;
+    keyOf[s.ref] = out.summon.key;
+  }
+  const effects = proposal.effects.map(({ newSummon, ...e }) => (newSummon ? { ...e, summon: keyOf[newSummon] } : e));
+  return updateBond(p, proposal.bondKey, { effects });
+}
+
+/** 提案里每条效果的白话（界面和待批准区用）。 */
+export function proposalLines(proposal, bond, { itemName = (id) => id, summonName = (k) => k } = {}) {
+  const newName = (ref) => proposal.summons.find((s) => s.ref === ref)?.name ?? ref;
+  return proposal.effects.map((e) => ({
+    at: bond?.thresholds[e.tier - 1] ?? null,
+    text: effectText(e, itemName, (k) => (e.newSummon ? `${newName(e.newSummon)}（新建）` : summonName(k))),
+  }));
+}

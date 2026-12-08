@@ -16,7 +16,7 @@ import { summonRecordId, ATTACK_STYLES } from './summons.js';
  */
 /**
  * @typedef {{ key: string, name: string, desc: string, autoDesc: boolean, thresholds: number[], countMode: string, isCore: boolean,
- *   members: string[], diyMembers: string[], effects: BondEffect[], icon: { ref?: string, png?: string } | null }} NewBond
+ *   members: string[], diyMembers: string[], effects: BondEffect[], icon: { ref?: string, png?: string } | null, intent: string }} NewBond
  */
 
 export const COUNT_MODES = Object.freeze([
@@ -44,6 +44,9 @@ export const EFFECT_KINDS = Object.freeze({
   layers: { label: '每回合开始本盟约层数增加', side: 'prep' },
   item: { label: '某个回合开始时获得装备', side: 'prep' },
 });
+
+/** 每名玩家的自选位数量（原版 docs/DATA.md §18：自选编队有 4 个位置）。 */
+export const DIY_SLOTS = 4;
 
 export const BOND_LIMITS = Object.freeze({ thresholds: 16, thresholdMax: 100, members: 64, nameMax: 24, descMax: 2000, iconBytes: 512 * 1024, iconSide: 2048 });
 
@@ -125,6 +128,8 @@ export function normalizeBond(b) {
     diyMembers: uniq(b.diyMembers),
     effects: (Array.isArray(b.effects) ? b.effects : []).filter((e) => e && EFFECT_KINDS[e.kind]).map((e, i) => normalizeEffect(e, i)),
     icon: b.icon && (typeof b.icon.ref === 'string' || typeof b.icon.png === 'string') ? (b.icon.ref ? { ref: b.icon.ref } : { png: b.icon.png }) : null,
+    // 作者用自己的话写的效果（给 AI 翻译用，不进插件）
+    intent: String(b.intent ?? '').slice(0, 4000),
   };
 }
 
@@ -216,9 +221,18 @@ export function checkBond(b, ctx) {
   const total = b.members.length + b.diyMembers.length;
   if (!total) problems.push(at('members', '还没有成员。'));
   if (total > BOND_LIMITS.members) problems.push(at('members', `成员最多 ${BOND_LIMITS.members} 名。`));
-  const top = b.thresholds.at(-1);
-  if (total && top && total < top && b.countMode !== 'BOARD_ALL_CHESS') {
-    warnings.push(at('members', `成员只有 ${total} 名，凑不齐最高的 ${top} 人档（这种计数方式只算不同的干员）。`));
+  // 一名玩家最多能凑出的不同成员：商店成员 + 自选位（每人 DIY_SLOTS 个）
+  const diyHave = b.diyMembers.filter((c) => ctx.diy[c]).length;
+  const reach = shop.length + Math.min(DIY_SLOTS, diyHave);
+  const unreachable = b.thresholds.filter((n) => n > reach);
+  if (total && unreachable.length && b.countMode !== 'BOARD_ALL_CHESS') {
+    const why = diyHave > DIY_SLOTS ? `商店 ${shop.length} 名 + 自选位最多 ${DIY_SLOTS} 名` : `商店 ${shop.length} 名 + 自选 ${diyHave} 名`;
+    warnings.push(
+      at(
+        'members',
+        `一名玩家最多凑出 ${reach} 名不同成员（${why}），${unreachable.join('、')} 人档在正常对局里凑不齐。可以：加商店成员；把档位降到 ${reach} 人以内；或者把计数方式改成「在场的所有棋子」（重复的、精英的也算）。`,
+      ),
+    );
   }
   if (!b.effects.length) warnings.push(at('effects', '还没有任何效果：盟约会显示出来，但激活后什么也不发生。'));
   for (const e of b.effects) {

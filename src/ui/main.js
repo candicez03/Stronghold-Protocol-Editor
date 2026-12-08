@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { RoomPanel } from './room.js';
+import { ProposalsPanel } from './ai.js';
 
 const html = htm.bind(h);
 
@@ -230,6 +231,7 @@ function EditorScreen({ state, setState }) {
   const [exportResult, setExportResult] = useState(null);
   const [returnTo, setReturnTo] = useState(null); // { panel, label }
   const [listVersion, setListVersion] = useState(0);
+  const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取打开着的盟约
 
   const go = useCallback((target, from) => {
     setKind(target.kind);
@@ -257,6 +259,10 @@ function EditorScreen({ state, setState }) {
         <button onClick=${() => setPanel(panel === 'changes' ? null : 'changes')} class=${panel === 'changes' ? 'active' : ''}>
           改动清单 <span class="badge">${state.project.changes}</span>
         </button>
+        ${state.project.pending > 0 &&
+        html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="AI 的方案等你决定">
+          待批准 <span class="badge">${state.project.pending}</span>
+        </button>`}
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
         <button onClick=${() => setPanel(panel === 'room' ? null : 'room')} class=${panel === 'room' ? 'active' : ''} title="把游戏分享给朋友">开房</button>
@@ -287,12 +293,12 @@ function EditorScreen({ state, setState }) {
             <span>正在处理：${returnTo.label}</span>
             ${returnTo.back
               ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ ...back, focusKey: 'effects' }); }}>返回盟约</button>`
-              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${returnTo.panel === 'export' ? '检查结果' : '改动清单'}</button>`}
+              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
           ${selected && selected.kind === 'bond' && selected.id.startsWith('new:')
             ? html`<${NewBondEditor}
-                key=${selected.id}
+                key=${`${selected.id}:${bondReload}`}
                 bondKey=${selected.id.slice(4)}
                 focusSection=${focusKey}
                 onChanged=${onChanged}
@@ -320,6 +326,18 @@ function EditorScreen({ state, setState }) {
         html`<${ExportPanel} result=${exportResult} setResult=${setExportResult} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'export', label })} />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
+        ${panel === 'proposals' &&
+        html`<${ProposalsPanel}
+          Panel=${Panel}
+          onClose=${() => setPanel(null)}
+          onChanged=${(next, bondKey) => {
+            onChanged(next);
+            if (bondKey) {
+              setBondReload((n) => n + 1);
+              go({ kind: 'bond', id: `new:${bondKey}`, focusKey: 'effects' });
+            }
+          }}
+          onJump=${(bondKey, section) => go({ kind: 'bond', id: `new:${bondKey}`, focusKey: section }, { panel: 'proposals', label: '处理待批准的提案' })} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;

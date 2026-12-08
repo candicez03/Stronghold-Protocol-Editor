@@ -1,0 +1,207 @@
+// AI 辅助的界面：盟约页里「用自己的话写效果，让 AI 翻译」，提案卡片，待批准区面板，AI 设置。
+import { h } from 'preact';
+import { useEffect, useState } from 'preact/hooks';
+import htm from 'htm';
+import { api } from './api.js';
+
+const html = htm.bind(h);
+
+const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '房客' };
+
+/** 复制文字；剪贴板不能用时选中文本框让用户自己复制。 */
+async function copyText(text, area) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    if (area) {
+      area.focus();
+      area.select();
+      return document.execCommand('copy');
+    }
+    return false;
+  }
+}
+
+function template(thresholds) {
+  return thresholds.map((n) => `${n}人：`).join('\n');
+}
+
+/**
+ * 盟约页里的 AI 区：写效果 → 复制任务包 / 直接调用 → 粘贴回复 → 检查 → 提案卡片（接受 / 拒绝）。
+ * @param {{ b: any, onAccepted: (state: any) => void, onState: (state: any) => void }} p
+ */
+export function AiSection({ b, onAccepted, onState }) {
+  const [text, setText] = useState(b.intent || template(b.thresholds));
+  const [pkg, setPkg] = useState(null);
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(null); // 'task' | 'check' | 'run'
+  const [result, setResult] = useState(null); // { ok, problems, proposal, reply }
+  const [error, setError] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [settings, setSettings] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
+  useEffect(() => {
+    api.aiSettings().then(setSettings).catch(() => {});
+  }, []);
+  const ready = settings && settings.baseUrl && settings.model;
+
+  const run = async (kind, fn) => {
+    setBusy(kind);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const makePackage = (ev) => {
+    const area = ev.currentTarget.closest('.ai-box');
+    return run('task', async () => {
+      const out = await api.aiTask(b.key, text);
+      onState(out.state);
+      setPkg(out.package);
+      setResult(null);
+      // 等文本框渲染出来再复制
+      setTimeout(async () => {
+        const ok = await copyText(out.package, area?.querySelector('textarea.ai-package'));
+        setCopied(ok);
+      }, 0);
+    });
+  };
+  const check = () =>
+    run('check', async () => {
+      const out = await api.aiReply(b.key, reply);
+      onState(out.state);
+      setResult(out);
+      if (out.ok) setReply('');
+    });
+  const direct = () =>
+    run('run', async () => {
+      const out = await api.aiRun(b.key, text);
+      onState(out.state);
+      setResult(out);
+    });
+
+  return html`<section data-section="ai" class="ai-box">
+    <h3>用自己的话写效果，让 AI 翻译 <span class="chip">可选</span></h3>
+    <p class="muted small">每一档写一行，想怎么写都行（例如「6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风」）。AI 会翻译成下面能做的效果，附上平衡说明；做不到的部分会单独列出来。AI 的方案先放进「待批准」，你点接受才会改。</p>
+    <textarea rows=${Math.max(3, b.thresholds.length + 1)} value=${text} onInput=${(e) => setText(e.currentTarget.value)} maxlength="4000"></textarea>
+    <div class="actions">
+      <button onClick=${makePackage} disabled=${!!busy || !text.trim()} title="不需要 key：复制到任意聊天 AI（网页版也行），再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制任务包'}</button>
+      <button class=${ready ? 'primary' : ''} onClick=${direct} disabled=${!!busy || !ready || !text.trim()} title=${ready ? `用 ${settings.model} 直接翻译` : '先在「AI 设置」里填接口'}>${busy === 'run' ? 'AI 正在翻译…（可能要一两分钟）' : '直接让 AI 翻译'}</button>
+      <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>
+    </div>
+    ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
+    ${error && html`<div class="error-box small">${error}</div>`}
+    ${pkg &&
+    html`<div class="ai-paste">
+      <p class="small">${copied ? '任务包已经复制好了。' : '把下面的任务包复制下来。'}粘贴到任意聊天 AI（DeepSeek、ChatGPT、Claude、Kimi、通义等都行），把它的整段回答粘贴到下面：</p>
+      <details class="small"><summary>看任务包（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="8">${pkg}</textarea></details>
+      <textarea rows="6" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
+      <div class="actions"><button class="primary" onClick=${check} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '检查回答'}</button></div>
+    </div>`}
+    ${result && !result.ok &&
+    html`<div class="error-box small">
+      <strong>AI 的回答没通过检查，没有放进待批准区：</strong>
+      <ul>${result.problems.map((p) => html`<li>${p}</li>`)}</ul>
+      <p>可以让 AI 按这些问题改一下再粘贴回来${result.reply ? '；下面是它的原话' : ''}。</p>
+      ${result.reply && html`<details><summary>AI 的原话</summary><pre class="log">${result.reply}</pre></details>`}
+    </div>`}
+    ${result?.ok &&
+    html`<${ProposalCard} p=${result.proposal} onDone=${(out) => { setResult(null); if (out.accepted) onAccepted(out.state); else onState(out.state); }} />`}
+  </section>`;
+}
+
+/** 一条提案：效果、新召唤物、做不到的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
+export function ProposalCard({ p, onDone, onJump }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const decide = async (accept) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const out = accept ? await api.acceptProposal(p.id) : await api.rejectProposal(p.id);
+      onDone?.({ ...out, accepted: accept });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<div class=${`proposal ${p.status}`}>
+    <div class="proposal-head">
+      <strong>${p.bondName}</strong>
+      <span class="chip">${SOURCE_LABEL[p.source] ?? p.source}${p.model ? ` · ${p.model}` : ''}</span>
+      <span class="spacer"></span>
+      <span class="small muted">${{ pending: '待批准', accepted: '已接受', rejected: '已拒绝' }[p.status]}</span>
+    </div>
+    ${p.summary && html`<p class="small">${p.summary}</p>`}
+    <h4>效果（会替换这个盟约现在的效果）</h4>
+    ${p.lines.length ? html`<ul class="small">${p.lines.map((l) => html`<li><strong>${l.at} 人：</strong>${l.text}</li>`)}</ul>` : html`<p class="small muted">没有效果。</p>`}
+    ${p.summons.length > 0 &&
+    html`<h4>新建召唤物</h4>
+      <ul class="small">${p.summons.map((s) => html`<li><strong>${s.name}</strong>：${s.style}。生命 ${s.stats.maxHp}，攻击 ${s.stats.atk}，防御 ${s.stats.def}，法抗 ${s.stats.res}，阻挡 ${s.stats.blockCnt}，攻击间隔 ${s.stats.bat} 秒。外观接受后在召唤物页里选。</li>`)}</ul>`}
+    ${p.unsupported.length > 0 && html`<h4>做不到的部分</h4><ul class="small warn">${p.unsupported.map((x) => html`<li>${x}</li>`)}</ul>`}
+    <h4>平衡说明（AI）</h4>
+    <ul class="small">${p.balance.map((x) => html`<li>${x}</li>`)}</ul>
+    ${p.editorNotes.length > 0 &&
+    html`<h4>编辑器的提醒</h4>
+      <ul class="small">${p.editorNotes.map((n) => html`<li>${n.message}${onJump && html` <button class="link" onClick=${() => onJump(p.bondKey, n.section)}>去修改</button>`}</li>`)}</ul>`}
+    ${error && html`<div class="error-box small">${error}</div>`}
+    ${p.status === 'pending' &&
+    html`<div class="actions">
+      <button class="primary" onClick=${() => decide(true)} disabled=${busy || p.missing}>接受</button>
+      <button onClick=${() => decide(false)} disabled=${busy}>拒绝</button>
+    </div>`}
+  </div>`;
+}
+
+/** 待批准区：AI 的提案（以后房客的修改建议也在这里）。 */
+export function ProposalsPanel({ Panel, onClose, onChanged, onJump }) {
+  const [rows, setRows] = useState(null);
+  const [error, setError] = useState(null);
+  useEffect(() => {
+    api.proposals().then((o) => setRows(o.rows)).catch((e) => setError(e.message));
+  }, []);
+  const pending = rows?.filter((r) => r.status === 'pending') ?? [];
+  const done = rows?.filter((r) => r.status !== 'pending') ?? [];
+  return html`<${Panel} title="待批准" onClose=${onClose} wide=${true}>
+    <p class="muted small">AI 的方案先放在这里，你接受了才会改进工程。</p>
+    ${error && html`<div class="error">${error}</div>`}
+    ${rows && pending.length === 0 && html`<p class="muted">现在没有待批准的提案。</p>`}
+    ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null); }} />`)}
+    ${done.length > 0 &&
+    html`<details class="small"><summary>处理过的（${done.length}）</summary>
+      ${done.map((p) => html`<${ProposalCard} key=${p.id} p=${p} />`)}
+    </details>`}
+  </${Panel}>`;
+}
+
+/** AI 设置：OpenAI 兼容接口的地址、模型、key。 */
+function AiSettings({ settings, onSaved }) {
+  const [form, setForm] = useState({ baseUrl: settings.baseUrl, model: settings.model, apiKey: '' });
+  const [error, setError] = useState(null);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.currentTarget.value });
+  const save = async () => {
+    try {
+      onSaved(await api.saveAiSettings({ ...form, apiKey: form.apiKey ? form.apiKey : undefined }));
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return html`<div class="ai-settings">
+    <p class="small muted">任何 OpenAI 兼容的接口都可以，包括本机跑的模型。点「直接让 AI 翻译」时，会把这个盟约的资料和你写的效果发给这里填的地址；不填也能用「复制任务包」。</p>
+    <div class="chips">
+      ${settings.presets.map((p) => html`<button class="chip" onClick=${() => setForm({ ...form, baseUrl: p.baseUrl || form.baseUrl, model: p.model || (p.baseUrl ? '' : form.model) })}>${p.label}</button>`)}
+    </div>
+    <label class="field small"><span>接口地址（到 /v1 为止）</span><input value=${form.baseUrl} onInput=${set('baseUrl')} placeholder="https://api.example.com/v1" /></label>
+    <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} placeholder="服务商文档里写的模型名" /></label>
+    <label class="field small"><span>${settings.hasKey ? 'key（已保存，不改就留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} /></label>
+    <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹里（没有加密）。'}</p>
+    ${error && html`<div class="error-box small">${error}</div>`}
+    <div class="actions"><button onClick=${save}>保存</button></div>
+  </div>`;
+}

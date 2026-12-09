@@ -766,6 +766,76 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
   }
 });
 
+test('积木：动作、条件单独放上画布不自动配「当…时」；接上、拖出来、整组拖进效果、删掉', { skip }, async () => {
+  const t = await open('loose');
+  const { page } = t;
+  try {
+    await newProject(page, '散积木');
+    await page.getByRole('button', { name: '策略', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
+    const sec = page.locator('section[data-section="band-rules"]');
+    const palette = sec.locator('.bk-palette');
+    const canvas = sec.locator('.bk-canvas');
+    const saved = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    const addon = async () => (await t.api('GET', 'band-addon?band=band_demo')).addon;
+    // 没选中效果时点一个动作：单独一组，没有「当…时」，不算效果、不进说明
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.locator('.blk', { hasText: /^获得2资金$/ }).click();
+    await saved();
+    await sec.locator('.bk-loose').waitFor();
+    assert.equal(await canvas.locator('.blk-hat').count(), 0, '没有自动加「当…时」');
+    await sec.getByText('1 组还没接「当…时」').waitFor();
+    await sec.locator('.bk-loose').getByText('还没接「当…时」').waitFor();
+    let a = await addon();
+    assert.deepEqual([a.rules.length, a.loose?.length], [0, 1], JSON.stringify(a));
+    assert.ok(!(await sec.locator('pre.desc-preview').innerText()).includes('获得2资金'));
+    // 选着这组时点「当…时」：接上，成为一条效果
+    await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
+    await palette.locator('.blk', { hasText: '每回合开始时' }).click();
+    await saved();
+    await sec.locator('pre.desc-preview', { hasText: '每回合开始时，获得2资金' }).waitFor();
+    assert.equal(await sec.locator('.bk-loose').count(), 0);
+    a = await addon();
+    assert.deepEqual([a.rules.length, a.rules[0].when.t, a.rules[0].do[0].t, a.loose], [1, 'roundStart', 'funds', undefined], JSON.stringify(a));
+    // 把动作拖到空白处：成为一组散积木，不复制「当…时」
+    const cbox = await canvas.boundingBox();
+    // 按住积木上的字（不是输入框）拖
+    await sec.locator('.bk-stack .blk-act').first().dragTo(canvas, { sourcePosition: { x: 6, y: 10 }, targetPosition: { x: 40, y: cbox.height - 80 } });
+    await saved();
+    await sec.locator('.bk-loose').waitFor();
+    assert.equal(await canvas.locator('.blk-hat').count(), 1);
+    a = await addon();
+    assert.deepEqual([a.rules[0].do.length, a.loose.length, a.loose[0].do[0].t], [0, 1, 'funds'], JSON.stringify(a));
+    // 按住虚线框把整组拖回那条效果里
+    // 开始拖以后空隙会变大、位置会动：先拿起来，再找放的地方
+    const sb = await sec.locator('.bk-hat-slot').boundingBox();
+    await page.mouse.move(sb.x + 8, sb.y + 8);
+    await page.mouse.down();
+    await page.mouse.move(sb.x + 40, sb.y + 20, { steps: 5 });
+    const gb = await canvas.locator('.bk-stack', { has: page.locator('.blk-hat') }).getByText('把动作拖到这里').boundingBox();
+    await page.mouse.move(gb.x + gb.width / 2, gb.y + gb.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await saved();
+    await saved();
+    await sec.locator('pre.desc-preview', { hasText: '每回合开始时，获得2资金' }).waitFor();
+    assert.equal(await sec.locator('.bk-loose').count(), 0);
+    a = await addon();
+    assert.deepEqual([a.rules[0].do.length, a.loose], [1, undefined], JSON.stringify(a));
+    // 条件拖到空白处：也是单独一组；点 × 删掉
+    await palette.locator('.bk-tabs button', { hasText: '如果…' }).click();
+    await palette.locator('.blk', { hasText: '已激活的盟约至少' }).dragTo(canvas, { targetPosition: { x: 40, y: cbox.height - 80 } });
+    await saved();
+    await sec.locator('.bk-loose .blk-cond').waitFor();
+    await sec.getByRole('button', { name: '删除这组积木' }).click();
+    await saved();
+    assert.equal(await sec.locator('.bk-loose').count(), 0);
+    assert.equal((await addon()).loose, undefined);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('官方策略加积木：拼一条效果，说明接在官方后面，改动清单里有，问题跳回来', { skip }, async () => {
   const t = await open('band');
   const { page } = t;

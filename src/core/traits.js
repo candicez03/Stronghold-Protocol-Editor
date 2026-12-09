@@ -20,7 +20,7 @@
  * @typedef {{ bond: string, members: string[], diyMembers: string[], leave?: string[], diyLeave?: string[] }} BondJoin
  *   members / diyMembers：加进这个官方盟约的商店 / 自选干员；leave / diyLeave：从这个官方盟约里移出的官方成员
  */
-import { normalizeRules, ruleText, checkRule } from './rules/ir.js';
+import { ruleText, checkRule, splitRules } from './rules/ir.js';
 import { lowerTraitRules } from './rules/lower.js';
 
 
@@ -287,7 +287,7 @@ export function normalizeTrait(t) {
     keepOfficial: t.keepOfficial !== false,
     effects,
     // 积木写的特质（rules/ir.js）。有它时导出只看它
-    ...(Array.isArray(t.rules) ? { rules: normalizeRules(t.rules) } : {}),
+    ...(Array.isArray(t.rules) || Array.isArray(t.loose) ? splitRules(t.rules, t.loose) : {}),
   };
 }
 

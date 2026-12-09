@@ -3,11 +3,13 @@
 //
 // 操作：左边的积木拖到画布上（或者点一下，加到选中的那条效果里）；画布上的积木可以拖到别处、拖回左边删除；
 // 「当…时」那一块拖动整条效果。每条效果下面写着它读起来是什么意思，以及问题和提示。
+// 动作和条件单独放到画布上时不自动配「当…时」：成为一组散积木（顶上一个虚线框），拖一块「当…时」进虚线框就接上了，
+// 也可以把整组拖进别的效果里。散积木不生效、不导出（rules/ir.js 的 isLoose）。
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER } from './core/rules/vocab.js';
-import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId } from './core/rules/ir.js';
+import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
 
@@ -200,7 +202,7 @@ function bondOptions(ctx) {
 
 function whoOptions(ctx, { subject = false } = {}) {
   return Object.entries(WHO)
-    .filter(([, w]) => (w.side === 'both' || w.side === ctx.side) && (!subject || w.subject))
+    .filter(([, w]) => (w.side === 'both' || ctx.side === 'both' || w.side === ctx.side) && (!subject || w.subject))
     .map(([k, w]) => [k, w.label]);
 }
 
@@ -326,7 +328,8 @@ function dragProps(payload) {
   };
 }
 
-const isStepDrag = (d) => (d.src === 'palette' && d.kind === 'do') || (d.src === 'canvas' && d.kind === 'step');
+// 一整组散积木也能拖进别的效果里（里面的动作和条件一起搬过去）
+const isStepDrag = (d) => (d.src === 'palette' && d.kind === 'do') || (d.src === 'canvas' && (d.kind === 'step' || (d.kind === 'rule' && d.loose)));
 const isCondDrag = (d) => (d.src === 'palette' && d.kind === 'if') || (d.src === 'canvas' && d.kind === 'cond');
 
 function Gap({ rule, parent, index, ops, label }) {
@@ -350,8 +353,8 @@ function Steps({ rule, parent, steps, ops, ctx }) {
 function ActBlock({ rule, path, step, ops, ctx }) {
   const def = ACTIONS[step.t];
   const text = BLOCK_TEXT[step.t] ?? def.text;
-  const side = def.side === 'both' ? ctx.side : def.side;
-  const wrong = def.side !== 'both' && def.side !== ctx.side;
+  const side = def.side === 'both' ? (ctx.side === 'both' ? 'battle' : ctx.side) : def.side;
+  const wrong = def.side !== 'both' && ctx.side !== 'both' && def.side !== ctx.side;
   return html`<div class=${`blk blk-act ${side}${wrong ? ' wrong' : ''}`} title=${def.hint ?? ''} ...${dragProps({ kind: 'step', rule: rule.id, path })}>
     <${Sentence} text=${text} defs=${def.params ?? {}} obj=${step} ctx=${ctx} onPatch=${(p) => ops.patchStep({ rule: rule.id, path }, p)} />
     <button class="bk-x" aria-label="删除这块" onClick=${() => ops.removeStep({ rule: rule.id, path })}>×</button>
@@ -360,7 +363,7 @@ function ActBlock({ rule, path, step, ops, ctx }) {
 
 function CondBlock({ cond, at, ops, ctx }) {
   const def = CONDITIONS[cond.t];
-  const wrong = def.side !== 'both' && def.side !== ctx.side;
+  const wrong = def.side !== 'both' && ctx.side !== 'both' && def.side !== ctx.side;
   return html`<span class=${`blk blk-cond${wrong ? ' wrong' : ''}`} ...${dragProps({ kind: 'cond', at })}>
     <${Sentence} text=${def.text} defs=${def.params ?? {}} obj=${cond} ctx=${ctx} onPatch=${(p) => ops.patchCond(at, p)} />
     <button class="bk-x" aria-label="删除这个条件" onClick=${() => ops.removeCond(at)}>×</button>
@@ -382,6 +385,7 @@ function IfBlock({ rule, path, step, ops, ctx }) {
 }
 
 function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
+  if (isLoose(rule)) return html`<${LooseStack} rule=${rule} pos=${pos} ops=${ops} ctx=${ctx} selected=${selected} onSelect=${onSelect} check=${check} />`;
   const tdef = TRIGGERS[rule.when.t];
   const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', subject: true } } : {}) };
   const tiered = ATTACH_TIERED.has(ctx.attach);
@@ -419,6 +423,27 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   </div>`;
 }
 
+/** 还没接「当…时」的一组积木：顶上是虚线框，拖一块「当…时」进来就接上；按住虚线框拖动整组。 */
+function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
+  return html`<div class=${`bk-stack bk-loose${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
+      onPointerDown=${() => onSelect(rule.id)}>
+    <div class="bk-hat-slot" title="按住这里拖动这组积木；把「当…时」拖进来就接上了" ...${dragProps({ kind: 'rule', rule: rule.id, loose: true })}
+      ...${dropProps((d) => d.src === 'palette' && d.kind === 'when', (d) => ops.setTrigger(rule.id, d.key))}>
+      <span>＋ 把「当…时」拖到这里接上</span>
+      <button class="bk-x" aria-label="删除这组积木" onClick=${() => ops.removeRule(rule.id)}>×</button>
+    </div>
+    <div class=${`bk-conds${rule.if.length ? '' : ' empty'}`} ...${dropProps(isCondDrag, (d) => ops.dropCond(d, { rule: rule.id, path: null }))}>
+      ${rule.if.length > 0 && html`<span class="bk-word">如果</span>`}
+      ${rule.if.map((c, i) => html`${i > 0 && html`<span class="bk-word">且</span>`}<${CondBlock} cond=${c} at=${{ rule: rule.id, path: null, i }} ops=${ops} ctx=${ctx} />`)}
+      ${rule.if.length === 0 && html`<span class="bk-cond-tip">＋ 条件拖到这里</span>`}
+    </div>
+    <${Steps} rule=${rule} parent=${[]} steps=${rule.do} ops=${ops} ctx=${ctx} />
+    <div class="bk-foot">
+      ${check.warnings.map((m) => html`<div class="bk-warning">${m}</div>`)}
+    </div>
+  </div>`;
+}
+
 // ---- 整个编辑器 ----
 
 /**
@@ -449,7 +474,8 @@ export function BlockEditor(props) {
       return;
     }
     setNote(null);
-    const clean = normalizeRules(next);
+    // 动作和条件都拿走了的散积木不留
+    const clean = normalizeRules(next).filter((r) => !isLoose(r) || r.do.length || r.if.length);
     setLocal(clean);
     pending.current += 1;
     Promise.resolve(setRules(clean)).finally(() => { pending.current -= 1; });
@@ -460,18 +486,37 @@ export function BlockEditor(props) {
   const newWhen = (key) => forTrait(defaults('when', key));
   const newStep = (key, side) => forTrait(E.makeStep(key, side));
   const sideOfRule = (id) => TRIGGERS[rules.find((r) => r.id === id)?.when.t]?.side ?? 'battle';
+  const looseRule = (fields) => E.makeRule(rules, { when: { t: LOOSE }, tier: tierOf(), ...fields });
+  const real = rules.filter((r) => !isLoose(r));
   const tooMany = `一处最多 ${RULE_LIMITS.rules} 条效果、每条最多 ${RULE_LIMITS.steps} 个动作、「如果」最多套 ${RULE_LIMITS.depth} 层。`;
 
   const ops = {
     patchRule: (id, patch) => commit(E.patchRule(rules, id, patch)),
     removeRule: (id) => commit(E.removeRule(rules, id)),
-    setTrigger: (id, key) => commit(E.setTrigger(rules, id, key)),
+    setTrigger: (id, key) => {
+      // 散积木接上「当…时」：和新拖出来的「当…时」一样（特质里触发者默认是本干员）
+      const loose = isLoose(rules.find((r) => r.id === id));
+      let next = E.setTrigger(rules, id, key);
+      if (loose) next = E.patchTrigger(next, id, forTrait(next.find((r) => r.id === id).when));
+      commit(next);
+    },
     patchTrigger: (id, patch) => commit(E.patchTrigger(rules, id, patch)),
     patchStep: (at, patch) => commit(E.patchStep(rules, at, patch)),
     removeStep: (at) => commit(E.removeStep(rules, at)),
     patchCond: (at, patch) => commit(E.patchCond(rules, at, patch)),
     removeCond: (at) => commit(E.removeCond(rules, at)),
     dropStep: (d, to) => {
+      if (d.kind === 'rule') {
+        // 一整组散积木拖进别的效果：动作按顺序插到这里，条件接到那条效果开头的条件后面
+        const from = rules.find((r) => r.id === d.rule);
+        if (!from || from.id === to.rule) return;
+        let next = rules;
+        from.do.forEach((st, i) => { next = E.putStep(next, { ...to, index: to.index + i }, st); });
+        for (const c of from.if) next = E.putCond(next, { rule: to.rule, path: null }, c);
+        const target = (list) => list.find((r) => r.id === to.rule);
+        const moved = JSON.stringify(target(next)) !== JSON.stringify(target(rules));
+        return commit(moved ? E.removeRule(next, from.id) : rules, tooMany);
+      }
       if (d.src === 'palette') commit(E.putStep(rules, to, newStep(d.key, sideOfRule(to.rule))), tooMany);
       else commit(E.moveStep(rules, { rule: d.rule, path: d.path }, to), tooMany);
     },
@@ -489,20 +534,27 @@ export function BlockEditor(props) {
     const box = canvasRef.current.getBoundingClientRect();
     const at = { x: ev.clientX - box.left + canvasRef.current.scrollLeft - (d.dx ?? 16), y: ev.clientY - box.top + canvasRef.current.scrollTop - (d.dy ?? 12) };
     dragEnd();
+    // 还没有位置的效果先钉在现在显示的地方：不然新放的这块有了位置，它们会被挪到它下面去
+    let pinned = rules;
+    for (const r of rules) if (!r.at && auto[r.id]) pinned = E.patchRule(pinned, r.id, { at: auto[r.id] });
+    dropOn(pinned, d, at);
+  };
+  const dropOn = (rules, d, at) => {
     if (d.src === 'canvas' && d.kind === 'rule') return commit(E.patchRule(rules, d.rule, { at: { x: Math.max(0, at.x), y: Math.max(0, at.y) } }));
     if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: newWhen(d.key), tier: tierOf(), at })), tooMany);
+    // 动作、条件放到空白处：单独一组，不自动配「当…时」
     if (d.src === 'palette' && d.kind === 'do') {
       const side = d.key === 'if' ? 'battle' : ACTIONS[d.key].side === 'prep' ? 'prep' : 'battle';
-      return commit(E.addRule(rules, E.makeRule(rules, { when: E.defaultTrigger(side), tier: tierOf(), at, step: newStep(d.key, side) })), tooMany);
+      return commit(E.addRule(rules, looseRule({ at, step: newStep(d.key, side) })), tooMany);
     }
-    if (d.src === 'palette' && d.kind === 'if') return commit(E.addRule(rules, E.makeRule(rules, { when: 'always', tier: tierOf(), at, cond: defaults('if', d.key) })), tooMany);
+    if (d.src === 'palette' && d.kind === 'if') return commit(E.addRule(rules, looseRule({ at, cond: defaults('if', d.key) })), tooMany);
     if (d.src === 'canvas' && d.kind === 'step') {
-      // 动作拖出来单独成一条：沿用原来那条的触发和档位
+      // 动作拖出来：单独一组散积木（档位沿用原来那条的）
       const from = rules.find((r) => r.id === d.rule);
       const step = E.getStep(rules, d);
       if (!from || !step) return;
       const next = E.removeStep(rules, d);
-      return commit(E.addRule(next, E.makeRule(next, { when: from.when, tier: from.tier, at, step })), tooMany);
+      return commit(E.addRule(next, E.makeRule(next, { when: { t: LOOSE }, tier: from.tier, at, step })), tooMany);
     }
   };
   const trash = () => {
@@ -517,22 +569,26 @@ export function BlockEditor(props) {
   const pick = (item) => {
     const target = rules.find((r) => r.id === selected);
     if (item.kind === 'when') {
+      // 选中的是散积木：给它接上这个「当…时」
+      if (target && isLoose(target)) return commit(E.setTrigger(rules, target.id, item.key));
       const r = E.makeRule(rules, { when: newWhen(item.key), tier: target?.tier ?? tierOf() });
       setSelected(r.id);
       return commit(E.addRule(rules, r), tooMany);
     }
     if (item.kind === 'if') {
       if (target) return commit(E.putCond(rules, { rule: target.id, path: null }, defaults('if', item.key)), tooMany);
-      const r = E.makeRule(rules, { when: 'always', tier: tierOf(), cond: defaults('if', item.key) });
+      const r = looseRule({ cond: defaults('if', item.key) });
       setSelected(r.id);
       return commit(E.addRule(rules, r), tooMany);
     }
     const side = item.key === 'if' ? null : ACTIONS[item.key].side;
+    const s = side === 'prep' ? 'prep' : 'battle';
+    if (target && isLoose(target)) return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, newStep(item.key, s)), tooMany);
     if (target && (!side || side === 'both' || side === sideOfRule(target.id))) {
       return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, newStep(item.key, sideOfRule(target.id))), tooMany);
     }
-    const s = side === 'prep' ? 'prep' : 'battle';
-    const r = E.makeRule(rules, { when: E.defaultTrigger(s), tier: target?.tier ?? tierOf(), step: newStep(item.key, s) });
+    // 没选中效果（或者选中的那条接不了这块）：单独一组，不自动配「当…时」
+    const r = looseRule({ tier: target?.tier ?? tierOf(), step: newStep(item.key, s) });
     setSelected(r.id);
     commit(E.addRule(rules, r), tooMany);
   };
@@ -612,7 +668,7 @@ export function BlockEditor(props) {
     <${Palette} attach=${attach} onPick=${pick} onTrash=${trash} />
     <div class="bk-main">
       <div class="bk-toolbar">
-        <span class="muted small">${rules.length ? `${rules.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}</span>
+        <span class="muted small">${real.length ? `${real.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}${rules.length > real.length ? ` · ${rules.length - real.length} 组还没接「当…时」` : ''}</span>
         ${note && html`<span class="bk-note">${note}</span>`}
         <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen}>从说明文字读</button>
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
@@ -623,7 +679,7 @@ export function BlockEditor(props) {
         onDragOver=${(ev) => { if (drag) ev.preventDefault(); }} onDrop=${dropCanvas}
         onPointerDown=${(ev) => { if (ev.target === ev.currentTarget) setSelected(null); }}>
         ${rules.map((r) => {
-          const ctx = { ...ctxBase, side: TRIGGERS[r.when.t].side };
+          const ctx = { ...ctxBase, side: isLoose(r) ? 'both' : TRIGGERS[r.when.t].side };
           const check = checkRule(r, checkCtx);
           return html`<${Stack} key=${r.id} rule=${r} pos=${r.at ?? auto[r.id] ?? { x: 16, y: 16 }} ops=${ops} ctx=${ctx}
             selected=${selected === r.id} onSelect=${setSelected} check=${check} />`;

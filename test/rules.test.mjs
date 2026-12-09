@@ -396,3 +396,42 @@ test('白话：「获得{value}资金」这类积木里受层数影响的数值�
   assert.match(ruleText(two, names), /【甲盟约】【乙盟约】每有1层\+1资金/);
   assert.doesNotMatch(ruleText(two, names), /a1|b1/);
 });
+
+test('散积木（还没接「当…时」）：单独存在 loose 里，不生效、不进说明、不导出', async () => {
+  const { splitRules, isLoose } = await import('../src/core/rules/ir.js');
+  const { normalizeBandAddon, setBandAddon } = await import('../src/core/bands.js');
+  const { normalizeTrait } = await import('../src/core/traits.js');
+  const { normalizeBond, normalizeAddon, addonUsed } = await import('../src/core/bonds.js');
+  const funds = { t: 'funds', value: { n: 2 } };
+  const real = { id: 'r1', when: { t: 'roundStart' }, if: [], do: [funds] };
+  const loose = { id: 'r1', when: { t: 'none' }, if: [], do: [funds], at: { x: 5, y: 9 } };
+  const empty = { id: 'r3', when: { t: 'none' }, if: [], do: [] };
+  assert.equal(isLoose(loose), true);
+  assert.deepEqual(normalizeRule(loose).when, { t: 'none' });
+  // 存的时候分开；id 两边不重复；空的不留
+  const s = splitRules([real, loose, empty]);
+  assert.deepEqual(s.rules.map((r) => r.id), ['r1']);
+  assert.deepEqual(s.loose.map((r) => [r.id, r.at]), [['r1x', { x: 5, y: 9 }]]);
+  assert.deepEqual(splitRules([real]), { rules: [s.rules[0]] });
+  // 检查：只是提示，不算问题；说明里没有触发
+  const c = checkRule(normalizeRule(loose), { attach: 'band' });
+  assert.deepEqual(c.problems, []);
+  assert.match(c.warnings[0], /还没接「当…时」/);
+  // 四个挂载点都分开存
+  assert.deepEqual(normalizeBandAddon({ band: 'b', rules: [loose] }).rules, []);
+  assert.equal(normalizeBandAddon({ band: 'b', rules: [loose] }).loose.length, 1);
+  assert.equal(normalizeTrait({ charId: 'c', rules: [real, loose] }).loose.length, 1);
+  assert.equal(normalizeBond({ key: 'k', name: 'x', thresholds: [3], rules: [loose] }).loose.length, 1);
+  const a = normalizeAddon({ bond: 'testShip', rules: [], loose: [loose] });
+  assert.equal(a.loose.length, 1);
+  assert.equal(addonUsed(a), true, '只有散积木也留着这条，不丢');
+  // 只有散积木的策略也留着；全删了才去掉
+  let p = setBandAddon({ bandAddons: [] }, 'b', { rules: [], loose: [loose] });
+  assert.equal(p.bandAddons.length, 1);
+  p = setBandAddon(p, 'b', { rules: [], loose: [] });
+  assert.equal(p.bandAddons.length, 0);
+  // 导出：降级时只看 rules
+  const band = normalizeBandAddon({ band: 'b', rules: [real, loose] });
+  assert.equal(lowerBandRules(band.rules, { band: 'b' }).prep.length + lowerBandRules(band.rules, { band: 'b' }).battle.length >= 1, true);
+  assert.ok(band.rules.every((r) => !isLoose(r)));
+});

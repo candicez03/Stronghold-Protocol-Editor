@@ -1409,6 +1409,13 @@ body.pd-dragging * {
 }
 .bk-stack { position: absolute; display: flex; flex-direction: column; align-items: flex-start; max-width: 640px; min-width: 260px; }
 .bk-stack.selected > .blk-hat { box-shadow: 0 0 0 2px var(--accent); }
+.bk-hat-slot {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 2px dashed var(--border); border-radius: 14px 14px 6px 6px;
+  color: var(--muted, #888); font-size: 12px; cursor: grab; user-select: none; position: relative;
+}
+.bk-hat-slot.bk-hot { border-color: var(--accent); background: var(--accent-soft); color: var(--text); }
+.bk-stack.selected > .bk-hat-slot { border-color: var(--accent); }
+.bk-loose > .blk-act, .bk-loose .blk-c { opacity: 0.85; }
 
 .blk {
   display: inline-flex;

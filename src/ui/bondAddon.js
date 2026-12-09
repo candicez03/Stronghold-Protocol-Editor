@@ -88,7 +88,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
       ${view.bond.thresholds.map((n, i) => html`<div class="tier"><h4>${n} 人时</h4>${tierTop(i + 1, n)}</div>`)}
     </div>
     <h4>新效果</h4>
-    <${RuleBlocks} attach="addon" rules=${a.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${view.bond.thresholds}
+    <${RuleBlocks} attach="addon" rules=${a.rules ?? []} loose=${a.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${view.bond.thresholds}
       thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <div data-section="addon-desc">
       <h4>盟约说明（玩家在游戏里看到的文字）</h4>

@@ -76,8 +76,8 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     });
     setTimeout(() => document.querySelector('[data-section="effects"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
   };
-  const saveRules = (rules) => {
-    const patch = { rules, effects: [] };
+  const saveRules = (rules, loose) => {
+    const patch = { rules, loose, effects: [] };
     if (adopt.current) {
       adopt.current = false;
       patch.keepOfficial = false;
@@ -164,7 +164,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
           数值旁边的「⋯」可以填精锐时的数（官方一般是精锐翻倍）。
         </p>
         <${Issues} list=${issuesOf(view, 'effects')} />
-        <${RuleBlocks} attach="trait" rules=${t.rules ?? []} setRules=${saveRules} thresholds=${[]}
+        <${RuleBlocks} attach="trait" rules=${t.rules ?? []} loose=${t.loose} setRules=${saveRules} thresholds=${[]}
           thisBond="本盟约" options=${options} summons=${view.summons ?? []} diy=${view.diy} seed=${seed} />
       </section>
       <section data-section="preview">

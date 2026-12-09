@@ -1,6 +1,6 @@
 // 官方策略在插件里的新效果：官方效果照旧（数值在「数值」里改），再用积木加效果。
 // 新效果交给插件自带的通用解释器（战斗 / 备战），只在玩家选了这个策略时生效；说明文字后面接上新效果的白话。
-import { normalizeRules, checkRule, ruleText } from './rules/ir.js';
+import { checkRule, ruleText, splitRules } from './rules/ir.js';
 import { lowerBandRules } from './rules/lower.js';
 import { replaceLiteral } from './desc.js';
 
@@ -10,7 +10,9 @@ import { replaceLiteral } from './desc.js';
 
 /** @returns {BandAddon} */
 export function normalizeBandAddon(a) {
-  return { band: String(a?.band ?? ''), rules: normalizeRules(a?.rules ?? []).map(({ tier, ...r }) => r) };
+  const { rules, loose } = splitRules(a?.rules ?? [], a?.loose);
+  const untier = (list) => list.map(({ tier, ...r }) => r);
+  return { band: String(a?.band ?? ''), rules: untier(rules), ...(loose ? { loose: untier(loose) } : {}) };
 }
 
 /** 在工程里改官方策略的新效果（没有新效果时删掉这一条）。 */
@@ -18,7 +20,7 @@ export function setBandAddon(project, band, patch) {
   const list = project.bandAddons ?? [];
   const i = list.findIndex((a) => a.band === band);
   const next = normalizeBandAddon({ ...(i >= 0 ? list[i] : { band }), ...patch, band });
-  const bandAddons = !next.rules.length ? list.filter((a) => a.band !== band) : i >= 0 ? list.map((a, k) => (k === i ? next : a)) : [...list, next];
+  const bandAddons = !next.rules.length && !next.loose ? list.filter((a) => a.band !== band) : i >= 0 ? list.map((a, k) => (k === i ? next : a)) : [...list, next];
   return { ...project, bandAddons, updatedAt: new Date().toISOString() };
 }
 

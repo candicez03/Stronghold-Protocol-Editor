@@ -15,6 +15,7 @@ import path from 'node:path';
 import { toPatchOps, pluginMeta } from '../core/project.js';
 import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
+import { buildBands } from '../core/bands.js';
 import { buildSummons } from '../core/summons.js';
 import { simScript, metaScript } from '../core/script.js';
 import { applyRoster, isShopRecord, rosterUsed } from '../core/roster.js';
@@ -80,24 +81,34 @@ export function buildPlugin(project, install) {
   });
   const traits = buildTraits(project, traitContext(project, tableOf, backups, install), bonds.operators);
   const summons = buildSummons(project, { looks: install.summonLooks(), bondOf: summonBondName(project, officialBonds) });
+  const newBondNames = new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name]));
+  const bands = (project.bandAddons ?? []).length
+    ? buildBands(project, {
+        bands: tableOf('bands'), items: tableOf('items'), bonds: officialBonds,
+        isBond: (id) => !!officialBonds[id] || newBondNames.has(id),
+        names: { bond: (id) => officialBonds[id]?.name ?? newBondNames.get(id) ?? id, item: (id) => tableOf('items')[id]?.name ?? id },
+      })
+    : { battle: [], prep: [], ops: [], problems: [], warnings: [] };
   const bondKey = (p) => (p.official ? `addon|${p.bond}|${p.section}` : `newbond|${p.bond}|${p.section}`);
   // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质。
   // 官方盟约的新效果会重写说明、改人数：同一处的数值和描述修改以它为准（它的说明已经包含了描述修改）
-  const later = new Set(bonds.ops.filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
+  const later = new Set([...bonds.ops, ...bands.ops].filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
   // 商店和自选放最前面：新加的棋子要先有，后面才能给它加盟约
-  const ops = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops];
+  const ops = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops, ...bands.ops];
   const problems = [
     ...patch.problems,
     ...roster.problems.map((p) => ({ key: `roster|${p.side}|${p.charId}`, message: p.message })),
     ...bonds.problems.map((p) => ({ key: bondKey(p), message: p.message })),
     ...summons.problems.map((p) => ({ key: `newsummon|${p.summon}|${p.section}`, message: p.message })),
     ...traits.problems.map((p) => (p.charId ? { key: `trait|${p.charId}|${p.section}`, message: p.message } : { key: `join|${p.bond}|${p.section}`, message: p.message })),
+    ...bands.problems.map((p) => ({ key: `band|${p.band}|${p.section}`, message: p.message })),
   ];
   const warnings = [
     ...roster.warnings.map((w) => ({ key: `roster|${w.side}|${w.charId}`, message: w.message })),
     ...bonds.warnings.map((w) => ({ key: bondKey(w), message: w.message })),
     ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
     ...traits.warnings.map((w) => (w.charId ? { key: `trait|${w.charId}|${w.section}`, message: w.message } : { key: `join|${w.bond}|${w.section}`, message: w.message })),
+    ...bands.warnings.map((w) => ({ key: `band|${w.band}|${w.section}`, message: w.message })),
   ];
   const label = install.version(project.gameVersion).label;
   const meta = pluginMeta(project);
@@ -155,15 +166,15 @@ export function buildPlugin(project, install) {
     for (const [rel, b64] of Object.entries({ ...bonds.pngs, ...summons.pngs })) files[rel] = Buffer.from(b64, 'base64');
   }
   // 特质里交给战斗解释器的规则和盟约的放在同一个脚本里
-  const script = (bonds.script || traits.battle?.length) ? { summons: [], winds: [], ammo: [], generic: [], ...(bonds.script ?? {}) } : null;
-  if (script) script.generic = [...(script.generic ?? []), ...(traits.battle ?? [])];
+  const script = (bonds.script || traits.battle?.length || bands.battle.length) ? { summons: [], winds: [], ammo: [], generic: [], ...(bonds.script ?? {}) } : null;
+  if (script) script.generic = [...(script.generic ?? []), ...(traits.battle ?? []), ...bands.battle];
   if (script) {
     manifest.class = 'script';
     manifest.entry = { ...manifest.entry, sim: 'sim/index.js' };
     permissions.add('sim.code');
     files['sim/index.js'] = simScript({ ...script, kits: summons.kits });
   }
-  const prep = [...(bonds.prep ?? []), ...(traits.prep ?? [])];
+  const prep = [...(bonds.prep ?? []), ...(traits.prep ?? []), ...bands.prep];
   if (prep.length) {
     manifest.class = 'script';
     manifest.entry = { ...manifest.entry, meta: 'meta/index.js' };

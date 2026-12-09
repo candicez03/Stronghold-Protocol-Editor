@@ -14,6 +14,7 @@ import { addBond, updateBond, setAddon } from '../src/core/bonds.js';
 import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
 import { setJoin, setTrait, newTraitEffect, traitGarrisonId } from '../src/core/traits.js';
 import { setRoster, isShopRecord, rosterChessIds } from '../src/core/roster.js';
+import { setBandAddon } from '../src/core/bands.js';
 import { projectTables } from '../src/server/exporter.js';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -542,6 +543,73 @@ test('积木的备战效果', run, async () => {
     const l0 = ps.bondsView()[${JSON.stringify(bondId)}].layers;
     h.m.dispatch(ps, 'onPrepEnd', { round: 2 });
     assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 4, '休整期结束时 +4 层');
+  } finally { h.m.dispose(); }
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 2/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('官方策略加积木：选了这个策略才生效（战斗里法术抗性、每回合开始给某盟约加层），说明接上新效果，在原版里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  // 挑一个官方效果和法术抗性、层数都无关的策略，免得和新效果混在一起
+  const bands = inst.table(version, 'bands');
+  const band = Object.keys(bands).find((id) => !/法术抗性|层/.test(String(bands[id].desc ?? '')));
+  assert.ok(band, '没有合适的策略');
+  const layerBond = Object.keys(inst.table(version, 'bonds'))[0];
+  let p = newProject({ id: 'it10', name: '策略积木', pluginId: 'sp-editor-band', gameVersion: version });
+  p = setBandAddon(p, band, { rules: [
+    { id: 'res', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'resFlat', value: { n: 17 }, dur: 'battle' }] },
+    { id: 'lay', when: { t: 'roundStart' }, do: [{ t: 'layers', which: 'pick', bond: [layerBond], value: { n: 7 }, needActive: 'no' }] },
+  ] });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.manifest.entry, { sim: 'sim/index.js', meta: 'meta/index.js' });
+  const desc = built.ops.find((o) => o.file === 'bands' && o.id === band && o.path[0] === 'desc');
+  assert.ok(desc.value.startsWith(String(bands[band].desc)), desc.value);
+  assert.match(desc.value, /战斗开始时，所有我方干员法术抗性\+17/);
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+const BAND = ${JSON.stringify(band)};
+test('策略的战斗效果', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const res = {};
+  for (const bandId of [BAND, null]) {
+    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bandId, enemies: [{ key: 'enemy_1007_slime', time: 5, count: 1 }] });
+    h.run(1);
+    res[bandId ?? 'none'] = h.b.allyUnits.find((u) => u.kind === 'op').s.res;
+  }
+  assert.equal(Math.round(res[BAND] - res.none), 17, JSON.stringify(res));
+});
+test('策略的备战效果', run, async () => {
+  const { makeMatch } = await import('../../../test/match/harness.js');
+  const h = makeMatch({ mode: 'solo', fake: true, seed: 3 }).start();
+  try {
+    h.toPrep(1, { band: BAND });
+    const ps = h.ps('p_0');
+    const layers = () => ps.bondsView()[${JSON.stringify(layerBond)}]?.layers ?? 0;
+    const gain = {};
+    for (const bandId of [BAND, null]) {
+      ps.bandId = bandId;
+      const l0 = layers();
+      h.m.dispatch(ps, 'onRoundStart', { round: 2 });
+      gain[bandId ?? 'none'] = layers() - l0;
+    }
+    assert.equal(gain[BAND] - gain.none, 7, '选了策略才 +7 层：' + JSON.stringify(gain));
   } finally { h.m.dispose(); }
 });
 `,

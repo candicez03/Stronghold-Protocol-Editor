@@ -6,6 +6,7 @@ import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { OperatorEditor, JoinSection } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { BondAddonSection } from './bondAddon.js';
+import { BandAddonSection } from './bandAddon.js';
 import { RosterEditor } from './roster.js';
 import { artChanged } from './art.js';
 import { useAutoSave, SaveNote } from './autosave.js';
@@ -534,6 +535,7 @@ function RecordView({ target, focusKey, onChanged, openOperator, createSummon, o
       ${record.kind === 'bond' && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
       ${record.kind === 'bond' && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon}
         fields=${record.fields} recordRev=${record.fields.map((f) => f.value).join(',') + record.texts.length} renderField=${(f) => html`<${FieldRow} key=${f.key} field=${f} apply=${apply} />`} />`}
+      ${record.kind === 'band' && html`<${BandAddonSection} bandId=${record.id} focusKey=${focusKey} onChanged=${onChanged} recordRev=${record.texts.length} />`}
       ${record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
       ${record.texts.length > 0 &&
       html`<section class="texts">
@@ -706,7 +708,7 @@ function ChangesPanel({ onClose, onJump, onChanged, version }) {
       ${rows.map(
         (r) => r.isNew
           ? html`<li>
-              <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: { addon: 'addon', join: 'join' }[r.key.split('|')[0]] ?? null }, r.name)}>
+              <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: { addon: 'addon', join: 'join', bandaddon: 'band-rules' }[r.key.split('|')[0]] ?? null }, r.name)}>
                 <span class="muted small">${r.kindLabel}</span> ${r.name}
               </button>
               <div class="muted small">${r.label}</div>
@@ -796,6 +798,8 @@ function targetOf(where) {
   if (m[1] === 'roster') return { kind: 'operator', id: 'roster', focusKey: m[2] };
   // 官方盟约的新效果：addon.<盟约>.<哪一部分>
   if (m[1] === 'addon') return { kind: 'bond', id: m[2], focusKey: m[3] === 'desc' ? 'addon-desc' : 'addon' };
+  // 官方策略的新效果：band.<策略>.effects
+  if (m[1] === 'band') return { kind: 'band', id: m[2], focusKey: 'band-rules' };
   if (!FILE_KIND[m[1]]) return null;
   // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
   if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };

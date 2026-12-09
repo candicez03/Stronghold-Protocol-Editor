@@ -3,7 +3,7 @@ import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { toIconPng } from './bonds.js';
+import { ImageEditor } from './imageEditor.js';
 
 const html = htm.bind(h);
 
@@ -121,20 +121,13 @@ function Issues({ list }) {
 function LookSection({ s, save, options, issues }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const [error, setError] = useState(null);
+  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选的文件，或者已经存着的 PNG
   const file = useRef(null);
   const current = s.look?.ref ? options.looks.find((l) => l.key === s.look.ref) : null;
-  const upload = async (e) => {
+  const upload = (e) => {
     const f = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
-    if (!f) return;
-    setError(null);
-    try {
-      await save({ look: { png: await toIconPng(f) } });
-      setOpen(false);
-    } catch (err) {
-      setError(err.message);
-    }
+    if (f) setEditing(f);
   };
   const needle = q.trim().toLowerCase();
   const looks = options.looks.filter((l) => !needle || `${l.name} ${l.key}`.toLowerCase().includes(needle));
@@ -145,13 +138,24 @@ function LookSection({ s, save, options, issues }) {
       <span class="look-preview">
         ${s.look?.png ? html`<img src=${`data:image/png;base64,${s.look.png}`} alt="" />` : current ? html`<${LookImage} look=${current} />` : html`<span class="icon-missing small">无</span>`}
       </span>
-      <span class="muted small">${s.look?.png ? '上传的图片：战斗里显示成图片方块（没有动作）' : current ? `借用官方外观：${current.name}（官方模型和动作）` : '还没有外观'}</span>
+      <span class="muted small">${s.look?.png ? '上传的图片：战斗里显示成菱形头像（没有动作）' : current ? `借用官方外观：${current.name}（官方模型和动作）` : '还没有外观'}</span>
       <button class="small" onClick=${() => setOpen(!open)}>借用官方召唤物外观</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
+      ${s.look?.png && html`<button class="small" onClick=${() => setEditing(s.look.png)}>调整图片…</button>`}
       ${s.look && html`<button class="ghost small" onClick=${() => save({ look: null })}>清除</button>`}
       <input ref=${file} type="file" accept="image/*" hidden onChange=${upload} />
     </div>
-    ${error && html`<div class="error small">${error}</div>`}
+    ${editing &&
+    html`<${ImageEditor}
+      target="summon"
+      source=${editing}
+      onCancel=${() => setEditing(null)}
+      onDone=${async (png) => {
+        await save({ look: { png } });
+        setEditing(null);
+        setOpen(false);
+      }}
+    />`}
     ${open &&
     html`<div>
       <input type="search" placeholder="搜索召唤物名字…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
@@ -161,7 +165,7 @@ function LookSection({ s, save, options, issues }) {
         </button>`)}
       </div>
     </div>`}
-    <p class="muted small">借用官方外观时插件里只写引用，不带任何官方文件。上传的图片会缩到 256 像素以内存成 PNG，放进插件里。</p>
+    <p class="muted small">借用官方外观时插件里只写引用，不带任何官方文件。上传的图片可以缩放、拖动、把背景色变透明，存成 256×256 的 PNG 放进插件里。</p>
   </section>`;
 }
 

@@ -897,6 +897,7 @@ test('打几个回合', async () => {
     h.toPrep(1, { band: m.gd.bandIds()[0] });
     const ps = h.ps('p_0');
     const gd = m.gd;
+    const fullLp = ps.lp;
     ps.bandId = null; // 策略也会加层、改弹药：关掉，只看插件的效果
     ps.deployCapMin = 9;
     // 每场真的战斗：记下召唤物、开弹药型技能前后的弹药
@@ -934,6 +935,8 @@ test('打几个回合', async () => {
       assert.notEqual(r?.ok, false, '放不上场：' + JSON.stringify(r));
     };
     const toBattle = (round) => {
+      // 只看插件的效果，不看输赢：每回合把生命值补满（召唤物在地图外，不再替干员挡敌人，单人局可能几回合就输光）
+      ps.lp = Math.max(ps.lp, fullLp);
       h.toPrep(round + 1, { band: m.gd.bandIds()[0] });
       ps.bandId = null;
       for (const b of battles) b.done();

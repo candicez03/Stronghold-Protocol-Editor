@@ -1,6 +1,7 @@
 // 调用原版检查器（validate-child.mjs）检查导出的插件。
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { findNode, requiredMajor, runtimeEnv } from './runtime.js';
 
 // 打包后这个脚本在 app.asar.unpacked 里（package.json 的 asarUnpack），子进程从那里读取
 const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url)).replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
@@ -11,17 +12,18 @@ const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url)).re
  */
 
 /**
+ * 和游戏服务器用同一个 Node（runtime.js）：脚本插件还要过一遍原版进房间时的检查（沙箱子进程里试运行），
+ * 这一步在 Electron 冒充的 Node 下会失败，正好和进房间时的结果一致。
  * @param {string} gameDir @param {string} pluginDir
- * @param {{ timeoutMs?: number }} [o]
+ * @param {{ timeoutMs?: number, version?: string | null, runtime?: import('./runtime.js').NodeRuntime }} [o] version：工程的游戏版本，进房间检查用
  * @returns {Promise<ValidationResult>}
  */
-export function validatePlugin(gameDir, pluginDir, { timeoutMs = 120_000 } = {}) {
+export function validatePlugin(gameDir, pluginDir, { timeoutMs = 120_000, version = null, runtime = findNode({ minMajor: requiredMajor(gameDir) }) } = {}) {
   return new Promise((resolve) => {
     execFile(
-      process.execPath,
-      [CHILD, gameDir, pluginDir],
-      // 在 Electron 里 process.execPath 是 Electron 本身，这个变量让它按 Node 运行
-      { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
+      runtime.path,
+      [CHILD, gameDir, pluginDir, ...(version ? [version] : [])],
+      { env: runtimeEnv(runtime, process.env), timeout: timeoutMs, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
         try {
           resolve(JSON.parse(stdout));

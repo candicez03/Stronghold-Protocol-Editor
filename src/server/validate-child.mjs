@@ -1,12 +1,15 @@
 // 在子进程里用原版自己的检查器检查一个插件文件夹（和原版 `tools/plugin.mjs check` 加内容组合检查相同），
 // 结果以 JSON 写到标准输出。放在子进程里，是因为原版模块有进程级的状态（数据单例、数值界限）。
 //
-//   node validate-child.mjs <原版目录> <插件文件夹>
+// 脚本插件再过一遍原版进房间时的检查（buildContentSet：在沙箱子进程里试运行脚本），所以这个子进程要用和游戏服务器
+// 同一个真正的 Node 运行（runtime.js）。
+//
+//   node validate-child.mjs <原版目录> <插件文件夹> [游戏版本]
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [gameDir, pluginDir] = process.argv.slice(2);
+const [gameDir, pluginDir, version] = process.argv.slice(2);
 const load = (rel) => import(pathToFileURL(path.join(gameDir, rel)).href);
 
 try {
@@ -25,9 +28,32 @@ try {
     return { code: p.code, level, where: p.path || '', message: d.message, fix: d.fix, detail: p.message || '' };
   };
   const problems = (result.problems ?? []).map((p) => words(p, 'problem'));
+  // 进房间时的检查：和朋友在房间里选这个插件时原版做的一样（静态检查没问题时才做）
+  if (manifest.class === 'script' && problems.length === 0) {
+    for (const p of await roomCheck(manifest.id)) {
+      const w = words(p, 'problem');
+      problems.push({ ...w, message: `进房间时的检查没通过：${w.message}`, fix: p.code === 'PLUGIN_SCRIPT_CHECK' && /exceeded|terminated/.test(p.message ?? '') ? '脚本试运行超时。确认游戏用的是真正的 Node.js（游戏面板上会写），电脑很忙时再试一次。' : w.fix });
+    }
+  }
   const warnings = (result.warnings ?? []).map((w) => words(typeof w === 'string' ? { message: w } : w, 'warning'));
   process.stdout.write(JSON.stringify({ ok: problems.length === 0, problems, warnings }));
 } catch (err) {
+  crashed(err);
+}
+
+/** 原版进房间时组合内容的那一步，只放这一个插件。 */
+async function roomCheck(id) {
+  const { createPluginRegistry } = await load('server/plugins/registry.js');
+  const { buildContentSet } = await load('server/plugins/contentSet.js');
+  const registry = createPluginRegistry(
+    { publicDir: path.join(gameDir, 'public'), dataDir: path.join(gameDir, 'data'), packsDir: path.join(gameDir, 'packs'), pluginsDir: path.dirname(path.resolve(pluginDir)) },
+    { scriptMode: 'sandbox', scriptHost: '127.0.0.1' },
+  );
+  const set = buildContentSet({ registry, ids: [{ id, settings: {} }], ...(version ? { version } : {}) });
+  return (set?.problems ?? []).map((p) => ({ code: p.code, message: p.message ?? p.text ?? '', path: p.path ?? p.file ?? '', params: p.params }));
+}
+
+function crashed(err) {
   process.stdout.write(JSON.stringify({
     ok: false,
     crashed: true,

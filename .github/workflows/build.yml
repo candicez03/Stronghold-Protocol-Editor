@@ -56,6 +56,9 @@ jobs:
             version="$(node -p "require('./package.json').version")-dev.$GITHUB_RUN_NUMBER"
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      # 安装包里带一份 Node.js（游戏服务器用它运行，见 src/server/runtime.js）：版本和 SHA-256 写死在脚本里
+      - name: 下载要带的 Node.js
+        run: node scripts/fetch-node.mjs
       - name: 打包
         shell: bash
         env:

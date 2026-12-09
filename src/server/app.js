@@ -1244,7 +1244,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         if (err instanceof ExportError) throw new HttpError(409, err.message);
         throw err;
       }
-      const result = await validatePlugin(install.root, dir);
+      const result = await validatePlugin(install.root, dir, { version: p.gameVersion });
       const warnings = [...built.warnings.map((w) => editorIssue(w, 'warning')), ...result.warnings];
       return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length, script: built.script };
     },

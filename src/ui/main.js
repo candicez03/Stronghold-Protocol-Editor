@@ -783,6 +783,35 @@ function targetOf(where) {
 
 // 原版游戏服务器：启动、停止、打开
 
+// 点了「启动游戏」以后，游戏一能打开就自动在浏览器里打开一次（设置里可以关掉；只记在这台电脑的这个浏览器里）
+const AUTO_OPEN_KEY = 'sp-editor.autoOpenGame';
+function autoOpenGame() {
+  try {
+    return localStorage.getItem(AUTO_OPEN_KEY) !== 'off';
+  } catch {
+    return true;
+  }
+}
+function setAutoOpenGame(on) {
+  try {
+    localStorage.setItem(AUTO_OPEN_KEY, on ? 'on' : 'off');
+  } catch {
+    /* 存不了就只在这次有效 */
+  }
+}
+/** 等着自动打开：只有用户自己点了启动才会打开，状态刷新、别人开的游戏都不会。 */
+let openWhenReady = false;
+function gameStarted(info) {
+  if (info?.status === 'running' || info?.status === 'external') openGame(info);
+  else openWhenReady = autoOpenGame();
+}
+function openGame(info) {
+  openWhenReady = false;
+  if (!autoOpenGame()) return;
+  // 桌面版里新窗口会交给系统浏览器（electron/main.js）
+  window.open(info.url, '_blank', 'noopener');
+}
+
 function useGameInfo() {
   const [info, setInfo] = useState(null);
   // 启动中（原版第一次准备素材可能要几分钟）每秒刷新，其余时候慢一点
@@ -813,7 +842,9 @@ function GameControl({ onShowLog }) {
         return;
       }
       setInfo((i) => ({ ...(i ?? {}), status: 'starting' }));
-      setInfo(await api.startGame());
+      const next = await api.startGame();
+      gameStarted(next);
+      setInfo(next);
     } catch (err) {
       setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
     } finally {
@@ -821,11 +852,16 @@ function GameControl({ onShowLog }) {
     }
   };
   const stop = async () => setInfo(await api.stopGame());
+  useEffect(() => {
+    if (openWhenReady && info?.status === 'running') openGame(info);
+    if (info?.status === 'error' || info?.status === 'stopped') openWhenReady = false;
+  }, [info?.status]);
   if (!info) return null;
   const more = html`<button class="ghost small" onClick=${onShowLog} title="原版游戏的状态、美术和音频">原版…</button>`;
   if (info.status === 'running' || info.status === 'external') {
     return html`<span class="game-control">
       <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已经在运行的原版' : '在浏览器里打开游戏'}>打开游戏 ↗</a>
+      ${info.runtimeWarning && html`<button class="error-button small" onClick=${onShowLog} title=${info.runtimeWarning}>脚本插件进不了房间</button>`}
       ${info.status === 'running' && html`<button class="ghost small" onClick=${stop} title="停止编辑器启动的游戏服务器">停止</button>`}
       ${more}
     </span>`;
@@ -839,9 +875,12 @@ function GameControl({ onShowLog }) {
 
 function GamePanel({ onClose }) {
   const [info, setInfo] = useGameInfo();
+  const [autoOpen, setAutoOpen] = useState(autoOpenGame);
   const start = async () => {
     try {
-      setInfo(await api.startGame());
+      const next = await api.startGame();
+      gameStarted(next);
+      setInfo(next);
     } catch (err) {
       setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
     }
@@ -851,7 +890,9 @@ function GamePanel({ onClose }) {
     html`<div>
       <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已经在运行的原版）', error: '出错' }[info.status]}</p>
       ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
-      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）。端口被别的程序占用时，请先关掉它。</p>
+      ${info.runtimeWarning && html`<div class="error-box"><strong>${info.runtimeWarning}</strong></div>`}
+      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）和测试模式（可以开测试房间，对局里按 ${"`"} 键打开测试面板）。端口被别的程序占用时，请先关掉它。${info.runtime ? ` 用的是${info.runtime}。` : ''}</p>
+      <label class="check"><input type="checkbox" checked=${autoOpen} onChange=${(e) => { setAutoOpenGame(e.target.checked); setAutoOpen(e.target.checked); }} /> 启动游戏后自动在浏览器里打开</label>
       <div class="actions">
         <button onClick=${start}>启动</button>
         <button onClick=${async () => setInfo(await api.stopGame())}>停止</button>

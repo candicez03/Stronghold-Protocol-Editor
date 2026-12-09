@@ -25,11 +25,12 @@
     "check": "node scripts/check-no-assets.mjs",
     "serve": "node bin/editor.mjs",
     "test": "node --test --test-timeout=180000 test/*.test.mjs",
-    "test:integration": "node --test --test-timeout=300000 test/integration.test.mjs test/ui.test.mjs",
+    "test:integration": "node --test --test-timeout=300000 test/integration.test.mjs test/room-join.test.mjs test/ui.test.mjs",
     "preflight": "node scripts/preflight.mjs",
     "smoke": "node scripts/smoke-app.mjs",
     "release:prepare": "node scripts/release.mjs prepare",
-    "dist": "electron-builder --publish never"
+    "fetch-node": "node scripts/fetch-node.mjs",
+    "dist": "node scripts/fetch-node.mjs && electron-builder --publish never"
   },
   "dependencies": {
     "htm": "^3.1.1",
@@ -58,6 +59,17 @@
     ],
     "asarUnpack": [
       "src/server/validate-child.mjs"
+    ],
+    "extraResources": [
+      {
+        "from": ".runtime/node/${os}-${arch}",
+        "to": "node",
+        "filter": [
+          "node",
+          "node.exe",
+          "LICENSE"
+        ]
+      }
     ],
     "mac": {
       "target": [

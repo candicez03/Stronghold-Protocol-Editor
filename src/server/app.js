@@ -21,6 +21,7 @@ import { GuestDesk, GuestError } from './guest.js';
 import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
+import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors, changeCount } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -844,6 +845,34 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return { baseUrl: a.baseUrl ?? '', model: a.model ?? '', hasKey: !!a.apiKey?.value, presets: AI_PRESETS, secure: !!secrets };
   }
 
+  /** 积木的 AI 兜底：浏览器把要翻译的行和能引用的名字传过来（和积木编辑器手里的一样）。 */
+  function blocksInput(body) {
+    const rows = (v, k = 'id') => (Array.isArray(v) ? v : []).slice(0, BLOCK_AI_LIMITS.names)
+      .filter((r) => r && typeof r[k] === 'string').map((r) => ({ [k]: r[k], name: String(r.name ?? r[k]) }));
+    const attach = ['bond', 'addon', 'trait', 'band'].includes(body.attach) ? body.attach : 'bond';
+    const lines = (Array.isArray(body.lines) ? body.lines : []).map((l) => String(l ?? '').trim()).filter(Boolean).slice(0, BLOCK_AI_LIMITS.lines);
+    if (!lines.length) throw new HttpError(400, '没有要交给 AI 的行。');
+    const o = {
+      attach, lines, thisBond: String(body.thisBond ?? ''), thresholds: (Array.isArray(body.thresholds) ? body.thresholds : []).map(Number).filter(Number.isFinite),
+      bonds: rows(body.bonds), items: rows(body.items), chess: rows(body.chess), summons: rows(body.summons, 'key'),
+    };
+    const ids = (r, k = 'id') => new Set(r.map((x) => x[k]));
+    const bondIds = ids(o.bonds);
+    const chessIds = ids(o.chess);
+    const check = {
+      attach, lines, tiers: o.thresholds.length || undefined, diy: !!body.diy,
+      bonds: (id) => bondIds.has(id), chess: (id) => chessIds.has(id), tokens: ids(o.summons, 'key'),
+      items: Object.fromEntries(o.items.map((x) => [x.id, x])),
+    };
+    return { task: blocksTask(o), check };
+  }
+
+  function blocksAnswer(reply, check) {
+    const got = parseReply(reply);
+    if ('error' in got) return { ok: false, error: got.error };
+    return { ok: true, ...checkBlocksReply(got.data, check) };
+  }
+
   function aiKey() {
     const k = config.ai?.apiKey;
     if (!k?.value) return '';
@@ -1106,6 +1135,27 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const bond = findBond(project, String(body.key));
       const out = addProposal(project, bond, String(body.reply ?? ''), { source: 'paste', text: bond.intent });
       return { ...out, state: state() };
+    },
+    'POST /api/ai/blocks/task': (body) => {
+      const { task } = blocksInput(body);
+      return { package: `${blocksDoc()}\n\n${task}\n` };
+    },
+    'POST /api/ai/blocks/reply': (body) => {
+      const { check } = blocksInput(body);
+      return blocksAnswer(String(body.reply ?? ''), check);
+    },
+    'POST /api/ai/blocks/run': async (body) => {
+      const { task, check } = blocksInput(body);
+      const settings = config.ai ?? {};
+      let reply;
+      try {
+        reply = await chatComplete({ baseUrl: settings.baseUrl, model: settings.model, apiKey: aiKey(), system: blocksDoc(), user: task });
+      } catch (err) {
+        if (err instanceof AiError) throw new HttpError(400, err.message, { code: err.code });
+        throw err;
+      }
+      const out = blocksAnswer(reply, check);
+      return { ...out, model: settings.model, reply: out.ok ? undefined : reply.slice(0, 20000) };
     },
     'POST /api/ai/run': async (body) => {
       let project = requireProject();

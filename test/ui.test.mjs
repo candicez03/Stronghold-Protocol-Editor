@@ -602,6 +602,61 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
   }
 });
 
+test('照着官方特质改：普通和精锐读成一条积木，去掉官方特质；认不出的行交给 AI（粘贴回答）', { skip }, async () => {
+  const t = await open('fromtext');
+  const { page } = t;
+  try {
+    await newProject(page, '读说明');
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '乙' }).click();
+    await page.locator('h2', { hasText: '乙' }).waitFor();
+    await page.getByRole('button', { name: '照着官方特质改' }).click();
+    const panel = page.locator('.bk-fromtext');
+    await panel.getByLabel('精锐').fill('<休整期结束时>使已激活的【测试盟约】层数+8');
+    await panel.getByRole('button', { name: '读成积木' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '休整期结束时，使已激活的【测试盟约】层数+4' }).waitFor();
+    await panel.getByText('免得算两遍').waitFor();
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    const id = (await page.locator('article.operator header .mono').textContent()).trim();
+    let op = await t.api('GET', `operator?id=${encodeURIComponent(id)}`);
+    assert.equal(op.trait.keepOfficial, false);
+    assert.deepEqual(op.trait.rules[0].do[0].value, { n: 4, elite: 8 });
+    assert.deepEqual(op.problems, []);
+
+    // 认不出来的行：复制给 AI 的话，把回答粘贴回来；词表外的积木标出来，不能勾
+    await page.getByRole('button', { name: '从说明文字读' }).click();
+    await panel.getByLabel('说明文字').waitFor();
+    await panel.getByLabel('说明文字').fill('本干员击倒敌人时，让全场敌人原地跳舞并获得1点部署费用');
+    await panel.getByRole('button', { name: '读成积木' }).click();
+    await panel.getByText('还有 1 行没认出来').waitFor();
+    await panel.getByRole('button', { name: '复制给 AI 的话' }).click();
+    await panel.getByText(/看要复制的话/).waitFor();
+    const reply = '```json\n' + JSON.stringify({
+      rules: [
+        { line: 1, when: { t: 'kill', who: 'self' }, if: [], do: [{ t: 'dp', value: 1 }] },
+        { line: 1, when: { t: 'kill', who: 'self' }, if: [], do: [{ t: 'dance' }] },
+      ],
+      unsupported: ['让全场敌人原地跳舞'],
+    }) + '\n```';
+    await panel.getByPlaceholder('把 AI 的回答粘贴到这里').fill(reply);
+    await panel.getByRole('button', { name: '读 AI 的回答' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '获得1点部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
+    await panel.getByText('里面有编辑器没有的积木').waitFor();
+    await panel.getByText('AI 说这些做不到').waitFor();
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    op = await t.api('GET', `operator?id=${encodeURIComponent(id)}`);
+    assert.equal(op.trait.rules.length, 2);
+    assert.equal(op.trait.rules[1].when.t, 'kill');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约图标没有透明背景时提醒；点选透明色', { skip }, async () => {
   const t = await open('image');
   const { page } = t;

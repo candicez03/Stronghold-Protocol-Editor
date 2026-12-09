@@ -1361,6 +1361,16 @@ table.traffic td {
 .bk-trash-tip { padding: 4px 8px; text-align: center; }
 .bk-main { min-width: 0; }
 .bk-toolbar { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.bk-fromtext { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin: 8px 0; background: var(--panel, var(--bg)); color: var(--text); }
+.bk-fromtext-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bk-fromtext textarea { width: 100%; box-sizing: border-box; }
+.bk-fromtext-two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bk-fromtext-two label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.bk-found-list { list-style: none; padding: 0; margin: 4px 0 8px; display: flex; flex-direction: column; gap: 4px; }
+.bk-found-list .choice { display: flex; gap: 6px; align-items: baseline; }
+.bk-found-list .bk-problem, .bk-found-list .bk-warning { margin-left: 24px; }
+.bk-rest { border-top: 1px dashed var(--border); margin-top: 8px; padding-top: 6px; }
+@media (max-width: 760px) { .bk-fromtext-two { grid-template-columns: 1fr; } }
 .bk-toolbar .bk-note { color: var(--warn); font-size: 12px; }
 .bk-toolbar button { margin-left: auto; }
 .bk-canvas {

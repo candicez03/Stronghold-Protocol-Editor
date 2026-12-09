@@ -1278,3 +1278,32 @@ table.traffic td {
   max-width: 28px;
   max-height: 28px;
 }
+
+/* 盟约成员：两行之间拖动换成商店或自选干员 */
+.chip.member[draggable='true'] {
+  cursor: grab;
+}
+.chip.member.dragging {
+  opacity: 0.45;
+}
+.member-group.drop-zone {
+  border-radius: 8px;
+  padding: 4px 6px;
+  margin-inline: -6px;
+  outline: 2px dashed transparent;
+  transition: outline-color 0.12s, background 0.12s;
+}
+.member-group.drop-ok {
+  outline-color: var(--border);
+}
+.member-group.drop-over {
+  outline-color: var(--accent);
+  background: var(--accent-soft);
+}
+.member-group.drop-no {
+  outline-color: var(--error-soft);
+}
+.member-notice {
+  color: var(--ok);
+  margin: 4px 0;
+}

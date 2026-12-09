@@ -9,7 +9,7 @@ import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
 import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource } from './exporter.js';
-import { setRoster, normalizeRoster, isShopRecord, rosterUsed } from '../core/roster.js';
+import { setRoster, normalizeRoster, isShopRecord, rosterUsed, moveMemberSide } from '../core/roster.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
@@ -323,10 +323,12 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /** 新建盟约时可以选的东西：商店干员、自选干员、势力、装备、官方图标。 */
   function bondOptions(project) {
     const { chess, diy, units, items, pool } = bondTables(project);
+    const sourceOf = shopSource(install, project.gameVersion);
+    const officialShop = new Set(Object.values(install.table(project.gameVersion, 'chess')).filter(isShopRecord).map((r) => r.charId));
     const shop = new Map();
     for (const r of Object.values(chess)) {
       if (!isShopRecord(r)) continue;
-      if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [] });
+      if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [], canDiy: !!(diy[r.charId] && units[r.charId]) });
     }
     const diyList = Object.entries(diy).map(([charId, o]) => ({
       charId,
@@ -336,6 +338,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 在自选池里（玩家选得到）；工程的「商店和自选」可以改
       obtainable: pool.has(charId),
       hasTraitData: !!units[charId],
+      // 能不能拖到商店那一行：这一期商店里有（被撤下了也算），或者别的期的商店里有
+      canShop: shop.has(charId) || officialShop.has(charId) || !!sourceOf(charId),
     }));
     const factions = new Map();
     const touch = (id) => {
@@ -1300,6 +1304,30 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const project = setRoster(p, body.reset ? Object.fromEntries(['shop', 'diy', 'tier'].map((side) => [side, Object.fromEntries(Object.keys(normalizeRoster(p.roster)[side]).map((c) => [c, null]))])) : body.patch ?? {}, official);
       store.save(project);
       return { state: state(), view: rosterView(project) };
+    },
+    // 盟约成员拖到另一行：这名干员在整个工程里换成商店干员或自选干员，所有盟约的名单一起换
+    'POST /api/roster/switch': (body) => {
+      const p = requireProject();
+      const charId = String(body.charId ?? '');
+      const to = body.to === 'diy' ? 'diy' : body.to === 'shop' ? 'shop' : null;
+      if (!to || !/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要换的干员或方向不对。');
+      const official = rosterOfficial(p);
+      const backups = install.table(p.gameVersion, 'backups');
+      const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name ?? charId;
+      if (to === 'diy' && !official.inPool(charId) && !(backups.diy?.operators?.[charId] && backups.units?.[charId])) {
+        throw new HttpError(400, `这一期没有「${name}」的完整自选资料（各练度的技能、模组），原版不让它进自选，只能留在商店里。`);
+      }
+      if (to === 'shop' && !official.inShop(charId) && !shopSource(install, p.gameVersion)(charId)) {
+        throw new HttpError(400, `「${name}」在哪一期的商店里都没有，编辑器不知道它的棋子数据，只能留在自选里。`);
+      }
+      const roster = setRoster(p, { [to]: { [charId]: true } }, official);
+      const { project, moved } = moveMemberSide(roster, charId, to);
+      // 换过去以后有问题（比如这一期的商店没有这一阶）就不换
+      const bad = projectTables(project, install).roster.problems.find((x) => x.charId === charId);
+      if (bad) throw new HttpError(400, bad.message);
+      store.save(project);
+      const names = moved.map((m) => (m.isNew ? (project.bonds.find((b) => b.key === m.bond)?.name || m.bond) : install.table(p.gameVersion, 'bonds')[m.bond]?.name ?? m.bond));
+      return { state: state(), moved: names, name };
     },
     'GET /api/operator': (_body, url) => operatorView(requireProject(), String(url.searchParams.get('id'))),
     'POST /api/operator/update': (body) => {

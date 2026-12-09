@@ -12,20 +12,32 @@ const html = htm.bind(h);
 
 /** 选项（干员、势力、装备、图标）每个工程只读一次。 */
 let optionsCache = null;
+/** 正在显示的组件：重新读选项后一起更新 */
+const optionListeners = new Set();
 export function useBondOptions() {
   const [options, setOptions] = useState(optionsCache?.value ?? null);
   useEffect(() => {
-    if (optionsCache) return;
-    api.bondOptions().then((o) => {
-      optionsCache = { value: o };
-      setOptions(o);
-    }).catch(() => {});
+    optionListeners.add(setOptions);
+    if (!optionsCache) {
+      api.bondOptions().then((o) => {
+        optionsCache = { value: o };
+        setOptions(o);
+      }).catch(() => {});
+    }
+    return () => optionListeners.delete(setOptions);
   }, []);
   return options;
 }
 /** 换工程以后选项要重新读（游戏版本可能不同）。 */
 export function resetBondOptions() {
   optionsCache = null;
+}
+/** 商店和自选变了：重新读选项，正在显示的组件马上更新。 */
+export async function refreshBondOptions() {
+  optionsCache = null;
+  const o = await api.bondOptions();
+  optionsCache = { value: o };
+  for (const set of optionListeners) set(o);
 }
 
 export const factionName = (f) => (f.label ? f.label : f.id);
@@ -67,6 +79,25 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       setSaving(false);
     }
   };
+  const [notice, setNotice] = useState(null);
+  // 成员拖到另一行：这名干员在整个工程里换成商店或自选干员
+  const switchSide = async (charId, to) => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const out = await api.switchRoster(charId, to);
+      await refreshBondOptions();
+      setView(await api.bond(bondKey));
+      onChanged(out.state);
+      const others = out.moved.filter((n) => n !== (view.bond.name || bondKey));
+      setNotice(`「${out.name}」换成了${to === 'diy' ? '自选' : '商店'}干员${others.length ? `，${others.join('、')}里也一起换了` : ''}。`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const remove = async () => {
     if (!confirm(`删除新盟约「${view.bond.name}」？这一步不能撤销。`)) return;
     const out = await api.removeBond(bondKey);
@@ -86,7 +117,8 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       </header>
       ${error && html`<div class="error">${error}</div>`}
       <${BasicSection} b=${b} save=${save} options=${options} issues=${issues('basic')} />
-      <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} openOperator=${(c) => openOperator(c, view.recordId)} />
+      <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} openOperator=${(c) => openOperator(c, view.recordId)}
+        onSwitch=${switchSide} busy=${saving} notice=${notice} />
       <${AiSection} key=${`ai-${b.key}`} b=${b} onState=${onChanged}
         onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <section data-section="effects">
@@ -213,9 +245,12 @@ function IconImage({ icon }) {
 
 // ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----
 
-function MembersSection({ b, save, options, issues, openOperator }) {
+function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy, notice }) {
   const [q, setQ] = useState('');
   const [faction, setFaction] = useState('');
+  /** 正在拖的成员：{ c, side } */
+  const [drag, setDrag] = useState(null);
+  const [over, setOver] = useState(null);
   const byId = useMemo(() => {
     const m = new Map();
     for (const o of options?.shop ?? []) m.set(`shop:${o.charId}`, o);
@@ -242,22 +277,72 @@ function MembersSection({ b, save, options, issues, openOperator }) {
       ].slice(0, 40)
     : [];
   const total = b.members.length + b.diyMembers.length;
+  const other = (side) => (side === 'shop' ? 'diy' : 'shop');
+  /** 能不能换到另一边；不能时是原因 */
+  const blocked = (side, c) => {
+    const o = byId.get(`${side}:${c}`);
+    if (side === 'shop') return o?.canDiy ? null : '这一期没有这名干员的完整自选资料，不能放进自选';
+    return o?.canShop ? null : '哪一期的商店里都没有这名干员，不能放进商店';
+  };
   const chip = (side, c) => {
     const o = byId.get(`${side}:${c}`);
-    return html`<span class="chip"><button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}阶</span>` : ''}
+    const why = blocked(side, c);
+    return html`<span class=${`chip member${drag?.c === c ? ' dragging' : ''}`} draggable=${!busy} data-char=${c}
+      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下面「自选干员」' : '上面「商店里的干员」'}那一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
+      onDragStart=${(e) => {
+        e.dataTransfer.setData('text/plain', c);
+        e.dataTransfer.effectAllowed = 'move';
+        setDrag({ c, side });
+      }}
+      onDragEnd=${() => { setDrag(null); setOver(null); }}>
+      <button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}阶</span>` : ''}
+      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程里都换）`} aria-label=${`把${o?.name ?? c}换成${side === 'shop' ? '自选' : '商店'}干员`}
+        onClick=${() => onSwitch(c, other(side))}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>
       <button class="ghost tiny" title="移出盟约" onClick=${() => toggle(side, c)}>✕</button></span>`;
   };
+  /** 一行成员同时是放下的地方：从另一行拖进来就换边 */
+  const zone = (side) => {
+    const incoming = drag && drag.side !== side;
+    const why = incoming ? blocked(drag.side, drag.c) : null;
+    return {
+      class: `member-group drop-zone${incoming ? (why ? ' drop-no' : ' drop-ok') : ''}${incoming && !why && over === side ? ' drop-over' : ''}`,
+      'data-zone': side,
+      onDragOver: (e) => {
+        if (!incoming || why) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (over !== side) setOver(side);
+      },
+      onDragLeave: (e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setOver(null);
+      },
+      onDrop: (e) => {
+        e.preventDefault();
+        const d = drag;
+        setDrag(null);
+        setOver(null);
+        if (d && d.side !== side && !blocked(d.side, d.c)) onSwitch(d.c, side);
+      },
+      why,
+    };
+  };
+  const shopZone = zone('shop');
+  const diyZone = zone('diy');
   return html`<section data-section="members">
     <h3>成员（${total}）</h3>
     <${Issues} list=${issues} />
-    <div class="member-group">
+    ${notice && html`<p class="small member-notice" role="status">${notice}</p>`}
+    <div class=${shopZone.class} data-zone="shop" onDragOver=${shopZone.onDragOver} onDragLeave=${shopZone.onDragLeave} onDrop=${shopZone.onDrop}>
       <div class="muted small">商店里的干员（${b.members.length}）：普通和精英棋子都会加上这个盟约。点名字可以给这名干员加特质（获得时、休整期结束时……）</div>
       <div class="chips">${b.members.map((c) => chip('shop', c))}${b.members.length === 0 && html`<span class="muted small">无</span>`}</div>
+      ${shopZone.why && html`<div class="small warn">${shopZone.why}</div>`}
     </div>
-    <div class="member-group">
+    <div class=${diyZone.class} data-zone="diy" onDragOver=${diyZone.onDragOver} onDragLeave=${diyZone.onDragLeave} onDrop=${diyZone.onDrop}>
       <div class="muted small">自选干员（${b.diyMembers.length}）</div>
       <div class="chips">${b.diyMembers.map((c) => chip('diy', c))}${b.diyMembers.length === 0 && html`<span class="muted small">无</span>`}</div>
+      ${diyZone.why && html`<div class="small warn">${diyZone.why}</div>`}
     </div>
+    <p class="muted small">把成员在两行之间拖动（或点名字旁的「↓ 自选」「↑ 商店」），这名干员在整个工程里就换成自选或商店干员：一名干员不能同时在商店和自选里，其他盟约的名单也会一起换。</p>
     <div class="input-row">
       <select value=${faction} onChange=${(e) => setFaction(e.currentTarget.value)}>
         <option value="">按势力添加…</option>

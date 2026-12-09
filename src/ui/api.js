@@ -39,6 +39,7 @@ export const api = {
   updateJoin: (bond, lists) => request('POST', 'join/update', { bond, ...lists }),
   roster: () => request('GET', 'roster'),
   updateRoster: (patch, reset = false) => request('POST', 'roster/update', { patch, reset }),
+  switchRoster: (charId, to) => request('POST', 'roster/switch', { charId, to }),
   bondAddon: (bond) => request('GET', `bond-addon?bond=${encodeURIComponent(bond)}`),
   updateBondAddon: (bond, patch, reset = false) => request('POST', 'bond-addon/update', { bond, patch, reset }),
   bondOptions: () => request('GET', 'newbond/options'),

@@ -53,7 +53,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
     </p>
     ${error && html`<div class="error">${error}</div>`}
     <${Issues} list=${issues} />
-    <${RuleBlocks} attach="band" rules=${view.addon.rules} setRules=${(rules) => save({ rules })} thresholds=${[]}
+    <${RuleBlocks} attach="band" rules=${view.addon.rules} loose=${view.addon.loose} setRules=${(rules, loose) => save({ rules, loose })} thresholds=${[]}
       thisBond="本盟约" options=${options} summons=${[]} />
     <h4>游戏里显示的说明</h4>
     <pre class="desc-preview">${view.preview || '（没有说明）'}</pre>

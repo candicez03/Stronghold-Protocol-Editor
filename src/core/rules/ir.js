@@ -87,11 +87,19 @@ function normalizeStep(s, depth = 0) {
   return out;
 }
 
+/**
+ * 还没接「当…时」的一组积木（拖到画布上的动作、条件，或者从效果里拖出来的）：触发写成 { t: 'none' }。
+ * 存在 loose 里，不生效、不导出，也不算进效果条数；接上「当…时」以后才回到 rules（splitRules）。
+ */
+export const LOOSE = 'none';
+export const isLoose = (r) => r?.when?.t === LOOSE;
+
 /** 规整一条效果。认不得的触发返回 null。 */
 export function normalizeRule(r, i = 0) {
-  const tdef = TRIGGERS[r?.when?.t];
+  const loose = isLoose(r);
+  const tdef = loose ? {} : TRIGGERS[r?.when?.t];
   if (!tdef) return null;
-  const when = { t: r.when.t, ...params(tdef.params, r.when) };
+  const when = loose ? { t: LOOSE } : { t: r.when.t, ...params(tdef.params, r.when) };
   if (tdef.who) when.who = WHO[r.when.who]?.subject ? r.when.who : tdef.who;
   const out = {
     id: String(r.id || `r${i + 1}`).slice(0, 16),
@@ -119,6 +127,19 @@ export function normalizeRules(list) {
     out.push(n);
     if (out.length >= RULE_LIMITS.rules) break;
   }
+  return out;
+}
+
+/**
+ * 存进工程时分开放：接好了的效果在 rules，还没接「当…时」的在 loose（空的就不写）。
+ * 编辑器里两种摆在同一块画布上，存的时候一起发过来，在这里分开；id 在两边之间也不重复。
+ * 什么都没有的散积木（动作和条件都拿走了）不留。
+ */
+export function splitRules(rules, loose) {
+  const all = normalizeRules([...(Array.isArray(rules) ? rules : []), ...(Array.isArray(loose) ? loose : [])]);
+  const out = { rules: all.filter((r) => !isLoose(r)) };
+  const rest = all.filter((r) => isLoose(r) && (r.do.length || r.if.length));
+  if (rest.length) out.loose = rest;
   return out;
 }
 
@@ -304,6 +325,7 @@ export function ruleText(rule, names = defaultNames) {
 export function checkRule(rule, ctx) {
   const problems = [];
   const warnings = [];
+  if (isLoose(rule)) return { problems, warnings: ['还没接「当…时」：这组积木不会生效，也不会导出。从左边拖一块「当…时」放到它上面的虚线框里。'], side: 'battle' };
   const tdef = TRIGGERS[rule.when.t];
   const side = tdef.side;
   if (rule.official) return { problems, warnings, side };

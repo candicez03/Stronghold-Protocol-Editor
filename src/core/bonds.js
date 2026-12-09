@@ -14,7 +14,7 @@
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
 import { stripRich, replaceLiteral, literalMentions } from './desc.js';
 import { isShopRecord } from './roster.js';
-import { normalizeRules, ruleText, checkRule, flatten, sideOf } from './rules/ir.js';
+import { ruleText, checkRule, flatten, sideOf, splitRules } from './rules/ir.js';
 import { bondEffectToRule } from './rules/presets.js';
 import { lowerBondRules } from './rules/lower.js';
 
@@ -147,7 +147,7 @@ export function normalizeBond(b) {
     diyMembers: uniq(b.diyMembers),
     effects: (Array.isArray(b.effects) ? b.effects : []).filter((e) => e && EFFECT_KINDS[e.kind]).map((e, i) => normalizeEffect(e, i)),
     // 积木写的效果（rules/ir.js）。有它时导出只看它，effects 是以前的写法
-    ...(Array.isArray(b.rules) ? { rules: normalizeRules(b.rules) } : {}),
+    ...(Array.isArray(b.rules) || Array.isArray(b.loose) ? splitRules(b.rules, b.loose) : {}),
     icon: b.icon && (typeof b.icon.ref === 'string' || typeof b.icon.png === 'string') ? (b.icon.ref ? { ref: b.icon.ref } : { png: b.icon.png }) : null,
     // 作者用自己的话写的效果（给 AI 翻译用，不进插件）
     intent: String(b.intent ?? '').slice(0, 4000),
@@ -457,12 +457,12 @@ export function normalizeAddon(a) {
     dropTiers: [...new Set((Array.isArray(a.dropTiers) ? a.dropTiers : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1))].sort((x, y) => x - y),
     autoDesc: a.autoDesc !== false,
     desc: String(a.desc ?? '').slice(0, BOND_LIMITS.descMax),
-    ...(Array.isArray(a.rules) ? { rules: normalizeRules(a.rules) } : {}),
+    ...(Array.isArray(a.rules) || Array.isArray(a.loose) ? splitRules(a.rules, a.loose) : {}),
   };
 }
 
 /** 官方盟约在插件里要不要改：有新效果、去掉了某档、或者自己写了说明。 */
-export const addonUsed = (a) => a.effects.length > 0 || (a.rules?.length ?? 0) > 0 || a.dropTiers.length > 0 || !a.autoDesc;
+export const addonUsed = (a) => a.effects.length > 0 || (a.rules?.length ?? 0) > 0 || (a.loose?.length ?? 0) > 0 || a.dropTiers.length > 0 || !a.autoDesc;
 
 /**
  * 官方盟约改动后游戏里显示的说明（desc、descRaw、effectDesc、effectDescRaw）。

@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { AiSection } from './ai.js';
 import { FACTIONS } from './core/bonds.js';
 import { BlockEditor } from './blocks.js';
+import { isLoose } from './core/rules/ir.js';
 import { ImageEditor } from './imageEditor.js';
 import { ArtImage } from './art.js';
 import { usePointerDrag } from './dnd.js';
@@ -130,7 +131,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
           官方做不到的组合由插件自带的脚本执行，编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。</p>
         <${Issues} list=${issues('effects')} />
         ${b.thresholds.length === 0 && html`<p class="muted">先在上面添加人数档位。</p>`}
-        <${RuleBlocks} attach="bond" rules=${b.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${b.thresholds}
+        <${RuleBlocks} attach="bond" rules=${b.rules ?? []} loose=${b.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${b.thresholds}
           thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
       </section>
       <${DescSection} b=${b} view=${view} save=${save} />
@@ -354,12 +355,15 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
 /**
  * 盟约用的积木编辑器（新盟约和官方盟约共用）：把选项整理成积木要的样子。
  */
-export function RuleBlocks({ attach, rules, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy, seed }) {
+export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy, seed }) {
   const chess = useMemo(() => [
     ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
     ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
   ], [options]);
-  return html`<${BlockEditor} attach=${attach} rules=${rules} setRules=${setRules} thresholds=${thresholds}
+  // 还没接「当…时」的散积木和效果摆在同一块画布上，存的时候分开（setRules(效果, 散积木)）
+  const all = useMemo(() => [...(rules ?? []), ...(loose ?? [])], [rules, loose]);
+  const save = (list) => setRules(list.filter((r) => !isLoose(r)), list.filter(isLoose));
+  return html`<${BlockEditor} attach=${attach} rules=${all} setRules=${save} thresholds=${thresholds}
     names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess}
     summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} seed=${seed} />`;
 }

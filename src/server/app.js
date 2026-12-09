@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
-import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource } from './exporter.js';
+import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource, unitSource } from './exporter.js';
 import { setRoster, normalizeRoster, isShopRecord, rosterUsed, moveMemberSide } from '../core/roster.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
@@ -546,7 +546,27 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const pool = new Set(install.table(project.gameVersion, 'backups').diy?.ownedPool ?? []);
     const tiers = new Map(Object.values(chess).filter(isShopRecord).map((r) => [r.charId, r.tier]));
     const sourceOf = shopSource(install, project.gameVersion);
-    return { inShop: (c) => tiers.has(c), inPool: (c) => pool.has(c), tierOf: (c) => tiers.get(c) ?? sourceOf(c)?.normal.tier ?? null };
+    const unitOf = unitSource(install, project.gameVersion);
+    const byRarity = (c) => { const n = Number(unitOf(c)?.unit?.rarity); return n ? Math.min(6, Math.max(1, n)) : null; };
+    return { inShop: (c) => tiers.has(c), inPool: (c) => pool.has(c), tierOf: (c) => tiers.get(c) ?? sourceOf(c)?.normal.tier ?? byRarity(c) };
+  }
+
+  /**
+   * 编辑器知道一名干员的哪些资料（全干员：哪一期有都行）。
+   * canShop：能放进这一期的商店（这一期商店里有，或者哪一期有商店棋子 / 自选资料可以照着做）；
+   * canDiy：能放进这一期的自选（这一期有完整自选资料，或者哪一期有自选资料 / 商店棋子可以照着补）。
+   */
+  function rosterReach(project) {
+    const v = project.gameVersion;
+    const backups = install.table(v, 'backups');
+    const official = rosterOfficial(project);
+    const sourceOf = shopSource(install, v);
+    const unitOf = unitSource(install, v);
+    return {
+      sourceOf, unitOf,
+      canShop: (c) => official.inShop(c) || !!sourceOf(c) || !!unitOf(c),
+      canDiy: (c) => official.inPool(c) || !!(backups.diy?.operators?.[c] && backups.units?.[c]) || !!unitOf(c) || !!sourceOf(c),
+    };
   }
 
   function rosterView(project) {
@@ -554,20 +574,20 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const chess = install.table(v, 'chess');
     const backups = install.table(v, 'backups');
     const diy = backups.diy?.operators ?? {};
-    const units = backups.units ?? {};
     const pool = new Set(backups.diy?.ownedPool ?? []);
     const r = normalizeRoster(project.roster);
     const { roster, tableOf } = projectTables(project, install);
     const effPool = new Set(tableOf('backups').diy?.ownedPool ?? []);
-    const sourceOf = shopSource(install, v);
+    const reach = rosterReach(project);
     const faction = (rec) => rec?.nationId ?? null;
+    const diyFailed = new Set(roster.problems.filter((p) => p.side === 'diy').map((p) => p.charId));
     /** 这一期官方商店里的干员 */
     const shop = new Map();
     for (const rec of Object.values(chess)) {
       if (!isShopRecord(rec) || shop.has(rec.charId)) continue;
       shop.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: true, inShop: r.shop[rec.charId] !== false, from: null });
     }
-    // 别的期商店里有、这一期商店里没有的干员：可以加进来
+    // 别的期才有的干员（商店里的，或者只能自选的）：可以加进这一期的商店或自选
     const others = new Map();
     for (const ver of install.versions) {
       if (ver.id === v) continue;
@@ -576,17 +596,35 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         others.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: false, inShop: r.shop[rec.charId] === true, from: ver.label, diy: !!diy[rec.charId] });
       }
     }
+    for (const ver of install.versions) {
+      if (ver.id === v) continue;
+      const b = install.table(ver.id, 'backups');
+      for (const [c, o] of Object.entries(b.diy?.operators ?? {})) {
+        if (shop.has(c) || others.has(c) || diy[c] || !b.units?.[c]?.forms) continue;
+        const u = b.units[c];
+        others.set(c, { charId: c, name: o.name ?? u.name ?? c, tier: null, rarity: o.rarity ?? u.rarity, profession: o.profession ?? u.profession, faction: u.nationId ?? o.powers?.[0] ?? null, official: false, inShop: r.shop[c] === true, from: `${ver.label}的自选`, diy: false, diyOnly: true });
+      }
+    }
     const nameOf = (c) => shop.get(c)?.name ?? others.get(c)?.name ?? diy[c]?.name ?? c;
     const withTier = (o) => (r.tier[o.charId] ? { ...o, officialTier: o.tier, tier: r.tier[o.charId] } : o);
+    const tierFor = (o) => o.tier ?? Math.min(6, Math.max(1, Number(o.rarity) || 1));
+    const inShopNow = (c) => (shop.has(c) ? r.shop[c] !== false : r.shop[c] === true);
+    const diyRow = (charId, o, extra = {}) => ({ charId, name: o.name ?? charId, rarity: o.rarity, factions: o.factions ?? o.powers ?? [], official: pool.has(charId), inPool: effPool.has(charId) || (r.diy[charId] === true && !diyFailed.has(charId)),
+      hasData: reach.canDiy(charId), canShop: reach.canShop(charId), inShop: inShopNow(charId), ...extra });
     return {
       versionLabel: install.version(v).label,
-      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop).map((o) => ({ ...o, failed: !roster.added[o.charId] }))]
+      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop).map((o) => ({ ...o, tier: tierFor(o), failed: !roster.added[o.charId] }))]
         .map(withTier)
         .sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
-      candidates: [...others.values()].filter((o) => !o.inShop).sort((a, b) => Number(b.diy) - Number(a.diy) || a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
-      diy: Object.entries(diy)
-        .map(([charId, o]) => ({ charId, name: o.name ?? charId, rarity: o.rarity, factions: o.powers ?? [], official: pool.has(charId), inPool: effPool.has(charId), hasData: !!units[charId], canShop: !!sourceOf(charId) || shop.has(charId), inShop: shop.has(charId) ? r.shop[charId] !== false : r.shop[charId] === true }))
-        .sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
+      candidates: [...others.values()].filter((o) => !o.inShop && (r.diy[o.charId] !== true || o.diy))
+        .map((o) => ({ ...o, canShop: reach.canShop(o.charId), canDiy: reach.canDiy(o.charId) }))
+        .sort((a, b) => Number(b.diy) - Number(a.diy) || tierFor(a) - tierFor(b) || String(a.name).localeCompare(String(b.name), 'zh')),
+      diy: [
+        ...Object.entries(diy).map(([charId, o]) => diyRow(charId, o)),
+        // 这一期没有自选资料、从别的期补进来的
+        ...[...others.values()].filter((o) => r.diy[o.charId] === true && !diy[o.charId])
+          .map((o) => diyRow(o.charId, { name: o.name, rarity: o.rarity, factions: o.faction ? [o.faction] : [] }, { from: o.from.replace(/的自选$/, ''), failed: diyFailed.has(o.charId) })),
+      ].sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
       factions: Object.fromEntries(Object.entries(FACTIONS)),
       changes: [
         ...Object.entries(r.shop).map(([c, on]) => ({ charId: c, side: 'shop', on, name: nameOf(c) })),
@@ -606,11 +644,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   /** 一名干员能不能换到另一边（商店 ⇄ 自选）：能就是 null，不能是原因。和 /api/roster/switch 的检查一样。 */
   function switchBlock(project, op) {
-    const backups = install.table(project.gameVersion, 'backups');
-    if (op.diy) {
-      return rosterOfficial(project).inShop(op.charId) || shopSource(install, project.gameVersion)(op.charId) ? null : '哪一期的商店里都没有这名干员，不能放进商店';
-    }
-    return rosterOfficial(project).inPool(op.charId) || (backups.diy?.operators?.[op.charId] && backups.units?.[op.charId]) ? null : '这一期没有这名干员的完整自选资料，不能放进自选';
+    const reach = rosterReach(project);
+    if (op.diy) return reach.canShop(op.charId) ? null : '哪一期都没有这名干员的商店棋子和自选资料，不能放进商店';
+    return reach.canDiy(op.charId) ? null : '哪一期都没有这名干员的完整资料，不能放进自选';
   }
 
   /**
@@ -1545,13 +1581,15 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const to = body.to === 'diy' ? 'diy' : body.to === 'shop' ? 'shop' : null;
       if (!to || !/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要换的干员或方向不对。');
       const official = rosterOfficial(p);
+      const reach = rosterReach(p);
       const backups = install.table(p.gameVersion, 'backups');
-      const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name ?? charId;
-      if (to === 'diy' && !official.inPool(charId) && !(backups.diy?.operators?.[charId] && backups.units?.[charId])) {
-        throw new HttpError(400, `这一期没有「${name}」的完整自选资料（各练度的技能、模组），原版不让它进自选，只能留在商店里。`);
+      const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name
+        ?? reach.sourceOf(charId)?.normal.name ?? reach.unitOf(charId)?.unit?.name ?? charId;
+      if (to === 'diy' && !reach.canDiy(charId)) {
+        throw new HttpError(400, `哪一期都没有「${name}」的完整资料（各练度的技能、模组），编辑器补不了它的自选资料，只能留在商店里。`);
       }
-      if (to === 'shop' && !official.inShop(charId) && !shopSource(install, p.gameVersion)(charId)) {
-        throw new HttpError(400, `「${name}」在哪一期的商店里都没有，编辑器不知道它的棋子数据，只能留在自选里。`);
+      if (to === 'shop' && !reach.canShop(charId)) {
+        throw new HttpError(400, `哪一期都没有「${name}」的商店棋子和自选资料，编辑器不知道它的数据，只能留在自选里。`);
       }
       const roster = setRoster(p, { [to]: { [charId]: true } }, official);
       const { project, moved } = moveMemberSide(roster, charId, to);

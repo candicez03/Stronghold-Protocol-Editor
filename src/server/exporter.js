@@ -18,7 +18,7 @@ import { buildTraits } from '../core/traits.js';
 import { buildBands } from '../core/bands.js';
 import { buildSummons, summonRecordId } from '../core/summons.js';
 import { simScript, metaScript } from '../core/script.js';
-import { applyRoster, isShopRecord, rosterUsed } from '../core/roster.js';
+import { applyRoster, isShopRecord, rosterUsed, normalizeRoster } from '../core/roster.js';
 
 export const MARKER = 'sp-editor:project=';
 export const EDITOR_REPO = 'https://github.com/candicez03/Stronghold-Protocol-Editor';
@@ -48,13 +48,102 @@ export function shopSource(install, current) {
 }
 
 /**
+ * 一名干员的自选资料（backups.units 和 diy.operators）：这一期有就用这一期的，没有再按原版列出的版本顺序找别的期。
+ * 补自选资料、照着自选资料做商店棋子时用（roster.js）。
+ * @param {import('./install.js').GameInstall} install @param {string} current 这一期
+ */
+export function unitSource(install, current) {
+  return (charId) => {
+    for (const v of [install.versions.find((x) => x.id === current), ...install.versions.filter((x) => x.id !== current)]) {
+      if (!v) continue;
+      const b = install.table(v.id, 'backups');
+      const unit = b.units?.[charId];
+      if (unit?.forms) return { version: v.id, label: v.label, unit, operator: b.diy?.operators?.[charId] ?? null };
+    }
+    return null;
+  };
+}
+
+/**
+ * 放进自选、但这一期没有自选资料的干员：导出时补的自选资料用插件命名空间里的 id（原版不许插件用官方 id 新建）。
+ * 编辑器里一直用官方 id，只有导出时换（aliasProject）。
+ * @returns {Record<string, string>} 官方 id → 插件里的 id
+ */
+export function diyAliases(project, install) {
+  const r = normalizeRoster(project.roster);
+  const b = install.table(project.gameVersion, 'backups');
+  const ns = String(project.pluginId).replace(/-/g, '_');
+  const out = {};
+  for (const [c, on] of Object.entries(r.diy)) {
+    if (on && !(b.diy?.operators?.[c] && b.units?.[c])) out[c] = `char_x_${ns}_${c.replace(/^char_/, '').replace(/[^A-Za-z0-9_]/g, '_')}`.slice(0, 64);
+  }
+  return out;
+}
+
+/** 工程里自选干员的引用换成插件里的 id：盟约的自选成员、加入 / 移出官方盟约的自选干员、特质。商店和自选设置不换。 */
+export function aliasProject(project, alias) {
+  if (!Object.keys(alias).length) return project;
+  const to = (c) => alias[c] ?? c;
+  const list = (l) => (Array.isArray(l) ? l.map(to) : l);
+  return {
+    ...project,
+    ...(project.bonds ? { bonds: project.bonds.map((b) => ({ ...b, diyMembers: list(b.diyMembers) })) } : {}),
+    ...(project.joins ? { joins: project.joins.map((j) => ({ ...j, diyMembers: list(j.diyMembers), ...(j.diyLeave ? { diyLeave: list(j.diyLeave) } : {}) })) } : {}),
+    ...(project.traits ? { traits: project.traits.map((t) => ({ ...t, charId: to(t.charId) })) } : {}),
+  };
+}
+
+/**
+ * 补进来的自选干员（插件里的 id，char_x_ 开头）要挂特质（盟约效果、自定义特质）时：原版把 char_x_ 开头的特质记录当成
+ * 「插件新干员」，要一整份新干员记录。所以给它写一条最简的新干员记录（records.json，排在新盟约后面，特质跟在记录上），
+ * 补的资料不再用 merge 新建，改成在记录之后用 set 整份换成照抄来的（records.json 在 patch.json 前面读）。
+ * @param {any[]} ops @param {any[]} operators traits.operators @param {Record<string, string>} alias @param {string} pluginId
+ */
+function traitedAliases(ops, operators, alias, pluginId) {
+  const ids = new Set(Object.values(alias));
+  const moved = operators.filter((r) => ids.has(r.charId));
+  if (!moved.length) return { ops, operators, records: [] };
+  const at = (o, path) => o.op === 'merge' && o.file === 'backups' && o.path.join('.') === path;
+  const unitsOp = ops.find((o) => at(o, 'units'));
+  const opsOp = ops.find((o) => at(o, 'diy.operators'));
+  const ns = pluginId.replace(/-/g, '_');
+  const records = [];
+  const sets = [];
+  const units = { ...unitsOp.value };
+  const diyOps = { ...opsOp.value };
+  for (const r of moved) {
+    const u = units[r.charId];
+    const any = Object.values(u.forms)[0];
+    const form = (which) => ({ stats: {}, rangeGrid: any.rangeGrid ?? [], ...(r.forms?.[which] ?? {}) });
+    records.push({
+      op: 1, charId: r.charId, name: u.name, profession: u.profession, subProfessionId: u.subProfessionId,
+      position: u.position, rarity: u.rarity, as: 'diy',
+      skills: [{ skillId: `skx_${ns}_${r.charId.slice(`char_x_${ns}_`.length)}`.slice(0, 64), default: true }],
+      forms: { normal: form('normal'), elite: form('elite') },
+      ...(r.trait ? { trait: r.trait } : {}),
+    });
+    sets.push({ op: 'set', file: 'backups', path: ['units', r.charId], value: u }, { op: 'set', file: 'backups', path: ['diy', 'operators', r.charId], value: diyOps[r.charId] });
+    delete units[r.charId];
+    delete diyOps[r.charId];
+  }
+  const out = [];
+  for (const o of ops) {
+    if (o === unitsOp) { if (Object.keys(units).length) out.push({ ...o, value: units }); }
+    else if (o === opsOp) { if (Object.keys(diyOps).length) out.push({ ...o, value: diyOps }); out.push(...sets); }
+    else out.push(o);
+  }
+  return { ops: out, operators: operators.filter((r) => !ids.has(r.charId)), records };
+}
+
+/**
  * 这个工程看到的数据表：chess 和 backups 用上了工程的商店和自选设置（roster.js），其余是官方的。
+ * alias：导出时给补出来的自选资料用的 id（diyAliases），不给就是官方 id。
  * @param {any} project @param {import('./install.js').GameInstall} install
  */
-export function projectTables(project, install) {
+export function projectTables(project, install, { alias = {} } = {}) {
   const official = (file) => install.table(project.gameVersion, file);
   const roster = rosterUsed(project.roster)
-    ? applyRoster(project, { chess: official('chess'), backups: official('backups'), bonds: official('bonds'), garrisons: official('garrisons'), tokens: official('tokens') }, shopSource(install, project.gameVersion))
+    ? applyRoster(project, { chess: official('chess'), backups: official('backups'), bonds: official('bonds'), garrisons: official('garrisons'), tokens: official('tokens') }, shopSource(install, project.gameVersion), unitSource(install, project.gameVersion), { aliasOf: (c) => alias[c] ?? c })
     : { chess: null, backups: null, tokens: null, bonds: null, ops: [], problems: [], warnings: [], added: {} };
   const changed = { chess: roster.chess, backups: roster.backups, tokens: roster.tokens, bonds: roster.bonds };
   const tableOf = (file) => changed[file] ?? official(file);
@@ -67,7 +156,9 @@ export function projectTables(project, install) {
  * @param {import('./install.js').GameInstall} install
  */
 export function buildPlugin(project, install) {
-  const { tableOf, roster } = projectTables(project, install);
+  const alias = diyAliases(project, install);
+  const { tableOf, roster } = projectTables(project, install, { alias });
+  project = aliasProject(project, alias);
   const patch = toPatchOps(project, (file) => install.table(project.gameVersion, file));
   const needsBackups = ['bonds', 'traits', 'joins', 'bondAddons'].some((k) => (project[k] ?? []).length);
   const backups = needsBackups ? tableOf('backups') : {};
@@ -94,7 +185,8 @@ export function buildPlugin(project, install) {
   // 官方盟约的新效果会重写说明、改人数：同一处的数值和描述修改以它为准（它的说明已经包含了描述修改）
   const later = new Set([...bonds.ops, ...bands.ops].filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
   // 商店和自选放最前面：新加的棋子要先有，后面才能给它加盟约
-  const ops = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops, ...bands.ops];
+  const allOps = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops, ...bands.ops];
+  const { ops, operators, records: aliasRecords } = traitedAliases(allOps, traits.operators, alias, project.pluginId);
   const problems = [
     ...patch.problems,
     ...roster.problems.map((p) => ({ key: `roster|${p.side}|${p.charId}`, message: p.message })),
@@ -135,7 +227,8 @@ export function buildPlugin(project, install) {
   const permissions = new Set();
   const data = [];
   const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-  const records = [...bonds.entries, ...summons.entries, ...traits.entries];
+  const records = [...bonds.entries, ...summons.entries, ...traits.entries, ...aliasRecords];
+  if (aliasRecords.length) permissions.add('dsl');
   if (records.length) {
     permissions.add('data.add');
     data.push('data/records.json');
@@ -148,10 +241,10 @@ export function buildPlugin(project, install) {
     files['data/patch.json'] = json({ patch: 1, ops });
   }
   if (data.length) manifest.data = data;
-  if (traits.operators.length) {
+  if (operators.length) {
     permissions.add('dsl').add('data.patch');
     manifest.operators = ['data/operators.json'];
-    files['data/operators.json'] = json(traits.operators);
+    files['data/operators.json'] = json(operators);
   }
   if (bonds.dsl) {
     permissions.add('dsl');

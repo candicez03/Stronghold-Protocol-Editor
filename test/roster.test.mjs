@@ -1,7 +1,7 @@
 // 商店和自选（roster.js）、「开启技能时弹药量提升」效果、官方盟约数值按档位分组。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord, moveMemberSide } from '../src/core/roster.js';
+import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord, moveMemberSide, diyUnitFor } from '../src/core/roster.js';
 import { normalizeBond, effectText, checkEffects, buildBonds, tierNumberKeys, EFFECT_KINDS } from '../src/core/bonds.js';
 import { simScript } from '../src/core/script.js';
 
@@ -189,8 +189,74 @@ test('加不进去的情况会说明原因', () => {
   const t = tables();
   const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_nowhere: true }, diy: { char_nodata: true } }) }, t, source);
   assert.equal(out.problems.length, 2);
-  assert.match(out.problems[0].message, /哪一期的商店里都没有/);
-  assert.match(out.problems[1].message, /完整资料/);
+  assert.match(out.problems[0].message, /在哪一期都没有资料/);
+  assert.match(out.problems[1].message, /「没资料」在哪一期都没有完整资料/);
+});
+
+// 全干员：别的期的自选资料（四个练度里只有两个）
+const NORMAL = { phase: 2, level: 1, skillLevel: 4, equipLevel: 0 };
+const ELITE = { phase: 2, level: 60, skillLevel: 7, equipLevel: 1 };
+const form = (status, o = {}) => ({ status, stats: { atk: status.level * 10 }, rangeGrid: [[0, 1]], skills: [{ skillId: 's1', index: 0 }, { skillId: 's2', index: 1 }], talents: [], modules: [{ uniEquipId: 'm1' }], tokens: [], ...o });
+const farUnit = (o = {}) => ({
+  version: 'v2', label: '第二期',
+  unit: { charId: 'char_far', name: '远方', rarity: 5, profession: 'SNIPER', subProfessionId: 'fastshot', position: 'RANGED', assets: { avatar: 'av' }, moduleNames: { m1: { name: 'X' } },
+    forms: { '2/1/4/0': form(NORMAL), '2/50/7/1': form({ ...ELITE, level: 50 }), ...o } },
+  operator: { name: '远方', rarity: 5, profession: 'SNIPER', subProfessionId: 'fastshot', obtainable: false, powers: ['p'], bonds: ['lateranoShip', 'gone'] },
+});
+
+test('全干员：补自选资料（照抄别的期，缺的练度用最接近的）、会召唤东西的不补、没有阵营盟约时给协防', () => {
+  const ok = (b) => b === 'lateranoShip' || b === 'emptyShip';
+  const made = diyUnitFor('char_x_p_far', [NORMAL, ELITE], { unitSrc: farUnit(), bondOk: ok, fallbackBond: 'emptyShip' });
+  assert.equal(made.exact, false);
+  assert.equal(made.unit.charId, 'char_x_p_far');
+  assert.deepEqual(Object.keys(made.unit.forms), ['2/1/4/0', '2/60/7/1']);
+  // 精锐练度在别的期只有 50 级：数值用 50 级的，练度写这一期的
+  assert.equal(made.unit.forms['2/60/7/1'].stats.atk, 500);
+  assert.deepEqual(made.unit.forms['2/60/7/1'].status, ELITE);
+  assert.deepEqual(made.operator.bonds, ['lateranoShip']);
+  assert.equal(made.operator.obtainable, true);
+  assert.equal(diyUnitFor('x', [NORMAL], { unitSrc: farUnit(), bondOk: () => false, fallbackBond: 'emptyShip' }).operator.bonds[0], 'emptyShip');
+  const summoner = farUnit({ '2/1/4/0': form(NORMAL, { tokens: ['token_a'] }) });
+  assert.equal(diyUnitFor('x', [NORMAL], { unitSrc: summoner, bondOk: ok }).problem, 'summons');
+  assert.equal(diyUnitFor('x', [NORMAL], { bondOk: ok }).problem, 'none');
+  // 只有别的期的商店棋子：照着棋子做（精锐用不带模组加成的底数）
+  const n = piece('s_a', 'char_far', { name: '远方', rarity: 5, stats: { atk: 1 }, skills: [{ skillId: 's1', index: 0, isDefault: true }], bonds: ['lateranoShip'], nationId: 'n1' });
+  const e = golden('s_b', 'char_far', { name: '远方', stats: { atk: 9 }, statsBase: { atk: 5 }, modules: [{ uniEquipId: 'm1', name: 'X', typeName: 'X-Y' }] });
+  const fromShop = diyUnitFor('x', [NORMAL, ELITE], { shopSrc: { label: '第一期', normal: n, elite: e }, bondOk: ok });
+  assert.equal(fromShop.unit.forms['2/60/7/1'].stats.atk, 5);
+  assert.deepEqual(fromShop.unit.forms['2/1/4/0'].modules, []);
+  assert.deepEqual(fromShop.unit.moduleNames, { m1: { name: 'X', typeName: 'X-Y' } });
+  assert.equal(fromShop.unit.forms['2/1/4/0'].skills[0].isDefault, undefined);
+  assert.deepEqual(fromShop.operator.powers, ['n1']);
+});
+
+test('全干员：applyRoster 把别的期的干员放进自选（插件里的 id）、把只有自选资料的干员加进商店', () => {
+  const t = tables();
+  t.chess.a1.price = 3;
+  t.chess.b1.price = 9;
+  t.chess.slot_a = piece('slot_a', 'char_slot', { isDiy: true, tier: 5, status: NORMAL });
+  t.chess.slot_b = golden('slot_b', 'char_slot', { isDiy: true, tier: 5, status: ELITE });
+  t.backups.diy.slots = { slot_a: { goldenId: 'slot_b' } };
+  t.backups.diy.operators.char_diy.bonds = ['lateranoShip'];
+  t.backups.units.char_diy = farUnit().unit;
+  const unitOf = (c) => (c === 'char_far' ? farUnit() : null);
+  const p = { pluginId: 'my-pack', roster: normalizeRoster({ diy: { char_far: true }, shop: { char_diy: true }, tier: { char_diy: 3 } }) };
+  const out = applyRoster(p, t, () => null, (c) => unitOf(c) ?? (t.backups.units[c] ? { label: '这一期', unit: t.backups.units[c], operator: t.backups.diy.operators[c] } : null), { aliasOf: (c) => (c === 'char_far' ? 'char_x_my_pack_far' : c) });
+  assert.deepEqual(out.problems, []);
+  const units = out.ops.find((o) => o.op === 'merge' && o.path.join('.') === 'units');
+  assert.deepEqual(Object.keys(units.value), ['char_x_my_pack_far']);
+  assert.ok(out.ops.some((o) => o.op === 'merge' && o.path.join('.') === 'diy.operators' && o.value.char_x_my_pack_far.name === '远方'));
+  assert.ok(out.backups.diy.ownedPool.includes('char_x_my_pack_far'));
+  assert.match(out.warnings.find((w) => w.side === 'diy').message, /最接近的练度/);
+  // 商店：3 阶、价格跟这一期的 3 阶棋子、技能用最后一个、盟约跟自选资料
+  const ids = rosterChessIds('my-pack', 'char_diy');
+  const added = out.ops.filter((o) => o.op === 'add').map((o) => o.value);
+  assert.deepEqual(added.map((r) => r.chessId), [ids.normal, ids.elite]);
+  assert.deepEqual([added[0].tier, added[0].price, added[1].price], [3, 3, 9]);
+  assert.equal(added[0].backup.skillIndex, 1);
+  assert.deepEqual(added[0].bonds, ['lateranoShip']);
+  assert.equal(added[1].module.active, false);
+  assert.equal(isShopRecord(out.chess[ids.normal]), true);
 });
 
 test('开启弹药型技能时弹药量提升：文字、检查、脚本规则', () => {

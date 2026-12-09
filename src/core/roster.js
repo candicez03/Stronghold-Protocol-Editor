@@ -10,6 +10,13 @@
 //     它的召唤物（例如新约能天使的标记）这一期的 tokens.json 里没有时也照抄过来，改名到插件的命名空间
 //     （token_x_<命名空间>_<原来的名字>，原版只许插件新建自己命名空间里的记录），棋子和召唤物里互相引用的 id 一起改。
 //
+//   - 自选资料：这一期没有某名干员的完整资料（backups.units 里各练度的形态）时，照着别的期补一份（merge 补丁，
+//     干员 id 不变）：别的期有它的自选资料就照抄（自选格子要的练度没有时用最接近的那个），只有商店棋子就照着
+//     普通 / 精锐棋子做（自选格子都是精二，商店棋子的练度常常更低，数值会偏低）。带召唤物的干员做不了：
+//     自选的召唤物要每个练度单独一份资料（backups.tokens 的 variants）。
+//   - 哪一期的商店里都没有、只有自选资料的干员（例如第三期的六星）加进商店：照着它的自选形态做一对棋子，
+//     练度按这一期同阶的商店干员（没有正好的练度用最接近的），没有特质（garrisonIds 空），技能默认最后一个。
+//
 //   - 商店阶级：普通和精锐棋子的 tier（两个必须一样）。改阶级时售价、出售价跟着换成这一期同阶干员的价格；
 //     官方干员的练度和属性不变，加进商店的干员按新阶级的练度做。
 //   - 一名干员不能同时在商店和自选里（官方数据里也没有这种干员）：加进一边就从另一边去掉。
@@ -99,6 +106,23 @@ function tierPrices(chess, tier, golden) {
   return { price, ...(Number.isFinite(sellPrice) ? { sellPrice } : {}) };
 }
 
+/** 盟约自己的成员名单（局内盟约弹窗按它画头像）也要有新棋子，不然能激活盟约、弹窗里却没有这名干员。 */
+function appendMembers(bonds, officialBonds, list, chessId, ops) {
+  for (const b of list ?? []) {
+    const rec = bonds?.[b];
+    if (!rec) continue;
+    const next = { ...rec };
+    for (const field of ['members', 'visibleMembers']) {
+      if (!Array.isArray(rec[field]) || rec[field].includes(chessId)) continue;
+      next[field] = [...rec[field], chessId];
+      ops.push({ op: 'append', file: 'bonds', id: b, path: [field], value: [chessId] });
+    }
+    if (bonds === officialBonds) bonds = { ...officialBonds };
+    bonds[b] = next;
+  }
+  return bonds;
+}
+
 const statusKey = (s) => (s ? `${s.phase}/${s.level}/${s.skillLevel}/${s.equipLevel}` : '');
 
 /** 这一期某一阶商店棋子最常见的练度（普通或精英）。 */
@@ -113,16 +137,167 @@ function tierStatus(chess, tier, golden) {
   return best ? JSON.parse(best[0]) : null;
 }
 
+/** 自选格子要的练度（普通、精锐），去掉重复。 */
+function diyStatuses(official) {
+  const slots = official.backups?.diy?.slots ?? {};
+  const out = new Map();
+  for (const [id, s] of Object.entries(slots)) for (const c of [official.chess[id], official.chess[s.goldenId]]) if (c?.status) out.set(statusKey(c.status), c.status);
+  return [...out.values()];
+}
+
+/** 和某个练度最接近的形态：先看有没有模组，再看精英阶段、等级、技能等级。 */
+function nearestForm(forms, st) {
+  const score = (f) => ((f.status.equipLevel > 0) === (st.equipLevel > 0) ? 0 : 10000) + Math.abs(f.status.phase - st.phase) * 1000
+    + Math.abs(f.status.level - st.level) + Math.abs(f.status.skillLevel - st.skillLevel) * 10;
+  return Object.values(forms ?? {}).filter((f) => f?.status).sort((a, b) => score(a) - score(b))[0] ?? null;
+}
+
+/** 这个形态会不会召唤东西（自选的召唤物要每个练度单独的资料，编辑器做不了）。 */
+const summonsIn = (f) => (f?.tokens?.length ?? 0) > 0 || (f?.skills ?? []).some((x) => x?.overrideTokenKey) || (f?.talents ?? []).some((t) => t?.tokenKey);
+
+const stripDefault = (list) => (list ?? []).map(({ isDefault, ...x }) => structuredClone(x));
+
+/** 照着一枚商店棋子做一个自选形态（精锐棋子用不带模组加成的底数）。 */
+function formFromChess(rec, status) {
+  return {
+    status: structuredClone(status),
+    stats: structuredClone(rec.statsBase ?? rec.stats),
+    immunities: structuredClone(rec.immunities ?? {}),
+    rangeId: rec.rangeId ?? null,
+    rangeGrid: structuredClone(rec.rangeGrid ?? []),
+    dmgType: rec.dmgType,
+    attackKind: rec.attackKind,
+    projectile: rec.projectile,
+    canHitFly: rec.canHitFly,
+    targetPriority: rec.targetPriority ?? null,
+    trait: structuredClone(rec.traitBase ?? rec.trait),
+    skills: stripDefault(rec.skills),
+    talents: structuredClone(rec.talentsBase ?? rec.talents ?? []),
+    displayTokens: [],
+    tokens: [],
+    modules: status.equipLevel > 0 ? stripDefault(rec.modules) : [],
+    ...(rec.potDown ? { potDown: structuredClone(rec.potDown) } : {}),
+  };
+}
+
+/**
+ * 补一份这一期的自选资料。unitSrc：别的期这名干员的自选资料；shopSrc：别的期商店里的一对棋子。
+ * @returns {{ unit: any, operator: any, from: string, exact: boolean } | { problem: string }}
+ */
+export function diyUnitFor(charId, statuses, { unitSrc, shopSrc, bondOk, fallbackBond = null }) {
+  // 自选干员至少有一个盟约（原版的自选干员没有阵营盟约时是「协防」）
+  const keep = (list) => { const b = (list ?? []).filter(bondOk); return b.length || !fallbackBond ? b : [fallbackBond]; };
+  if (unitSrc?.unit?.forms) {
+    const forms = {};
+    let exact = true;
+    for (const st of statuses) {
+      const k = statusKey(st);
+      const f = unitSrc.unit.forms[k] ?? nearestForm(unitSrc.unit.forms, st);
+      if (!f) return { problem: 'no-form' };
+      if (!unitSrc.unit.forms[k]) exact = false;
+      if (summonsIn(f)) return { problem: 'summons' };
+      forms[k] = { ...structuredClone(f), status: structuredClone(st) };
+    }
+    const op = unitSrc.operator ?? {};
+    return {
+      unit: { ...structuredClone(unitSrc.unit), charId, forms },
+      operator: { ...structuredClone(op), obtainable: true, bonds: keep(op.bonds) },
+      from: unitSrc.label,
+      exact,
+    };
+  }
+  if (shopSrc?.normal && shopSrc?.elite) {
+    const { normal: n, elite: e } = shopSrc;
+    if ((n.tokens ?? []).length || (e.tokens ?? []).length || summonsIn(n) || summonsIn(e)) return { problem: 'summons' };
+    const forms = {};
+    for (const st of statuses) forms[statusKey(st)] = formFromChess(st.equipLevel > 0 ? e : n, st);
+    const a = n.assets ?? {};
+    const ea = e.assets ?? {};
+    const unit = {
+      charId, name: n.name, appellation: n.appellation ?? n.name, rarity: n.rarity, profession: n.profession,
+      subProfessionId: n.subProfessionId, subProfessionName: n.subProfessionName ?? '', position: n.position, nationId: n.nationId ?? null,
+      isNotObtainable: false,
+      assets: { avatar: a.avatar, avatarGolden: ea.avatar ?? a.avatar, portrait: a.portrait, portraitGolden: ea.portrait ?? a.portrait, spine: a.spine,
+        ...(ea.spine && ea.spine !== a.spine ? { spineGolden: ea.spine } : {}), subProfIcon: a.subProfIcon },
+      moduleNames: Object.fromEntries((e.modules ?? []).map((m) => [m.uniEquipId, { name: m.name, typeName: m.typeName }])),
+      standsIn: [],
+      forms,
+    };
+    const operator = { name: n.name, rarity: n.rarity, profession: n.profession, subProfessionId: n.subProfessionId, obtainable: true,
+      powers: n.nationId ? [n.nationId] : [], bonds: keep(n.bonds) };
+    return { unit, operator, from: shopSrc.label, exact: false };
+  }
+  return { problem: 'none' };
+}
+
+/**
+ * 照着自选资料做一对商店棋子（哪一期的商店里都没有这名干员时）。
+ * @returns {{ normal: any, elite: any, exact: boolean } | { problem: string }}
+ */
+function chessFromUnit(charId, unitSrc, { ids, tier, official, bondOk }) {
+  const unit = unitSrc.unit;
+  let exact = true;
+  const make = (golden) => {
+    const status = tierStatus(official.chess, tier, golden);
+    if (!status) return null;
+    const f = unit.forms?.[statusKey(status)] ?? nearestForm(unit.forms, status);
+    if (!f) return null;
+    if (!unit.forms?.[statusKey(status)]) exact = false;
+    if (summonsIn(f)) return 'summons';
+    const skills = stripDefault(f.skills);
+    const idx = skills.length ? skills[skills.length - 1].index : 0;
+    const skill = skills.find((x) => x.index === idx) ?? null;
+    const a = unit.assets ?? {};
+    const peer = Object.values(official.chess).find((x) => !x.isDiy && !x.isGolden && x.tier === tier);
+    const rec = {
+      chessId: golden ? ids.elite : ids.normal, baseId: ids.normal, goldenId: ids.elite, isGolden: golden, tier,
+      identifier: 10000, isHidden: false, isDiy: false, visible: true, chessType: 'PRESET',
+      backup: { charId, tmplId: null, skillIndex: idx, uniEquipId: null, potRank: 0 }, shopSortId: 10000,
+      charId, name: unit.name, appellation: unit.appellation ?? unit.name, rarity: unit.rarity, profession: unit.profession,
+      subProfessionId: unit.subProfessionId, subProfessionName: unit.subProfessionName ?? '', position: unit.position, nationId: unit.nationId ?? null,
+      bonds: (unitSrc.operator?.bonds ?? []).filter(bondOk), garrisonIds: [],
+      ...tierPrices(official.chess, tier, golden),
+      upgradeNum: golden ? 0 : peer?.upgradeNum ?? 3, upgradeChessId: golden ? null : ids.elite,
+      status: structuredClone(status),
+      stats: structuredClone(f.stats), immunities: structuredClone(f.immunities ?? {}), rangeId: f.rangeId ?? null, rangeGrid: structuredClone(f.rangeGrid ?? []),
+      dmgType: f.dmgType, attackKind: f.attackKind, projectile: f.projectile, canHitFly: f.canHitFly, targetPriority: f.targetPriority ?? null,
+      ...(f.placeOnRanged === true ? { placeOnRanged: true } : {}),
+      trait: structuredClone(f.trait), skill: skill ? { ...skill } : null, talents: structuredClone(f.talents ?? []), tokens: [],
+      module: status.equipLevel > 0 ? { id: null, name: null, type: null, level: status.equipLevel, active: false } : null,
+      assets: { avatar: golden ? a.avatarGolden ?? a.avatar : a.avatar, portrait: golden ? a.portraitGolden ?? a.portrait : a.portrait,
+        spine: golden ? a.spineGolden ?? a.spine : a.spine, skillIcon: skill?.iconId ?? null, subProfIcon: a.subProfIcon },
+      skills: skills.map((x) => ({ ...x, isDefault: x.index === idx })),
+      ...(f.potDown ? { potDown: structuredClone(f.potDown) } : {}),
+    };
+    if (golden && status.equipLevel > 0) {
+      rec.statsBase = structuredClone(f.stats);
+      rec.traitBase = structuredClone(f.trait);
+      rec.talentsBase = structuredClone(f.talents ?? []);
+      rec.modules = stripDefault(f.modules).map((m) => ({ ...m, isDefault: false }));
+    }
+    return rec;
+  };
+  const normal = make(false);
+  const elite = make(true);
+  if (normal === 'summons' || elite === 'summons') return { problem: 'summons' };
+  if (!normal || !elite) return { problem: 'tier' };
+  return { normal, elite, exact };
+}
+
 /**
  * 把工程的商店和自选设置用到这一期的官方数据上。
  * @param {any} project
  * @param {{ chess: Record<string, any>, backups: any, bonds: Record<string, any>, garrisons?: Record<string, any>, tokens?: Record<string, any> }} official 这一期的官方数据
  * @param {(charId: string) => { version: string, label: string, normal: any, elite: any, tokens?: Record<string, any> } | null} sourceOf
  *   别的期商店里这名干员的一对棋子（加进商店时照着做）
+ * @param {(charId: string) => { label: string, unit: any, operator: any } | null} [unitOf]
+ *   这名干员的自选资料（这一期的优先，没有再找别的期）：补自选资料、照着它做商店棋子时用
+ * @param {{ aliasOf?: (charId: string) => string }} [opts] 补出来的自选资料在插件里用的干员 id（导出时是插件命名空间里的
+ *   char_x_…，原版不许插件用官方 id 新建；编辑器里显示时就是官方 id）
  * @returns {{ chess: Record<string, any>, backups: any, tokens: Record<string, any> | undefined, bonds: Record<string, any> | undefined, ops: any[], problems: { charId: string, side: string, message: string }[],
  *   warnings: { charId: string, side: string, message: string }[], added: Record<string, { normal: string, elite: string, from: string }> }}
  */
-export function applyRoster(project, official, sourceOf) {
+export function applyRoster(project, official, sourceOf, unitOf = () => null, { aliasOf = (c) => c } = {}) {
   const r = normalizeRoster(project.roster);
   const problems = [];
   const warnings = [];
@@ -137,7 +312,7 @@ export function applyRoster(project, official, sourceOf) {
   const diy = official.backups?.diy ?? {};
   const units = official.backups?.units ?? {};
   const shopNow = (c) => Object.values(official.chess).some((x) => isShopRecord(x) && x.charId === c);
-  const nameOf = (c) => Object.values(official.chess).find((x) => x.charId === c)?.name ?? diy.operators?.[c]?.name ?? sourceOf(c)?.normal?.name ?? c;
+  const nameOf = (c) => Object.values(official.chess).find((x) => x.charId === c)?.name ?? diy.operators?.[c]?.name ?? sourceOf(c)?.normal?.name ?? unitOf(c)?.unit?.name ?? c;
 
   for (const [c, on] of Object.entries(r.shop)) {
     if (!on) {
@@ -154,11 +329,26 @@ export function applyRoster(project, official, sourceOf) {
     }
     if (shopNow(c)) continue;
     const src = sourceOf(c);
+    const ids = rosterChessIds(project.pluginId, c);
     if (!src) {
-      problems.push({ charId: c, side: 'shop', message: `「${nameOf(c)}」在哪一期的商店里都没有，编辑器不知道它的棋子数据，加不进商店。可以把它放进自选。` });
+      // 哪一期的商店里都没有：照着自选资料做
+      const u = unitOf(c);
+      const tier = r.tier[c] ?? Math.min(MAX_TIER, Math.max(1, Number(u?.unit?.rarity) || 1));
+      const made = u ? chessFromUnit(c, u, { ids, tier, official, bondOk: (b) => !!official.bonds[b] }) : { problem: 'none' };
+      if (made.problem) {
+        problems.push({ charId: c, side: 'shop', message: made.problem === 'summons' ? `「${nameOf(c)}」会召唤东西，编辑器还做不了它的商店棋子（只有自选资料）。`
+          : made.problem === 'tier' ? `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」加不进商店。`
+          : `「${nameOf(c)}」在哪一期都没有资料，编辑器不知道它的数据，加不进商店。` });
+        continue;
+      }
+      chess[ids.normal] = made.normal;
+      chess[ids.elite] = made.elite;
+      ops.push({ op: 'add', file: 'chess', id: ids.normal, value: made.normal }, { op: 'add', file: 'chess', id: ids.elite, value: made.elite });
+      bonds = appendMembers(bonds, official.bonds, made.normal.bonds, ids.normal, ops);
+      warnings.push({ charId: c, side: 'shop', message: `「${nameOf(c)}」哪一期的商店里都没有，照着${u.label}的自选资料做了商店棋子：${tier} 阶，没有特质，技能用最后一个${made.exact ? '' : '，数值用最接近的练度（可能偏高或偏低）'}。` });
+      added[c] = { ...ids, from: `${u.label}的自选` };
       continue;
     }
-    const ids = rosterChessIds(project.pluginId, c);
     // 召唤物：这一期没有的，从那一期照抄并改名
     const need = [...new Set([...(src.normal.tokens ?? []), ...(src.elite.tokens ?? [])])].filter((t) => !tokens?.[t]);
     const lost = need.filter((t) => !src.tokens?.[t]);
@@ -204,19 +394,7 @@ export function applyRoster(project, official, sourceOf) {
     chess[ids.normal] = normal;
     chess[ids.elite] = elite;
     ops.push({ op: 'add', file: 'chess', id: ids.normal, value: normal }, { op: 'add', file: 'chess', id: ids.elite, value: elite });
-    // 盟约自己的成员名单（局内盟约弹窗按它画头像）也要有新棋子，不然能激活盟约、弹窗里却没有这名干员
-    for (const b of normal.bonds) {
-      const rec = bonds?.[b];
-      if (!rec) continue;
-      const next = { ...rec };
-      for (const field of ['members', 'visibleMembers']) {
-        if (!Array.isArray(rec[field]) || rec[field].includes(ids.normal)) continue;
-        next[field] = [...rec[field], ids.normal];
-        ops.push({ op: 'append', file: 'bonds', id: b, path: [field], value: [ids.normal] });
-      }
-      if (bonds === official.bonds) bonds = { ...official.bonds };
-      bonds[b] = next;
-    }
+    bonds = appendMembers(bonds, official.bonds, normal.bonds, ids.normal, ops);
     for (const t of need) {
       if (tokens === official.tokens) tokens = { ...official.tokens };
       const id = remap[t];
@@ -250,13 +428,27 @@ export function applyRoster(project, official, sourceOf) {
   let backups = official.backups;
   const pool = Array.isArray(diy.ownedPool) ? diy.ownedPool : [];
   const want = new Set(pool);
+  const newUnits = {};
+  const newOps = {};
   for (const [c, on] of Object.entries(r.diy)) {
     if (!on) {
       want.delete(c);
       continue;
     }
     if (!diy.operators?.[c] || !units[c]) {
-      problems.push({ charId: c, side: 'diy', message: `这一期没有「${nameOf(c)}」的完整资料（各练度的技能、模组），原版不让它进自选。` });
+      // 这一期没有它的自选资料：照着别的期补一份
+      const id = aliasOf(c);
+      const made = diyUnitFor(id, diyStatuses(official), { unitSrc: unitOf(c), shopSrc: sourceOf(c), bondOk: (b) => !!official.bonds[b], fallbackBond: official.bonds.emptyShip ? 'emptyShip' : null });
+      if (made.problem) {
+        problems.push({ charId: c, side: 'diy', message: made.problem === 'summons' ? `「${nameOf(c)}」会召唤东西，编辑器还补不了它的自选资料（自选的召唤物每个练度要单独一份）。`
+          : `「${nameOf(c)}」在哪一期都没有完整资料，编辑器补不了它的自选资料。` });
+        continue;
+      }
+      newUnits[id] = made.unit;
+      newOps[id] = made.operator;
+      warnings.push({ charId: c, side: 'diy', message: made.exact ? `这一期没有「${nameOf(c)}」的自选资料，照着${made.from}补了一份。`
+        : `这一期没有「${nameOf(c)}」的自选资料，照着${made.from}补了一份；自选格子要的练度那里没有，数值用最接近的练度（可能偏低）。` });
+      want.add(id);
       continue;
     }
     want.add(c);
@@ -269,8 +461,13 @@ export function applyRoster(project, official, sourceOf) {
     if (r.diy[c] === true) warnings.push({ charId: c, side: 'diy', message: `「${nameOf(c)}」在商店里，不能同时自选，已经从自选里去掉。` });
   }
   const nextPool = [...pool.filter((c) => want.has(c)), ...[...want].filter((c) => !pool.includes(c))];
+  for (const c of Object.keys(newUnits)) if (!want.has(c)) { delete newUnits[c]; delete newOps[c]; }
+  if (Object.keys(newUnits).length) {
+    backups = { ...official.backups, units: { ...units, ...newUnits }, diy: { ...diy, operators: { ...(diy.operators ?? {}), ...newOps } } };
+    ops.push({ op: 'merge', file: 'backups', path: ['units'], value: newUnits }, { op: 'merge', file: 'backups', path: ['diy', 'operators'], value: newOps });
+  }
   if (JSON.stringify(nextPool) !== JSON.stringify(pool)) {
-    backups = { ...official.backups, diy: { ...diy, ownedPool: nextPool } };
+    backups = { ...backups, diy: { ...(backups.diy ?? diy), ownedPool: nextPool } };
     ops.push({ op: 'set', file: 'backups', path: ['diy', 'ownedPool'], value: nextPool });
   }
   return { chess, backups, tokens, bonds, ops, problems, warnings, added };

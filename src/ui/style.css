@@ -1439,6 +1439,9 @@ table.traffic td {
 }
 .bk-pop-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .bk-pop-row.sub { padding-left: 20px; }
+.bk-layerbonds { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.bk-layerbond { display: inline-flex; align-items: center; gap: 3px; }
+.bk-layerbond .bk-x { opacity: 0.7; }
 .bk-conds { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 0 10px; min-height: 6px; border-radius: 6px; }
 .bk-conds.empty { min-height: 0; }
 .bk-cond-tip { display: none; font-size: 12px; color: var(--muted); border: 1px dashed var(--bk-cond); border-radius: 12px; padding: 1px 8px; }

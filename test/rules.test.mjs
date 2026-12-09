@@ -386,3 +386,13 @@ test('导出：交给通用解释器的规则里，召唤物的工程 key 换成
   assert.equal(out[2].act.token, 'token_official', '不是工程里的召唤物就不动');
   assert.equal(rules[0].act.token, 's1', '不改原来的规则');
 });
+
+test('白话：「获得{value}资金」这类积木里受层数影响的数值，盟约写名字（几个盟约连着写），不写 id', async () => {
+  const { ruleText } = await import('../src/core/rules/ir.js');
+  const names = { thisBond: '拉特兰', bond: (id) => ({ a1: '甲盟约', b1: '乙盟约' })[id] ?? id };
+  const one = { id: 'r', when: { t: 'roundStart' }, if: [], do: [{ t: 'funds', value: { n: 2, layer: { add: 1, every: 3, bond: 'a1' } } }] };
+  assert.equal(ruleText(one, names), '每回合开始时，获得2，【甲盟约】每叠加3层再+1资金');
+  const two = { ...one, do: [{ t: 'funds', value: { n: 0, layer: { add: 1, every: 1, bond: ['a1', 'b1'] } } }] };
+  assert.match(ruleText(two, names), /【甲盟约】【乙盟约】每有1层\+1资金/);
+  assert.doesNotMatch(ruleText(two, names), /a1|b1/);
+});

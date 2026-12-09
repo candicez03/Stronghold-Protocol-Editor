@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -777,6 +778,69 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
     assert.equal(op.trait.rules[1].when.t, 'kill');
     assert.deepEqual(t.errors, []);
   } finally {
+    await t.close();
+  }
+});
+
+test('官方盟约：用自己的话写效果，整段复制任务包给 AI，回答放上画布', { skip }, async () => {
+  const t = await open('addonai');
+  const { page } = t;
+  // 假的 OpenAI 兼容接口：「直接让 AI 翻译」用
+  let asked = null;
+  const fakeAi = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    asked = JSON.parse(body);
+    const content = JSON.stringify({ rules: [{ line: 1, tier: 1, when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: 2 }] }], unsupported: [] });
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+  });
+  await new Promise((r) => fakeAi.listen(0, '127.0.0.1', r));
+  try {
+    await newProject(page, '改盟约问AI');
+    await t.api('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
+    await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
+    const addon = page.locator('section[data-section="addon"]');
+    await addon.getByText('想用自己的话写效果、让 AI 翻译').waitFor();
+    await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
+    const panel = addon.locator('.bk-fromtext');
+    // 规则能认的话也不先读：整段交给 AI
+    await panel.getByLabel('说明文字').fill('6人：战斗开始时给我方回1点部署费用，再让敌人原地跳舞');
+    await panel.getByRole('button', { name: '复制任务包' }).click();
+    await panel.getByText('整段交给 AI 的 1 行：').waitFor();
+    await panel.getByText(/看要复制的话/).waitFor();
+    const pkg = await panel.locator('textarea.ai-package').inputValue();
+    assert.match(pkg, /官方盟约「测试盟约」新加的效果。档位人数：3 \/ 6/);
+    assert.match(pkg, /1\. 6人：战斗开始时给我方回1点部署费用/);
+    const reply = '```json\n' + JSON.stringify({
+      rules: [{ line: 1, tier: 2, when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: 1 }] }],
+      unsupported: ['让敌人原地跳舞'],
+    }) + '\n```';
+    await panel.getByPlaceholder('把 AI 的回答粘贴到这里').fill(reply);
+    await panel.getByRole('button', { name: '读 AI 的回答' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
+    await panel.getByText('AI 说这些做不到').waitFor();
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.getByText('放上了 1 条效果').waitFor();
+    await addon.locator('.chip', { hasText: '已修改' }).waitFor();
+    let view = await t.api('GET', 'bond-addon?bond=testShip');
+    assert.deepEqual(view.addon.rules.map((r) => [r.tier, r.when.t, ...r.do.map((x) => x.t)]), [[2, 'battleStart', 'dp']]);
+    assert.deepEqual(view.problems, []);
+
+    // 填了 AI 接口：整段直接交给 AI
+    await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
+    await panel.getByLabel('说明文字').fill('3人：开局多给一点费用');
+    await panel.getByRole('button', { name: '直接让 AI 翻译' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
+    assert.match(asked.messages[1].content, /1\. 3人：开局多给一点费用/);
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.getByText('放上了 1 条效果').waitFor();
+    await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 2);
+    view = await t.api('GET', 'bond-addon?bond=testShip');
+    assert.deepEqual(view.addon.rules.map((r) => [r.tier, r.when.t, r.do[0].value.n]), [[2, 'battleStart', 1], [1, 'battleStart', 2]]);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    fakeAi.close();
     await t.close();
   }
 });

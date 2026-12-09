@@ -23,7 +23,7 @@ const ATTACH_TIERED = new Set(['bond', 'addon']);
 /** 参数不写在积木的句子里时，前面的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
-  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', bond: '盟约', count: '数量', from: '从第几回合起',
+  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约',
 };
 
 /** 积木上的句子和词表不一样的（词表的句子是给白话用的，积木上要留出输入框的位置）。 */
@@ -56,7 +56,9 @@ function paletteGroups(attach) {
     const out = { battle: [], prep: [], both: [] };
     for (const [key, def] of Object.entries(table)) {
       if (!keep(key, def)) continue;
-      out[def.side].push({ kind, key, text: text(defaults(kind, key)), hint: def.hint });
+      const d = defaults(kind, key);
+      if (attach === 'trait' && d.who === 'members') d.who = 'self';
+      out[def.side].push({ kind, key, text: text(d), hint: def.hint });
     }
     return out;
   };
@@ -430,6 +432,10 @@ export function BlockEditor(props) {
     Promise.resolve(setRules(clean)).finally(() => { pending.current -= 1; });
   };
   const tierOf = () => (ATTACH_TIERED.has(attach) ? 1 : undefined);
+  // 特质里「本干员」比「本盟约干员」顺手：新积木的对象和触发者默认是本干员
+  const forTrait = (x) => (attach === 'trait' && x && x.who === 'members' ? { ...x, who: 'self' } : x);
+  const newWhen = (key) => forTrait(defaults('when', key));
+  const newStep = (key, side) => forTrait(E.makeStep(key, side));
   const sideOfRule = (id) => TRIGGERS[rules.find((r) => r.id === id)?.when.t]?.side ?? 'battle';
   const tooMany = `一处最多 ${RULE_LIMITS.rules} 条效果、每条最多 ${RULE_LIMITS.steps} 个动作、「如果」最多套 ${RULE_LIMITS.depth} 层。`;
 
@@ -443,7 +449,7 @@ export function BlockEditor(props) {
     patchCond: (at, patch) => commit(E.patchCond(rules, at, patch)),
     removeCond: (at) => commit(E.removeCond(rules, at)),
     dropStep: (d, to) => {
-      if (d.src === 'palette') commit(E.putStep(rules, to, E.makeStep(d.key, sideOfRule(to.rule))), tooMany);
+      if (d.src === 'palette') commit(E.putStep(rules, to, newStep(d.key, sideOfRule(to.rule))), tooMany);
       else commit(E.moveStep(rules, { rule: d.rule, path: d.path }, to), tooMany);
     },
     dropCond: (d, to) => {
@@ -461,10 +467,10 @@ export function BlockEditor(props) {
     const at = { x: ev.clientX - box.left + canvasRef.current.scrollLeft - (d.dx ?? 16), y: ev.clientY - box.top + canvasRef.current.scrollTop - (d.dy ?? 12) };
     dragEnd();
     if (d.src === 'canvas' && d.kind === 'rule') return commit(E.patchRule(rules, d.rule, { at: { x: Math.max(0, at.x), y: Math.max(0, at.y) } }));
-    if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: d.key, tier: tierOf(), at })), tooMany);
+    if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: newWhen(d.key), tier: tierOf(), at })), tooMany);
     if (d.src === 'palette' && d.kind === 'do') {
       const side = d.key === 'if' ? 'battle' : ACTIONS[d.key].side === 'prep' ? 'prep' : 'battle';
-      return commit(E.addRule(rules, E.makeRule(rules, { when: E.defaultTrigger(side), tier: tierOf(), at, step: E.makeStep(d.key, side) })), tooMany);
+      return commit(E.addRule(rules, E.makeRule(rules, { when: E.defaultTrigger(side), tier: tierOf(), at, step: newStep(d.key, side) })), tooMany);
     }
     if (d.src === 'palette' && d.kind === 'if') return commit(E.addRule(rules, E.makeRule(rules, { when: 'always', tier: tierOf(), at, cond: defaults('if', d.key) })), tooMany);
     if (d.src === 'canvas' && d.kind === 'step') {
@@ -488,7 +494,7 @@ export function BlockEditor(props) {
   const pick = (item) => {
     const target = rules.find((r) => r.id === selected);
     if (item.kind === 'when') {
-      const r = E.makeRule(rules, { when: item.key, tier: target?.tier ?? tierOf() });
+      const r = E.makeRule(rules, { when: newWhen(item.key), tier: target?.tier ?? tierOf() });
       setSelected(r.id);
       return commit(E.addRule(rules, r), tooMany);
     }
@@ -500,10 +506,10 @@ export function BlockEditor(props) {
     }
     const side = item.key === 'if' ? null : ACTIONS[item.key].side;
     if (target && (!side || side === 'both' || side === sideOfRule(target.id))) {
-      return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, E.makeStep(item.key, sideOfRule(target.id))), tooMany);
+      return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, newStep(item.key, sideOfRule(target.id))), tooMany);
     }
     const s = side === 'prep' ? 'prep' : 'battle';
-    const r = E.makeRule(rules, { when: E.defaultTrigger(s), tier: target?.tier ?? tierOf(), step: E.makeStep(item.key, s) });
+    const r = E.makeRule(rules, { when: E.defaultTrigger(s), tier: target?.tier ?? tierOf(), step: newStep(item.key, s) });
     setSelected(r.id);
     commit(E.addRule(rules, r), tooMany);
   };

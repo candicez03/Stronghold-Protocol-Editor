@@ -154,11 +154,14 @@ export function buildPlugin(project, install) {
     if (Object.keys(summons.looks).length) manifest.assets.tokens = summons.looks;
     for (const [rel, b64] of Object.entries({ ...bonds.pngs, ...summons.pngs })) files[rel] = Buffer.from(b64, 'base64');
   }
-  if (bonds.script) {
+  // 特质里交给战斗解释器的规则和盟约的放在同一个脚本里
+  const script = (bonds.script || traits.battle?.length) ? { summons: [], winds: [], ammo: [], generic: [], ...(bonds.script ?? {}) } : null;
+  if (script) script.generic = [...(script.generic ?? []), ...(traits.battle ?? [])];
+  if (script) {
     manifest.class = 'script';
     manifest.entry = { ...manifest.entry, sim: 'sim/index.js' };
     permissions.add('sim.code');
-    files['sim/index.js'] = simScript({ ...bonds.script, kits: summons.kits });
+    files['sim/index.js'] = simScript({ ...script, kits: summons.kits });
   }
   const prep = [...(bonds.prep ?? []), ...(traits.prep ?? [])];
   if (prep.length) {
@@ -170,7 +173,7 @@ export function buildPlugin(project, install) {
   if (permissions.size) manifest.permissions = ['sim.code', 'meta.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
   files['README.md'] = pluginReadme(project, meta, label);
-  return { manifest, files, ops, problems, warnings, script: !!bonds.script || prep.length > 0 };
+  return { manifest, files, ops, problems, warnings, script: !!script || prep.length > 0 };
 }
 
 /**

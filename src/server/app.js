@@ -30,7 +30,8 @@ import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
   normalizeAddon, setAddon, checkAddon, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
-import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
+import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
+import { ruleText } from '../core/rules/ir.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -536,7 +537,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         id: c,
         name: op.name,
         sub: `${op.diy ? '自选' : `商店 · ${op.tier}阶`}${bonds.length ? ` · ${bonds.join('、')}` : ''}`,
-        changes: t ? Math.max(1, t.effects.length) : 0,
+        changes: t ? Math.max(1, (t.rules ?? t.effects).length) : 0,
         order: op.diy ? 99 : op.tier ?? 0,
       };
     });
@@ -578,9 +579,15 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
           which: golden ? 'elite' : 'normal',
           lines: (formOf(golden)?.garrisonIds ?? []).map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
         }));
+    // 积木写的：能照搬官方 / 原版 DSL 的按官方写法，交给通用解释器的用积木的白话
+    const parts = traitParts(trait, op);
+    const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
     const preview = ['normal', 'elite'].map((which) => ({
       which,
-      lines: trait.effects.map((e) => ({ id: e.id, official: !!TRAIT_KINDS[e.kind].official, ...traitEffectText(e, which, names) })),
+      lines: [
+        ...parts.effects.map((e) => ({ id: e.id, official: !!TRAIT_KINDS[e.kind].official, ...traitEffectText(e, which, names) })),
+        ...parts.generic.map((r) => ({ id: r.id, official: false, desc: ruleText(r, rn), raw: ruleText(r, rn) })),
+      ],
     }));
     return {
       charId,
@@ -1204,7 +1211,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         kindLabel: '干员特质',
         id: t.charId,
         name: operatorOf(t.charId, ctx)?.name ?? t.charId,
-        label: `${t.effects.length} 个特质效果${t.keepOfficial ? '' : ' · 去掉官方特质'}`,
+        label: `${(t.rules ?? t.effects).length} 个特质效果${t.keepOfficial ? '' : ' · 去掉官方特质'}`,
         isNew: true,
       }));
       const joins = (p.joins ?? []).map((j) => ({

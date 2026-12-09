@@ -309,3 +309,35 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     await editor.close();
   }
 });
+
+test('积木写的特质：和官方一样的照搬官方特质，简单的走特质 DSL，其余交给通用解释器（战斗 / 备战），说明写进干员特质', () => {
+  const c = ctx();
+  let p = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
+  // 丙（商店）：休整期结束时使已激活的拉特兰层数 +5（精锐 +9）→ 官方特质；击倒敌人时回 1 点部署费用 → 战斗解释器
+  p = setTrait(p, 'char_c', { keepOfficial: false, rules: [
+    { id: 'r1', when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'pick', bond: ['lateranoShip'], value: { n: 5, elite: 9 }, needActive: 'yes' }] },
+    { id: 'r2', when: { t: 'kill', who: 'self' }, do: [{ t: 'dp', value: 1 }] },
+  ] });
+  // 丁（自选）：获得时 +1 资金 → 特质 DSL；每回合开始时，第 3 回合起按调度中心等级给资金 → 备战解释器
+  p = setTrait(p, 'char_d', { rules: [
+    { id: 'r1', when: { t: 'gain', who: 'self' }, do: [{ t: 'funds', value: 1 }] },
+    { id: 'r2', when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 3 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
+  ] });
+  assert.deepEqual(checkTrait(p.traits[0], c).problems, []);
+  const out = buildTraits(p, c, []);
+  assert.deepEqual(out.problems, []);
+  const finA = traitGarrisonId('my-plug', 'char_c', 'r1', 'normal');
+  assert.equal(out.entries[0].id, finA);
+  assert.equal(out.entries[0].set.desc, '<休整期结束时>使已激活的【拉特兰】层数+5');
+  assert.equal(out.entries[1].set.desc, '<休整期结束时>使已激活的【拉特兰】层数+9');
+  assert.deepEqual(out.battle.map((r) => [r.owner, r.when.t, r.act.t]), [[{ kind: 'trait', char: 'char_c' }, 'kill', 'dp']]);
+  assert.deepEqual(out.prep.map((r) => [r.owner, r.when.t, r.act.t]), [[{ kind: 'trait', char: 'char_d' }, 'roundStart', 'funds']]);
+  const byChar = Object.fromEntries(out.operators.map((r) => [r.charId, r]));
+  assert.match(byChar.char_c.trait.desc, /本干员击倒敌人时，获得1点部署费用/);
+  const d = byChar.char_d.trait;
+  assert.deepEqual(d.dsl.meta.on, [{ when: 'gain', do: [{ funds: { amount: 1 } }] }]);
+  assert.match(d.desc, /<获得时>获得1资金\n第3回合起，每回合开始时，获得调度中心每1级\+1资金/);
+  // 哪条路都走不通（放上场时 + 层数最多的盟约）：报问题，不悄悄丢掉
+  const bad = setTrait(p, 'char_d', { rules: [{ id: 'r1', when: { t: 'place', who: 'self' }, do: [{ t: 'layers', which: 'top', value: 2 }] }] });
+  assert.match(checkTrait(bad.traits[1], c).problems.map((x) => x.message).join(), /放上场时/);
+});

@@ -5,6 +5,7 @@ import htm from 'htm';
 import { api } from './api.js';
 import { AiSection } from './ai.js';
 import { BOND_STATS, EFFECT_KINDS, FACTIONS, effectText } from './core/bonds.js';
+import { ImageEditor } from './imageEditor.js';
 
 const html = htm.bind(h);
 
@@ -154,20 +155,13 @@ function BasicSection({ b, save, options, issues }) {
 
 function IconPicker({ b, save, options }) {
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState(null);
+  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选的文件，或者已经存着的 PNG
   const file = useRef(null);
   const current = b.icon?.ref ? options?.icons.find((i) => i.key === b.icon.ref) : null;
-  const upload = async (e) => {
+  const upload = (e) => {
     const f = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
-    if (!f) return;
-    setError(null);
-    try {
-      save({ icon: { png: await toIconPng(f) } });
-      setOpen(false);
-    } catch (err) {
-      setError(err.message);
-    }
+    if (f) setEditing(f);
   };
   return html`<div class="field icon-field">
     <span>图标</span>
@@ -178,17 +172,28 @@ function IconPicker({ b, save, options }) {
       <span class="muted small">${b.icon?.png ? '上传的图片' : current ? `借用官方图标：${iconLabel(current)}` : '没有设置图标，游戏里用默认图标'}</span>
       <button class="small" onClick=${() => setOpen(!open)}>借用官方图标</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
+      ${b.icon?.png && html`<button class="small" onClick=${() => setEditing(b.icon.png)}>调整图片…</button>`}
       ${b.icon && html`<button class="ghost small" onClick=${() => save({ icon: null })}>不用图标</button>`}
       <input ref=${file} type="file" accept="image/*" hidden onChange=${upload} />
     </span>
-    ${error && html`<span class="error small">${error}</span>`}
+    ${editing &&
+    html`<${ImageEditor}
+      target="bond"
+      source=${editing}
+      onCancel=${() => setEditing(null)}
+      onDone=${async (png) => {
+        await save({ icon: { png } });
+        setEditing(null);
+        setOpen(false);
+      }}
+    />`}
     ${open && options &&
     html`<div class="icon-grid">
       ${options.icons.map((i) => html`<button class=${b.icon?.ref === i.key ? 'active' : ''} title=${iconLabel(i)} onClick=${() => { save({ icon: { ref: i.key } }); setOpen(false); }}>
         <${IconImage} icon=${i} /><span class="small">${iconLabel(i)}</span>
       </button>`)}
     </div>`}
-    <span class="muted small">借用官方图标时插件里只写引用，不带图片文件。上传的图片会缩到 256 像素以内存成 PNG。</span>
+    <span class="muted small">借用官方图标时插件里只写引用，不带图片文件。游戏把盟约图标画成灰色剪影，上传的图片要有透明背景：上传后可以把背景色变透明、缩放和拖动。</span>
   </div>`;
 }
 
@@ -196,32 +201,6 @@ function IconImage({ icon }) {
   const [broken, setBroken] = useState(false);
   if (broken) return html`<span class="icon-missing" title="这份原版还没有下载美术">${iconLabel(icon).slice(0, 2)}</span>`;
   return html`<img src=${icon.url} alt="" onError=${() => setBroken(true)} />`;
-}
-
-/** 把用户选的图片画到画布上，缩到 256 像素以内，存成 8 位 RGBA 的 PNG（原版要求的格式），返回 base64。 */
-export async function toIconPng(file) {
-  if (file.size > 20 * 1024 * 1024) throw new Error('图片太大了。');
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((resolve, reject) => {
-      const el = new Image();
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('读不了这张图片，请换一张 PNG 或 JPG。'));
-      el.src = url;
-    });
-    const scale = Math.min(1, 256 / Math.max(img.naturalWidth, img.naturalHeight));
-    const w = Math.max(1, Math.round(img.naturalWidth * scale));
-    const hgt = Math.max(1, Math.round(img.naturalHeight * scale));
-    const canvas = document.createElement('canvas');
-    canvas.width = w;
-    canvas.height = hgt;
-    canvas.getContext('2d').drawImage(img, 0, 0, w, hgt);
-    const data = canvas.toDataURL('image/png').split(',')[1];
-    if (data.length * 0.75 > 512 * 1024) throw new Error('图片缩小以后仍然超过 512 KB，请换一张简单一些的图。');
-    return data;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
 }
 
 // ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----

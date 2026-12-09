@@ -24,7 +24,7 @@ export const HOMEPAGE_RE = /^https?:\/\/\S+$/;
  *   createdAt: string, updatedAt: string, changes: Change[] }} Project
  */
 
-/** 改动清单上的条数：数值和文字的修改、新盟约、新召唤物、干员特质、加入官方盟约。 */
+/** 改动清单上的条数：数值和文字的修改、新盟约、新召唤物、干员特质、加入官方盟约、官方盟约和策略的新效果。 */
 export function changeCount(project) {
   return (
     (project.changes?.length ?? 0) +
@@ -33,6 +33,7 @@ export function changeCount(project) {
     (project.traits?.length ?? 0) +
     (project.joins?.length ?? 0) +
     (project.bondAddons?.length ?? 0) +
+    (project.bandAddons?.length ?? 0) +
     Object.keys(project.roster?.shop ?? {}).length +
     Object.keys(project.roster?.diy ?? {}).length
   );

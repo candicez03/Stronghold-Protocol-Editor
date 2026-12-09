@@ -42,6 +42,8 @@ export const api = {
   switchRoster: (charId, to) => request('POST', 'roster/switch', { charId, to }),
   bondAddon: (bond) => request('GET', `bond-addon?bond=${encodeURIComponent(bond)}`),
   updateBondAddon: (bond, patch, reset = false) => request('POST', 'bond-addon/update', { bond, patch, reset }),
+  bandAddon: (band) => request('GET', `band-addon?band=${encodeURIComponent(band)}`),
+  updateBandAddon: (band, patch, reset = false) => request('POST', 'band-addon/update', { band, patch, reset }),
   bondOptions: () => request('GET', 'newbond/options'),
   bond: (key) => request('GET', `newbond?key=${encodeURIComponent(key)}`),
   newBond: (init) => request('POST', 'newbond', { init }),

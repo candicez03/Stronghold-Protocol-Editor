@@ -657,6 +657,42 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
   }
 });
 
+test('官方策略加积木：拼一条效果，说明接在官方后面，改动清单里有，问题跳回来', { skip }, async () => {
+  const t = await open('band');
+  const { page } = t;
+  try {
+    await newProject(page, '策略积木');
+    await page.getByRole('button', { name: '策略', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
+    const sec = page.locator('section[data-section="band-rules"]');
+    await sec.getByText('只在玩家选了【测试策略】时生效').waitFor();
+    const palette = sec.locator('.bk-palette');
+    await palette.locator('.blk', { hasText: '每回合开始时' }).click();
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.locator('.blk', { hasText: /^获得2资金$/ }).click();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await sec.locator('pre.desc-preview', { hasText: '每回合开始时，获得2资金' }).waitFor();
+    // 再加一条战斗里的：击倒敌人时获得部署费用
+    await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
+    await palette.locator('.blk', { hasText: /击倒敌人时/ }).first().click();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.locator('.blk', { hasText: /^获得\d+点部署费用$/ }).click();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: /改动清单\s*1/ }).click();
+    await page.locator('ul.changes').getByText('官方策略的新效果').waitFor();
+    await page.locator('ul.changes').getByText('2 个新效果').waitFor();
+    const state = await t.api('GET', 'state');
+    assert.equal(state.project.changes, 1);
+    const v = await t.api('GET', 'band-addon?band=band_demo');
+    assert.equal(v.addon.rules.length, 2);
+    assert.deepEqual(v.problems, []);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约图标没有透明背景时提醒；点选透明色', { skip }, async () => {
   const t = await open('image');
   const { page } = t;

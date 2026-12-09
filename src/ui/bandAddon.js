@@ -1,0 +1,63 @@
+// 官方策略在插件里的新效果：官方效果照旧（数值在下面的「数值」里改），再用积木加效果；只在玩家选了这个策略时生效。
+import { h } from 'preact';
+import { useState, useEffect } from 'preact/hooks';
+import htm from 'htm';
+import { api } from './api.js';
+import { RuleBlocks, Issues, useBondOptions } from './bonds.js';
+
+const html = htm.bind(h);
+
+/**
+ * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, recordRev?: any }} props
+ *   recordRev：记录的描述文字改过就变，用来重新读说明
+ */
+export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null }) {
+  const [view, setView] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const options = useBondOptions();
+  useEffect(() => {
+    api.bandAddon(bandId).then(setView).catch((e) => setError(e.message));
+  }, [bandId, recordRev]);
+  useEffect(() => {
+    if (!view || focusKey !== 'band-rules') return;
+    const el = document.querySelector('[data-section="band-rules"]');
+    if (el) {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1600);
+    }
+  }, [!!view, focusKey]);
+
+  const save = async (patch, reset = false) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const out = await api.updateBandAddon(bandId, patch, reset);
+      setView(out.view);
+      onChanged(out.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!view) return error ? html`<div class="error">${error}</div>` : null;
+  const issues = [...view.problems.map((p) => ({ ...p, level: 'problem' })), ...view.warnings.map((p) => ({ ...p, level: 'warning' }))];
+  return html`<section data-section="band-rules" class="addon">
+    <h3>在插件里给这个策略加效果 ${view.saved && html`<span class="chip">已修改</span>`}</h3>
+    <p class="muted small">
+      官方效果照旧（数字在下面的「数值」里改），这里拼的积木是额外加的，只在玩家选了【${view.band.name}】时生效，由插件自带的脚本执行。
+      ${saving ? ' 正在保存…' : ''}
+    </p>
+    ${error && html`<div class="error">${error}</div>`}
+    <${Issues} list=${issues} />
+    <${RuleBlocks} attach="band" rules=${view.addon.rules} setRules=${(rules) => save({ rules })} thresholds=${[]}
+      thisBond="本盟约" options=${options} summons=${[]} />
+    <h4>游戏里显示的说明</h4>
+    <pre class="desc-preview">${view.preview || '（没有说明）'}</pre>
+    <p class="muted small">新效果的白话接在官方说明后面，随积木自动更新。</p>
+    ${view.saved && html`<div class="actions"><button class="ghost small" onClick=${() => confirm(`去掉【${view.band.name}】的所有新效果？`) && save({}, true)}>去掉所有新效果</button></div>`}
+  </section>`;
+}

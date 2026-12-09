@@ -21,6 +21,7 @@ import { GuestDesk, GuestError } from './guest.js';
 import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
+import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors, changeCount } from '../core/project.js';
@@ -441,6 +442,29 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       summons: summonChoices(project),
       places: Object.entries(SUMMON_PLACES).map(([id, x]) => ({ id, label: x.label })),
       ...checkAddon(addon, { bonds: t.bonds, items: t.items, summons, spawned: spawnedSummons(project) }),
+    };
+  }
+
+  /** 官方策略的新效果：官方说明（含描述修改）、积木、检查、游戏里显示的说明。 */
+  function bandAddonView(project, bandId) {
+    const t = bondTables(project);
+    const bands = install.table(project.gameVersion, 'bands');
+    const record = bands[bandId];
+    if (!record) throw new HttpError(404, `这个游戏版本没有策略「${bandId}」。`);
+    const saved = (project.bandAddons ?? []).find((a) => a.band === bandId);
+    const addon = saved ?? normalizeBandAddon({ band: bandId });
+    const newBonds = new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key]));
+    const names = { bond: (id) => t.bonds[id]?.name ?? newBonds.get(id) ?? id, item: (id) => t.items[id]?.name ?? id };
+    const official = stripRich(editedBand(project, bandId, record).desc ?? '');
+    const { problems, warnings } = checkBandAddon(addon, { bands, items: t.items, isBond: (id) => !!t.bonds[id] || newBonds.has(id) });
+    return {
+      band: { id: bandId, name: record.name ?? bandId },
+      addon,
+      saved: !!saved,
+      officialDesc: official,
+      preview: [official, ...bandRuleLines(addon, names)].filter(Boolean).join('\n'),
+      problems,
+      warnings,
     };
   }
 
@@ -1287,6 +1311,16 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         ].filter(Boolean).join(' · '),
         isNew: true,
       }));
+      const officialBands = (p.bandAddons ?? []).length ? install.table(p.gameVersion, 'bands') : {};
+      const bandRows = (p.bandAddons ?? []).map((a) => ({
+        key: `bandaddon|${a.band}`,
+        kind: 'band',
+        kindLabel: '官方策略的新效果',
+        id: a.band,
+        name: officialBands[a.band]?.name ?? a.band,
+        label: `${a.rules.length} 个新效果`,
+        isNew: true,
+      }));
       const r = normalizeRoster(p.roster);
       const rosterRows = rosterUsed(r)
         ? (() => {
@@ -1309,7 +1343,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             }];
           })()
         : [];
-      return { rows: [...rosterRows, ...added, ...summons, ...joins, ...addons, ...traits, ...changeList(p)] };
+      return { rows: [...rosterRows, ...added, ...summons, ...joins, ...addons, ...bandRows, ...traits, ...changeList(p)] };
     },
     'GET /api/newsummon/options': () => summonOptions(requireProject()),
     'GET /api/newsummon': (_body, url) => summonView(requireProject(), String(url.searchParams.get('key'))),
@@ -1421,6 +1455,15 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const project = setAddon(p, bond, body.reset ? { effects: [], rules: [], dropTiers: [], autoDesc: true, desc: '' } : body.patch ?? {});
       store.save(project);
       return { state: state(), view: addonView(project, bond) };
+    },
+    'GET /api/band-addon': (_body, url) => bandAddonView(requireProject(), String(url.searchParams.get('band'))),
+    'POST /api/band-addon/update': (body) => {
+      const p = requireProject();
+      const band = String(body.band);
+      if (!install.table(p.gameVersion, 'bands')[band]) throw new HttpError(404, `这个游戏版本没有策略「${band}」。`);
+      const project = setBandAddon(p, band, body.reset ? { rules: [] } : body.patch ?? {});
+      store.save(project);
+      return { state: state(), view: bandAddonView(project, band) };
     },
     'GET /api/newbond/options': () => bondOptions(requireProject()),
     'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),

@@ -1456,3 +1456,22 @@ body.bk-dragging .bk-gap { height: 10px; }
 .bk-limit summary { cursor: pointer; color: var(--muted); }
 .bk-limit-row { display: flex; align-items: center; gap: 4px; }
 .official-tiers .tier { margin-bottom: 6px; }
+
+/* 自动试一下 */
+.trial-steps { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 4px; }
+.trial-step { display: flex; gap: 8px; align-items: baseline; }
+.trial-icon { width: 1.2em; text-align: center; }
+.trial-step.is-wait { color: var(--muted); }
+.trial-step.is-run .trial-icon { color: var(--accent); animation: trial-spin 1.2s linear infinite; display: inline-block; }
+.trial-step.is-ok .trial-icon { color: var(--ok, #2e7d32); }
+.trial-step.is-fail { color: var(--error); }
+.trial-step.is-skip { color: var(--muted); }
+@keyframes trial-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .trial-step.is-run .trial-icon { animation: none; } }
+.trial-result { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; }
+.trial-result h4 { margin: 0 0 4px; }
+.trial-part { margin: 6px 0; }
+.trial-part ul { list-style: none; padding-left: 4px; margin: 4px 0; }
+.trial-line.is-ok span { color: var(--ok, #2e7d32); }
+.trial-line.is-same { color: var(--warn); }
+.trial-line.is-info { color: var(--muted); }

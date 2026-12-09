@@ -693,6 +693,28 @@ test('官方策略加积木：拼一条效果，说明接在官方后面，改�
   }
 });
 
+test('自动试一下：没有能试的时说明试什么；原版没带战斗测试工具时马上说明，不白等', { skip }, async () => {
+  const t = await open('trial');
+  const { page } = t;
+  try {
+    await newProject(page, '自动试');
+    await page.getByRole('button', { name: '自动试一下' }).click();
+    await page.getByRole('button', { name: '开始试' }).click();
+    await page.getByText('这个工程里还没有能自动试的东西').waitFor();
+    // 给策略加一条战斗效果再试：测试用的原版没有战斗测试工具
+    await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: [{ id: 'r', when: { t: 'battleStart' }, do: [{ t: 'dp', value: 1 }] }] } });
+    await page.getByRole('button', { name: '再试一次' }).click();
+    await page.getByText('没试成：').waitFor({ timeout: 60_000 });
+    await page.getByText(/没有战斗测试工具/).first().waitFor();
+    const steps = await page.locator('.trial-step').evaluateAll((els) => els.map((e) => e.className.replace('trial-step is-', '')));
+    assert.deepEqual(steps, ['skip', 'skip', 'skip', 'skip', 'skip', 'skip']);
+    assert.equal(fs.existsSync(path.join(t.game, 'plugins', 'sp-editor-try')), false);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约图标没有透明背景时提醒；点选透明色', { skip }, async () => {
   const t = await open('image');
   const { page } = t;

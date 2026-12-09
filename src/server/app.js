@@ -21,6 +21,7 @@ import { GuestDesk, GuestError } from './guest.js';
 import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
+import { Trial } from './trial.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -94,6 +95,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   const store = new ProjectStore(dataDir);
   const game = new GameServer({ port: gamePort, log });
+  // 「自动试一下」：一次只试一个
+  const trial = new Trial({ install: () => install });
   // 美术和音频单独下载；每份原版上次的结果记在 config.assets 里
   const assets = new AssetTask({
     log,
@@ -1456,6 +1459,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(project);
       return { state: state(), view: addonView(project, bond) };
     },
+    'GET /api/trial': () => trial.info(),
+    'POST /api/trial/start': () => {
+      const p = requireProject();
+      requireOriginalOnDisk();
+      return trial.start(p);
+    },
+    'POST /api/trial/stop': () => trial.stop(),
     'GET /api/band-addon': (_body, url) => bandAddonView(requireProject(), String(url.searchParams.get('band'))),
     'POST /api/band-addon/update': (body) => {
       const p = requireProject();

@@ -17,6 +17,8 @@ export const api = {
   createProject: (name, gameVersion) => request('POST', 'projects', { name, gameVersion }),
   openProject: (id) => request('POST', 'projects/open', { id }),
   closeProject: () => request('POST', 'projects/close'),
+  versionPreview: (to, id) => request('GET', `project/version-preview?to=${encodeURIComponent(to)}${id ? `&id=${encodeURIComponent(id)}` : ''}`),
+  switchVersion: (to, { copy = false, id = null, name = '' } = {}) => request('POST', 'project/version', { to, copy, ...(id ? { id } : {}), ...(name ? { name } : {}) }),
   updateProject: (patch) => request('POST', 'project', patch),
   list: (kind, q) => request('GET', `list?kind=${encodeURIComponent(kind)}&q=${encodeURIComponent(q || '')}`),
   record: (kind, id) => request('GET', `record?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`),

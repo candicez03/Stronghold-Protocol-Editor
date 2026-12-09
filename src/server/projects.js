@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { newProject, PROJECT_FORMAT, changeCount } from '../core/project.js';
+import { newProject, PROJECT_FORMAT, changeCount, freePluginId } from '../core/project.js';
 
 export class ProjectStore {
   /** @param {string} dataDir */
@@ -87,6 +87,19 @@ export class ProjectStore {
     const id = crypto.randomBytes(4).toString('hex');
     const project = newProject({ id, name, gameVersion, pluginId: pluginId || `edit-${id}` });
     return this.save(project);
+  }
+
+  /**
+   * 拷贝一个工程：内容原样照搬，换新的工程 id、名字、插件 id（freePluginId）和游戏版本，两份以后各改各的。
+   * @param {import('../core/project.js').Project} project
+   * @param {{ name: string, gameVersion: string, now?: string }} o
+   */
+  copy(project, { name, gameVersion, now = new Date().toISOString() }) {
+    const id = crypto.randomBytes(4).toString('hex');
+    const pluginId = freePluginId(project.pluginId, id, this.scan().projects.map((p) => p.pluginId));
+    const copy = { ...structuredClone(project), id, name, pluginId, gameVersion, createdAt: now, updatedAt: now };
+    delete copy.rev;
+    return this.save(copy);
   }
 
   /** @param {string} id */

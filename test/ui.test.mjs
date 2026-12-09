@@ -303,6 +303,42 @@ test('工程设置：作者、许可证、反馈地址；错误的地址提示�
   }
 });
 
+test('换游戏版本：工程设置里看预览、换到另一期再换回来、拷贝一份；工程列表里也能换', { skip }, async () => {
+  const t = await open('version');
+  const { page } = t;
+  try {
+    await newProject(page, '版本测试');
+    await t.api('POST', 'change', { file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1500 });
+    await page.getByRole('button', { name: '工程设置' }).click();
+    const box = page.locator('.version-switch');
+    await box.getByLabel('换到哪个游戏版本').selectOption('demo');
+    await box.getByText('1 处改动在演示上半都用得上').waitFor();
+    await box.getByRole('button', { name: '把这个工程换到演示上半' }).click();
+    await page.locator('.topbar').getByText(/演示上半 · 插件/).waitFor();
+    assert.equal((await t.api('GET', 'state')).project.gameVersion, 'demo');
+    await page.getByRole('button', { name: /改动清单\s*1/ }).waitFor();
+    // 拷贝一份给演示下半，自己起名字：打开的是拷贝
+    await page.getByRole('button', { name: '工程设置' }).click();
+    await box.getByLabel('换到哪个游戏版本').selectOption('demo@B');
+    await box.getByLabel('拷贝的名字').fill('拷贝的工程');
+    await box.getByRole('button', { name: '拷贝一份，拷贝用演示下半' }).click();
+    await page.locator('.topbar').getByText('拷贝的工程').waitFor();
+    await page.locator('.topbar').getByText(/演示下半 · 插件/).waitFor();
+    // 工程列表：两个工程，每个旁边都能换版本
+    await page.getByRole('button', { name: '切换工程' }).click();
+    await page.locator('.project-list li').nth(1).waitFor();
+    assert.equal(await page.locator('.project-list li').count(), 2);
+    await page.locator('.project-item', { hasText: '版本测试' }).getByRole('button', { name: '换版本 / 拷贝…' }).click();
+    await page.locator('.project-item .version-switch').getByText('1 处改动在演示下半都用得上').waitFor();
+    await page.locator('.project-item .version-switch').getByRole('button', { name: '把这个工程换到演示下半' }).click();
+    await page.locator('.topbar').getByText(/演示下半 · 插件/).waitFor();
+    await page.locator('.topbar').getByText('版本测试').waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('新召唤物（上传图片）和新盟约（档位、成员、召唤物效果），说明文字自动生成', { skip }, async () => {
   const t = await open('bond');
   const { page } = t;

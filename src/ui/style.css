@@ -1545,3 +1545,33 @@ body.bk-dragging .bk-gap { height: 10px; }
   color: var(--accent);
   font-weight: bold;
 }
+
+/* 换游戏版本（工程设置、工程列表） */
+.project-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.project-line .row {
+  flex: 1;
+  min-width: 0;
+}
+.project-item .version-switch {
+  margin: 4px 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--border, #ccc);
+}
+.version-preview ul {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+.copy-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+.copy-row .field {
+  flex: 1;
+  min-width: 200px;
+}

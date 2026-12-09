@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { newProject, PROJECT_FORMAT } from '../core/project.js';
+import { newProject, PROJECT_FORMAT, changeCount } from '../core/project.js';
 
 export class ProjectStore {
   /** @param {string} dataDir */
@@ -38,7 +38,7 @@ export class ProjectStore {
           continue;
         }
         if (!Array.isArray(p.changes) || typeof p.id !== 'string') throw new Error('缺少必要的内容');
-        projects.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: p.changes.length + (p.bonds?.length ?? 0) + (p.summons?.length ?? 0), updatedAt: p.updatedAt });
+        projects.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: changeCount(p), updatedAt: p.updatedAt });
       } catch (err) {
         broken.push({ file: name, reason: err instanceof SyntaxError ? '文件内容不是完整的 JSON（可能被改坏了或没写完）' : err instanceof Error ? err.message : String(err) });
       }

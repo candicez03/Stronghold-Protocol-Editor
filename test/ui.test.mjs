@@ -176,6 +176,60 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
   }
 });
 
+test('官方盟约加人，给成员编辑特质：休整期结束时（照着官方）、去掉官方特质、自选干员的自定义效果', { skip }, async () => {
+  const t = await open('traits');
+  const { page } = t;
+  try {
+    await newProject(page, '特质测试');
+    // 官方盟约：把自选干员丙加进去
+    await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
+    const join = page.locator('section[data-section="join"]');
+    await join.getByText('官方成员（2）').waitFor();
+    await join.getByLabel('搜索要加入的干员').fill('丙');
+    await join.locator('.pick-list label', { hasText: '丙' }).locator('input').check();
+    await join.getByText('插件里加入的干员（1）').waitFor();
+    await join.getByText(/一名玩家最多能凑出 3 名不同成员/).waitFor();
+
+    // 点官方成员乙：编辑特质，加一条「休整期结束时」，默认选的是刚才的盟约
+    await join.getByRole('button', { name: '乙' }).click();
+    await page.locator('h2', { hasText: '乙' }).waitFor();
+    await page.locator('section[data-section="official"]').getByText('<休整期结束时>使已激活的【测试盟约】层数+4').waitFor();
+    await page.getByLabel('添加特质效果').selectOption({ label: '休整期结束时 · 使已激活的指定盟约层数增加' });
+    const card = page.locator('.trait-effect');
+    await card.getByText('<休整期结束时>使已激活的【测试盟约】层数+4（和官方一样').waitFor();
+    await card.getByLabel('层数（普通）').fill('6');
+    await card.getByLabel('层数（普通）').press('Tab');
+    await card.getByText('<休整期结束时>使已激活的【测试盟约】层数+6').waitFor();
+    await page.getByText('去掉官方特质，只用下面的效果').click();
+    const preview = page.locator('section[data-section="preview"] pre').first();
+    await page.waitForFunction(() => document.querySelector('section[data-section="preview"] pre')?.textContent === '<休整期结束时>使已激活的【测试盟约】层数+6');
+
+    // 侧栏的「干员」：自选干员丙只有自定义效果，没有休整期结束时
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '丙' }).click();
+    await page.locator('h2', { hasText: '丙' }).waitFor();
+    await page.getByText('自选干员没有自己的官方特质').waitFor();
+    await page.locator('section[data-section="bonds"]').getByText('插件加入').waitFor();
+    const labels = await page.getByLabel('添加特质效果').locator('option').allTextContents();
+    assert.ok(labels.includes('获得时 · 立即获得资金'));
+    assert.ok(!labels.some((l) => l.startsWith('休整期结束时')));
+    await page.getByLabel('添加特质效果').selectOption({ label: '获得时 · 立即获得资金' });
+    await page.locator('.trait-effect').getByText('<获得时>获得1资金').waitFor();
+    assert.match(await preview.textContent(), /<获得时>获得1资金/);
+
+    // 改动清单：加入盟约一条、两名干员的特质各一条；点一条跳到干员
+    await page.getByRole('button', { name: /改动清单\s*3/ }).click();
+    await page.locator('ul.changes').getByText('去掉官方特质').waitFor();
+    await page.locator('ul.changes button.link', { hasText: '乙' }).click();
+    await page.locator('h2', { hasText: '乙' }).waitFor();
+    const state = await t.api('GET', 'state');
+    assert.equal(state.project.changes, 3);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约图标没有透明背景时提醒；点选透明色', { skip }, async () => {
   const t = await open('image');
   const { page } = t;

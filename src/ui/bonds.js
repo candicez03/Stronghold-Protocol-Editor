@@ -11,7 +11,7 @@ const html = htm.bind(h);
 
 /** 选项（干员、势力、装备、图标）每个工程只读一次。 */
 let optionsCache = null;
-function useBondOptions() {
+export function useBondOptions() {
   const [options, setOptions] = useState(optionsCache?.value ?? null);
   useEffect(() => {
     if (optionsCache) return;
@@ -35,7 +35,7 @@ export const iconLabel = (icon) => icon.name ?? FACTIONS[icon.key.replace(/Ship$
  *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
  *   createSummon：新建一个召唤物并返回 key；openSummon：跳到召唤物页
  */
-export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon }) {
+export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon, openOperator }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -85,7 +85,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       </header>
       ${error && html`<div class="error">${error}</div>`}
       <${BasicSection} b=${b} save=${save} options=${options} issues=${issues('basic')} />
-      <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} />
+      <${MembersSection} b=${b} save=${save} options=${options} issues=${issues('members')} openOperator=${(c) => openOperator(c, view.recordId)} />
       <${AiSection} key=${`ai-${b.key}`} b=${b} onState=${onChanged}
         onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <${EffectsSection} b=${b} save=${save} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} issues=${issues('effects')} />
@@ -205,7 +205,7 @@ function IconImage({ icon }) {
 
 // ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----
 
-function MembersSection({ b, save, options, issues }) {
+function MembersSection({ b, save, options, issues, openOperator }) {
   const [q, setQ] = useState('');
   const [faction, setFaction] = useState('');
   const byId = useMemo(() => {
@@ -236,14 +236,14 @@ function MembersSection({ b, save, options, issues }) {
   const total = b.members.length + b.diyMembers.length;
   const chip = (side, c) => {
     const o = byId.get(`${side}:${c}`);
-    return html`<span class="chip">${o?.name ?? c}${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}费</span>` : ''}
+    return html`<span class="chip"><button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}费</span>` : ''}
       <button class="ghost tiny" title="移出盟约" onClick=${() => toggle(side, c)}>✕</button></span>`;
   };
   return html`<section data-section="members">
     <h3>成员（${total}）</h3>
     <${Issues} list=${issues} />
     <div class="member-group">
-      <div class="muted small">商店里的干员（${b.members.length}）：普通和精英棋子都会加上这个盟约</div>
+      <div class="muted small">商店里的干员（${b.members.length}）：普通和精英棋子都会加上这个盟约。点名字可以给这名干员加特质（获得时、休整期结束时……）</div>
       <div class="chips">${b.members.map((c) => chip('shop', c))}${b.members.length === 0 && html`<span class="muted small">无</span>`}</div>
     </div>
     <div class="member-group">

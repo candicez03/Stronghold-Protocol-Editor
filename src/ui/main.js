@@ -3,6 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { NewBondEditor, resetBondOptions } from './bonds.js';
+import { OperatorEditor, JoinSection } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
@@ -354,7 +355,8 @@ function EditorScreen({ state, setState }) {
                   onChanged(out.state);
                   return out.view.summon.key;
                 }}
-                openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id } })} />`
+                openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id } })}
+                openOperator=${(c, bondId) => go({ kind: 'operator', id: c, focusKey: `bond:${bondId}` })} />`
             : selected && selected.kind === 'token' && selected.id.startsWith('new:')
               ? html`<${SummonEditor}
                   key=${selected.id}
@@ -363,8 +365,16 @@ function EditorScreen({ state, setState }) {
                   onChanged=${onChanged}
                   onDeleted=${(next) => { onChanged(next); setSelected(null); }}
                   openBond=${(key) => go({ kind: 'bond', id: `new:${key}`, focusKey: 'effects' })} />`
+            : selected && selected.kind === 'operator'
+              ? html`<${OperatorEditor}
+                  key=${selected.id}
+                  charId=${selected.id}
+                  fromBond=${focusKey?.startsWith('bond:') ? focusKey.slice(5) : null}
+                  onChanged=${onChanged}
+                  openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })} />`
             : selected
-              ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged} />`
+              ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged}
+                  openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })} />`
               : html`<${Welcome} version=${state.editorVersion} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
@@ -412,6 +422,7 @@ function Welcome({ version }) {
     <h2>从左边选一项开始</h2>
     <p>每个数值旁边都有官方值。改过的数值会标出来，可以单独恢复原版。</p>
     <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」；新的召唤物在「召唤物」列表顶上新建，再到盟约的效果里让它在战斗开始时出现。</p>
+    <p>想把干员加进官方盟约（比如拉特兰），打开那个盟约，在「成员」里搜索添加；每名干员的特质（获得时、休整期结束时……）在「干员」里编辑。</p>
     <p>改完点「导出到游戏」：编辑器会生成插件，放进原版的 <code>plugins/</code>，并用原版自己的检查器检查。</p>
     <p class="muted small">
       ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请写上这个版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
@@ -466,7 +477,7 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
 // ---------------------------------------------------------------------------------------------------------------------
 // 一条记录
 
-function RecordView({ target, focusKey, onChanged }) {
+function RecordView({ target, focusKey, onChanged, openOperator }) {
   const [record, setRecord] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -474,7 +485,7 @@ function RecordView({ target, focusKey, onChanged }) {
   }, [target.kind, target.id]);
   useEffect(() => {
     if (!record || !focusKey) return;
-    const el = document.querySelector(`[data-field="${CSS.escape(focusKey)}"]`);
+    const el = document.querySelector(`[data-field="${CSS.escape(focusKey)}"]`) ?? document.querySelector(`[data-section="${CSS.escape(focusKey)}"]`);
     if (el) {
       el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       el.classList.add('flash');
@@ -500,6 +511,7 @@ function RecordView({ target, focusKey, onChanged }) {
         <div class="muted small mono">${record.file} / ${record.id}</div>
       </header>
       ${record.bond && html`<${BondSummary} bond=${record.bond} />`}
+      ${record.kind === 'bond' && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
       ${record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
       ${record.texts.length > 0 &&
       html`<section class="texts">
@@ -547,10 +559,6 @@ function BondSummary({ bond }) {
       <h3>效果（0 层时）</h3>
       <p>${bond.template.map((part) => (part.keys ? html`<mark title=${part.keys.join('、')}>${part.text}</mark>` : part.text))}</p>
     </div>`}
-    <div class="members">
-      <h3>成员（${bond.members.length}）</h3>
-      <p>${bond.members.map((m) => m.name).join('、') || '无'}</p>
-    </div>
   </section>`;
 }
 
@@ -753,6 +761,9 @@ function targetOf(where) {
   // 编辑器自己检查新盟约、新召唤物：newbond.<key>.<哪一部分>、newsummon.<key>.<哪一部分>
   if (m[1] === 'newbond') return { kind: 'bond', id: `new:${m[2]}`, focusKey: m[3] ?? null };
   if (m[1] === 'newsummon') return { kind: 'token', id: `new:${m[2]}`, focusKey: m[3] ?? null };
+  // 干员特质、加入官方盟约：trait.<charId>.<哪一部分>、join.<盟约>.join
+  if (m[1] === 'trait') return { kind: 'operator', id: m[2], focusKey: null };
+  if (m[1] === 'join') return { kind: 'bond', id: m[2], focusKey: 'join' };
   if (!FILE_KIND[m[1]]) return null;
   // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
   if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };

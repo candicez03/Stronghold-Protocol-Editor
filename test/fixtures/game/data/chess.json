@@ -9,7 +9,10 @@
   "charId": "char_a",
   "nationId": "laterano",
   "tier": 1,
-  "isDiy": false
+  "isDiy": false,
+  "garrisonIds": [
+   "garrison_demo_a"
+  ]
  },
  "chess_a_2": {
   "chessId": "chess_a_2",
@@ -33,6 +36,9 @@
   "charId": "char_b",
   "nationId": "yan",
   "tier": 1,
-  "isDiy": false
+  "isDiy": false,
+  "garrisonIds": [
+   "garrison_demo_fin_a"
+  ]
  }
 }

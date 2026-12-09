@@ -12,7 +12,9 @@ import { boundsFor } from '../src/server/bounds.js';
 import { newProject, setNumber, setText } from '../src/core/project.js';
 import { addBond, updateBond } from '../src/core/bonds.js';
 import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
+import { setJoin, setTrait, newTraitEffect, traitGarrisonId } from '../src/core/traits.js';
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 import { literalMentions } from '../src/core/desc.js';
 
 const GAME = process.env.SP_GAME_DIR;
@@ -24,6 +26,44 @@ function writeTo(dir, files) {
     const abs = path.join(dir, ...rel.split('/'));
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, text);
+  }
+}
+
+/**
+ * 在原版里组合「原版 + 这个插件」，用组合后的数据跑一段测试（和原版的 `tools/plugin.mjs test` 一样，
+ * 但测试文件不放进插件：content 插件不能带 .js）。测试里用 HARNESS 指向原版的 test/match/harness.js。
+ */
+function runWithPlugin(root, pluginId, testSource) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-set-'));
+  try {
+    const url = (rel) => pathToFileURL(path.join(root, rel)).href;
+    const setFile = path.join(tmp, 'set.json');
+    fs.writeFileSync(
+      path.join(tmp, 'compose.mjs'),
+      `import fs from 'node:fs';
+const { pluginDirs } = await import(${JSON.stringify(url('tools/plugin.mjs'))});
+const { createPluginRegistry } = await import(${JSON.stringify(url('server/plugins/registry.js'))});
+const { buildContentSet } = await import(${JSON.stringify(url('server/plugins/contentSet.js'))});
+const registry = createPluginRegistry(pluginDirs(${JSON.stringify(root)}));
+const set = buildContentSet({ registry, ids: [${JSON.stringify(pluginId)}] });
+if (!set.cs) { console.error(JSON.stringify(set.problems)); process.exit(1); }
+// 原版的测试预加载（scriptTestSetup.js）只认脚本插件：content 插件的组合结果没有 scripts，补一个空列表
+fs.writeFileSync(${JSON.stringify(setFile)}, JSON.stringify({ ...set, scripts: set.scripts ?? [] }));
+`,
+    );
+    execFileSync(process.execPath, [path.join(tmp, 'compose.mjs')], { cwd: root, encoding: 'utf8', timeout: 120_000 });
+    const testFile = path.join(tmp, 'editor.test.mjs');
+    fs.writeFileSync(testFile, testSource.replaceAll('HARNESS', JSON.stringify(url('test/match/harness.js'))));
+    const env = { ...process.env, SP_PLUGIN_TEST_SET: setFile };
+    delete env.NODE_TEST_CONTEXT;
+    return execFileSync(process.execPath, ['--import', url('server/plugins/scriptTestSetup.js'), '--test-reporter=spec', '--test', testFile], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+      timeout: 180_000,
+    });
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
@@ -142,6 +182,96 @@ test('召唤物和寒风', run, async () => {
     assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
     assert.ok(fs.existsSync(path.join(dir, 'plugin.lock.json')));
     const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('加入官方盟约、干员特质（休整期结束时、获得时、自定义效果）：原版检查通过，并在原版的对局里实际跑备战', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const garrisons = inst.table(version, 'garrisons');
+  const bonds = inst.table(version, 'bonds');
+  const diy = inst.table(version, 'backups').diy?.operators ?? {};
+  // 拉特兰这类官方盟约：选一个两档、成员最多的
+  const BOND = bonds.lateranoShip ? 'lateranoShip' : Object.keys(bonds).find((id) => (bonds[id].members ?? []).length >= 3);
+  const normals = Object.values(chess).filter((r) => !r.isDiy && !r.isGolden && r.visible && r.charId);
+  const pairOf = (r) => Object.values(chess).find((x) => x.charId === r.charId && x.isGolden);
+  const battleOnly = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType === 'IN_BATTLE');
+  // 加入盟约的商店干员：不在这个盟约里、只有战斗特质（休整期结束时只会有我们加的效果）
+  const joiner = normals.find((r) => r.tier === 1 && !(r.bonds ?? []).includes(BOND) && battleOnly(r) && pairOf(r));
+  // 盟约原有成员：一个只有战斗特质的（凑人数），一个用来加「获得时」
+  const olds = normals.filter((r) => (r.bonds ?? []).includes(BOND));
+  const filler = olds.filter(battleOnly);
+  const gainer = olds.find((r) => !filler.slice(0, 2).includes(r)) ?? olds[0];
+  const diyJoiner = Object.keys(diy).find((c) => !(diy[c].bonds ?? []).includes(BOND));
+  assert.ok(joiner && filler.length >= 2 && gainer && diyJoiner, '这份原版里找不到合适的干员');
+  let p = newProject({ id: 'it5', name: '特质', pluginId: 'sp-editor-trait', gameVersion: version });
+  p = setJoin(p, BOND, { members: [joiner.charId], diyMembers: [diyJoiner] });
+  const prepEnd = { ...newTraitEffect('prepEnd.bond', [], { bond: BOND }), normal: { count: 5 }, elite: { count: 9 } };
+  const gainFunds = { ...newTraitEffect('gain.funds', [prepEnd]), normal: { amount: 7 }, elite: { amount: 8 } };
+  p = setTrait(p, joiner.charId, { keepOfficial: false, effects: [prepEnd, gainFunds] });
+  const gainBond = { ...newTraitEffect('gain.bond', [], { bond: BOND }), normal: { count: 3 }, elite: { count: 6 } };
+  p = setTrait(p, gainer.charId, { effects: [gainBond] });
+  p = setTrait(p, diyJoiner, { effects: [{ ...newTraitEffect('roundStart.layers', [], { bond: BOND }), cond: { bond: BOND, tier: 1 } }] });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const ours = (c, e, which) => traitGarrisonId(p.pluginId, c, e, which);
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  // content 插件不能带 .js：先用原版检查导出的文件，再加一个只在这里用的备战测试
+  writeTo(dir, built.files);
+  const editorTest = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+test('加入盟约和干员特质', run, async () => {
+  const { makeMatch, give, legalTileFor } = await import(HARNESS);
+  const BOND = ${JSON.stringify(BOND)};
+  const J = ${JSON.stringify(joiner.chessId)}, JB = ${JSON.stringify(pairOf(joiner).chessId)};
+  const F = ${JSON.stringify(filler.slice(0, 2).map((r) => r.chessId))};
+  const G = ${JSON.stringify(gainer.chessId)};
+  const h = makeMatch({ mode: 'solo', fake: true }).start();
+  try {
+    h.toPrep(1);
+    const ps = h.ps('p_0'), gd = h.m.gd;
+    // 组合后的数据：加入了盟约、出现在成员表里；官方特质换成了我们的
+    assert.ok(gd.chess(J).bonds.includes(BOND));
+    assert.ok(gd.chess(JB).bonds.includes(BOND));
+    assert.ok(gd.bond(BOND).members.includes(J));
+    assert.ok(gd.chess(J).garrisonIds.includes(${JSON.stringify(ours(joiner.charId, prepEnd.id, 'normal'))}));
+    assert.ok(gd.chess(JB).garrisonIds.includes(${JSON.stringify(ours(joiner.charId, prepEnd.id, 'elite'))}));
+    assert.deepEqual(gd.chess(J).garrisonIds.filter((g) => !g.startsWith('garrison_x_')), []);
+    assert.equal(gd.garrison(${JSON.stringify(ours(joiner.charId, prepEnd.id, 'elite'))}).bb.count, 9);
+    assert.ok(gd.chess(G).garrisonIds.length >= 2, '原有特质保留');
+    assert.ok(gd.raw.backups.diy.operators[${JSON.stringify(diyJoiner)}].bonds.includes(BOND));
+    // 自选干员的自定义效果：原版组合成一条按干员 id 触发的特质
+    assert.ok(Object.values(gd.raw.garrisons).some((g) => g.operatorTrait?.charId === ${JSON.stringify(diyJoiner)}));
+    // 获得时（自定义效果）：立即获得 7 资金
+    ps.funds = 50;
+    ps.acquireChess(J, { source: 'grant' });
+    assert.equal(ps.funds, 57, '获得时 +7 资金');
+    // 获得时（照着官方做）：盟约层数 +3，不用激活
+    const l0 = ps.bondsView()[BOND]?.layers ?? 0;
+    ps.acquireChess(G, { source: 'grant' });
+    assert.equal((ps.bondsView()[BOND]?.layers ?? 0) - l0, 3, '获得时 层数 +3');
+    // 三名成员在场：盟约激活；休整期结束时 +5 层
+    ps.hand.fill(null); ps.temp.fill(null); ps.board.clear();
+    for (const id of [J, ...F]) give(h.m, ps, id, 'board', legalTileFor(h.m, ps, id));
+    assert.equal(ps.bonds[BOND].count, 3);
+    assert.equal(ps.bonds[BOND].active, true);
+    // 默认策略在休整期结束时也给在场干员的盟约加层：关掉，只看我们的效果
+    ps.bandId = null;
+    const l1 = ps.bondsView()[BOND].layers;
+    h.m.dispatch(ps, 'onPrepEnd', { round: 1 });
+    assert.equal(ps.bondsView()[BOND].layers - l1, 5, '休整期结束时 +5 层');
+  } finally { h.m.dispose(); }
+});
+`;
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = runWithPlugin(inst.root, p.pluginId, editorTest);
     assert.match(out, /pass 1/, out);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

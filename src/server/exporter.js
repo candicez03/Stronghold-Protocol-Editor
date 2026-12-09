@@ -1,9 +1,9 @@
 // 把工程导出成原版插件，写进原版的 plugins/<插件 id>/。
 // 只覆盖编辑器自己写过的文件夹（README.md 里有标记），绝不碰别人的插件。
 //
-//   data/records.json   新增的记录（新盟约）                      权限 data.add
-//   data/patch.json     数值和描述的修改、新盟约的成员              权限 data.patch
-//   data/operators.json 成员身上的盟约效果（特性，DSL 天赋）        权限 dsl、data.patch
+//   data/records.json   新增的记录（新盟约、照着官方做的特质）      权限 data.add
+//   data/patch.json     数值和描述的修改、盟约成员、挂特质          权限 data.patch
+//   data/operators.json 成员身上的盟约效果、自定义特质效果（DSL）    权限 dsl、data.patch
 //   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
 //   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
 //   assets/summons/*.png 上传的召唤物图片                          权限 assets.add
@@ -12,7 +12,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPatchOps, pluginMeta } from '../core/project.js';
-import { buildBonds } from '../core/bonds.js';
+import { buildBonds, bondRecordId } from '../core/bonds.js';
+import { buildTraits } from '../core/traits.js';
 import { buildSummons } from '../core/summons.js';
 import { simScript } from '../core/script.js';
 
@@ -34,23 +35,29 @@ export class ExportError extends Error {
 export function buildPlugin(project, install) {
   const tableOf = (file) => install.table(project.gameVersion, file);
   const patch = toPatchOps(project, tableOf);
+  const needsBackups = (project.bonds ?? []).length || (project.traits ?? []).length || (project.joins ?? []).length;
+  const backups = needsBackups ? tableOf('backups') : {};
   const bonds = buildBonds(project, {
     chess: tableOf('chess'),
-    backups: (project.bonds ?? []).length ? tableOf('backups') : {},
+    backups,
     items: tableOf('items'),
     bonds: tableOf('bonds'),
     icons: install.bondIcons(),
   });
+  const traits = buildTraits(project, traitContext(project, tableOf, backups), bonds.operators);
   const summons = buildSummons(project, { looks: install.summonLooks() });
-  const ops = [...patch.ops, ...bonds.ops];
+  // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质
+  const ops = [...patch.ops, ...bonds.ops, ...traits.ops];
   const problems = [
     ...patch.problems,
     ...bonds.problems.map((p) => ({ key: `newbond|${p.bond}|${p.section}`, message: p.message })),
     ...summons.problems.map((p) => ({ key: `newsummon|${p.summon}|${p.section}`, message: p.message })),
+    ...traits.problems.map((p) => (p.charId ? { key: `trait|${p.charId}|${p.section}`, message: p.message } : { key: `join|${p.bond}|${p.section}`, message: p.message })),
   ];
   const warnings = [
     ...bonds.warnings.map((w) => ({ key: `newbond|${w.bond}|${w.section}`, message: w.message })),
     ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
+    ...traits.warnings.map((w) => (w.charId ? { key: `trait|${w.charId}|${w.section}`, message: w.message } : { key: `join|${w.bond}|${w.section}`, message: w.message })),
   ];
   const label = install.version(project.gameVersion).label;
   const meta = pluginMeta(project);
@@ -77,7 +84,7 @@ export function buildPlugin(project, install) {
   const permissions = new Set();
   const data = [];
   const json = (v) => `${JSON.stringify(v, null, 2)}\n`;
-  const records = [...bonds.entries, ...summons.entries];
+  const records = [...bonds.entries, ...summons.entries, ...traits.entries];
   if (records.length) {
     permissions.add('data.add');
     data.push('data/records.json');
@@ -89,10 +96,10 @@ export function buildPlugin(project, install) {
     files['data/patch.json'] = json({ patch: 1, ops });
   }
   if (data.length) manifest.data = data;
-  if (bonds.operators.length) {
+  if (traits.operators.length) {
     permissions.add('dsl').add('data.patch');
     manifest.operators = ['data/operators.json'];
-    files['data/operators.json'] = json(bonds.operators);
+    files['data/operators.json'] = json(traits.operators);
   }
   if (bonds.dsl) {
     permissions.add('dsl');
@@ -116,6 +123,25 @@ export function buildPlugin(project, install) {
   files['plugin.json'] = json(manifest);
   files['README.md'] = pluginReadme(project, meta, label);
   return { manifest, files, ops, problems, warnings, script: !!bonds.script };
+}
+
+/**
+ * 干员特质要用的官方数据（商店棋子、自选名单、装备、盟约、特质）和工程里的新盟约。
+ * @param {import('../core/project.js').Project} project
+ * @param {(file: string) => any} tableOf
+ * @param {any} backups
+ * @returns {import('../core/traits.js').TraitCtx}
+ */
+export function traitContext(project, tableOf, backups = tableOf('backups')) {
+  return {
+    chess: tableOf('chess'),
+    diy: backups.diy?.operators ?? {},
+    units: backups.units ?? {},
+    items: tableOf('items'),
+    bonds: tableOf('bonds'),
+    garrisons: tableOf('garrisons'),
+    newBonds: new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key])),
+  };
 }
 
 /**

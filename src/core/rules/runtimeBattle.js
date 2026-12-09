@@ -180,8 +180,15 @@ export function installRules(battle, RULES, hooks) {
     const elite = unit ? isElite(unit) : ctx.subject ? isElite(ctx.subject) : false;
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
-      const bond = v.layer.bond === 'this' ? (ctx.owner.kind === 'bond' ? ctx.owner.bond : null) : v.layer.bond;
-      n += v.layer.add * Math.floor(layersOf(ctx.ps, bond) / (v.layer.every || 1));
+      // 几个盟约时只算已激活的，层数加在一起（和官方「【A】【B】每叠加3层」一样）
+      const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      let sum = 0;
+      for (const b0 of list) {
+        const bond = b0 === 'this' ? (ctx.owner.kind === 'bond' ? ctx.owner.bond : null) : b0;
+        if (list.length > 1 && tierOf(ctx.ps, bond) <= 0) continue;
+        sum += layersOf(ctx.ps, bond);
+      }
+      n += v.layer.add * Math.floor(sum / (v.layer.every || 1));
     }
     if (v.per) {
       const every = elite && v.per.eliteEvery ? v.per.eliteEvery : v.per.every || 1;
@@ -343,17 +350,26 @@ export function installRules(battle, RULES, hooks) {
         return;
       }
       case 'battleLayers': {
-        const bond = a.bond === 'this' ? (ctx.owner.kind === 'bond' ? ctx.owner.bond : null) : a.bond;
-        if (!bond || tierOf(ps, bond) <= 0) return;
-        let v = Math.floor(value(a.value, ctx));
-        if (a.cap > 0) {
-          const k = rule.id + ':' + ps.playerId + ':layers';
-          v = Math.min(v, a.cap - (used[k] || 0));
-          if (v <= 0) return;
-          used[k] = (used[k] || 0) + v;
+        // 几个盟约各加一份；上限按每个盟约分别算
+        // 'ownActive'：触发者自己的已激活盟约
+        const list = [];
+        for (const b0 of Array.isArray(a.bond) ? a.bond : [a.bond]) {
+          if (b0 === 'ownActive') { for (const x of bondsOf(subject)) if (list.indexOf(x) < 0) list.push(x); }
+          else if (list.indexOf(b0) < 0) list.push(b0);
         }
-        if (a.temp === 'yes') battle.addTempLayers(ps.playerId, bond, v);
-        else battle.addLayers(ps.playerId, bond, v, 'plugin', { source: subject || null });
+        for (const b0 of list) {
+          const bond = b0 === 'this' ? (ctx.owner.kind === 'bond' ? ctx.owner.bond : null) : b0;
+          if (!bond || tierOf(ps, bond) <= 0) continue;
+          let v = Math.floor(value(a.value, ctx));
+          if (a.cap > 0) {
+            const k = rule.id + ':' + ps.playerId + ':layers:' + bond;
+            v = Math.min(v, a.cap - (used[k] || 0));
+            if (v <= 0) continue;
+            used[k] = (used[k] || 0) + v;
+          }
+          if (a.temp === 'yes') battle.addTempLayers(ps.playerId, bond, v);
+          else battle.addLayers(ps.playerId, bond, v, 'plugin', { source: subject || null });
+        }
         return;
       }
       case 'dp':

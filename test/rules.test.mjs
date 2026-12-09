@@ -274,3 +274,72 @@ test('导出：通用解释器接不住的触发（放上场时）报问题，�
   assert.deepEqual(t.problems, []);
   assert.equal(t.dsl.length, 1);
 });
+
+test('官方说明解析成积木：整行认出来或者整行留下；认出来的读回去和原文一个意思', async () => {
+  const { parseLine, parseText } = await import('../src/core/rules/parse.js');
+  const { ruleText } = await import('../src/core/rules/ir.js');
+  const names = { 测试盟约: 'testShip', 另一个: 'otherShip' };
+  const ctx = { attach: 'trait', bondByName: (n) => names[n] ?? null, itemByName: (n) => (n === '短剑' ? 'item_x' : null) };
+  const one = (line, c = ctx) => {
+    const got = parseLine(line, c);
+    assert.ok(got && got.length === 1, `认不出来：${line}`);
+    return got[0];
+  };
+  const text = (r) => ruleText(r, { bond: (id) => ({ testShip: '测试盟约', otherShip: '另一个' })[id] ?? id, item: () => '短剑' });
+  // 备战：时机、层数、无需激活、整备区、每有…、上限
+  assert.equal(text(one('<休整期结束时>使已激活的【测试盟约】层数+4')), '休整期结束时，使已激活的【测试盟约】层数+4');
+  assert.deepEqual(one('<获得时>【测试盟约】【另一个】层数+5（无需激活盟约）').do[0], { t: 'layers', which: 'pick', bond: ['testShip', 'otherShip'], dir: 'front', value: { n: 5 }, needActive: 'no' });
+  assert.deepEqual(one('<获得时>【测试盟约】层数+6、【另一个】层数+3（无需激活盟约）').do.map((s) => [s.bond, s.value.n]), [[['testShip'], 6], [['otherShip'], 3]]);
+  const top = one('<休整期结束时>当前激活且层数最多的盟约层数+2，此干员在整备区时也有效');
+  assert.deepEqual(top.if, [{ t: 'inBench' }]);
+  assert.deepEqual(one('<休整期结束时>本回合每花费3资金，使已激活的【测试盟约】层数+2').do[0].value, { n: 0, per: { add: 2, what: 'roundSpend', every: 3 } });
+  assert.deepEqual(one('<休整期结束时>本回合每获得过1名干员(已获得{showtag_value_1}名)，使已激活的【测试盟约】层数+1（每回合至多叠加12层）').do[0].value, { n: 0, per: { add: 1, what: 'roundGain' }, max: 12 });
+  assert.equal(one('<售出时>进入下个休整期额外获得2资金').do[0].t, 'nextFunds');
+  assert.deepEqual(one('<获得时>获得1件“短剑”').do[0], { t: 'item', item: 'item_x', count: { n: 1 } });
+  assert.deepEqual(one('<刷新时>若为本回合首次主动刷新，使已激活的【测试盟约】层数+4（此干员在整备区也生效）').if, [{ t: 'first', per: 'round' }, { t: 'inBench' }]);
+  // 战斗：随层数的属性（几个盟约加在一起）、开技能时加层（每场上限）、首次、常驻属性
+  const attr = one('【测试盟约】【另一个】每叠加3层，本干员攻击力+1%');
+  assert.deepEqual(attr.when, { t: 'always' });
+  assert.deepEqual(attr.do[0].value, { n: 0, layer: { add: 0.01, every: 3, bond: ['testShip', 'otherShip'] } });
+  assert.match(text(attr), /【测试盟约】【另一个】每叠加3层\+1%/);
+  const sk = one('<战斗中>每次开启技能时使已激活的【测试盟约】层数+1（每回合至多叠加5层）');
+  assert.deepEqual([sk.when, sk.do[0].t, sk.do[0].cap], [{ t: 'skillStart', who: 'self' }, 'battleLayers', 5]);
+  assert.deepEqual(one('<战斗中>首次开启技能时，使已激活的【测试盟约】层数+5').if, [{ t: 'first', per: 'battle' }]);
+  assert.deepEqual(one('<战斗中>开启技能时，使自身已激活的盟约层数+2（每场作战至多6层）').do[0].bond, ['ownActive']);
+  assert.deepEqual(one('攻击力和生命值+20%').do.map((s) => [s.stat, s.value.n]), [['atkPct', 0.2], ['hpPct', 0.2]]);
+  assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
+  // 认不出来的整行留下：找不到的盟约、半句认得的
+  assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
+  assert.equal(parseLine('<战斗中>对每名敌人首次造成伤害时使目标陷入2秒寒冷', ctx), null);
+  assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
+  // 盟约：在场N名 → 档位；每叠加 / 达到N层
+  const bctx = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '测试盟约', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
+  assert.equal(one('<在场6名不同【测试盟约】干员>所有干员攻击速度+50', bctx).tier, 2);
+  assert.deepEqual(one('<每叠加10层>获得一次2资金', bctx).when, { t: 'layersEvery', bond: 'this', n: 10 });
+  assert.deepEqual(one('<达到50层>所有干员攻击速度+50', bctx).if, [{ t: 'layers', bond: 'this', n: 50 }]);
+  // 策略：名字和提示不是效果；回合、复活
+  const band = { attach: 'band', bondByName: (n) => names[n] ?? null, itemByName: (n) => (n === '突变细胞' ? 'item_c' : null) };
+  assert.deepEqual(parseLine('【不稳定要素】', band), []);
+  assert.deepEqual(parseLine('在<测试盟约>部分干员缺席时体验可能不完整', band), []);
+  const r3 = one('【不稳定要素】第3回合获得1件特殊装备<突变细胞>', band);
+  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', n: 3 }], 'item_c']);
+  const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
+  assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
+  // 几行：认出来的编号，认不出来的列出来
+  const out = parseText('<获得时>获得1次免费刷新\n<战斗中>造成的伤害变为弱点伤害\n<售出时>获得1次免费刷新', ctx);
+  assert.deepEqual(out.rules.map((r) => r.id), ['r1', 'r2']);
+  assert.deepEqual(out.rest, ['<战斗中>造成的伤害变为弱点伤害']);
+});
+
+
+test('普通和精锐两种写法合成一条：只差数字时精锐数写进 elite，别的不一样就不合', async () => {
+  const { parseLine, mergeElite } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => (n === '炎' ? 'yan' : null) };
+  const one = (s) => parseLine(s, ctx)[0];
+  const m = mergeElite(one('<休整期结束时>使已激活的【炎】层数+4'), one('<休整期结束时>使已激活的【炎】层数+8'));
+  assert.deepEqual(m.do[0].value, { n: 4, elite: 8 });
+  const p = mergeElite(one('<休整期结束时>本回合每花费3资金，使已激活的【炎】层数+2'), one('<休整期结束时>本回合每花费2资金，使已激活的【炎】层数+4'));
+  assert.equal(p.do[0].value.per.eliteAdd, 4);
+  assert.equal(p.do[0].value.per.eliteEvery, 2);
+  assert.equal(mergeElite(one('<休整期结束时>使已激活的【炎】层数+4'), one('<获得时>获得1次免费刷新')), null);
+});

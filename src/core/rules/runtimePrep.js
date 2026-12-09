@@ -101,8 +101,14 @@ export function prepHandler(RULES) {
     const elite = isElite(ctx, piece);
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
-      const bond = v.layer.bond === 'this' ? (rule.owner.kind === 'bond' ? rule.owner.bond : null) : v.layer.bond;
-      n += v.layer.add * Math.floor((bond ? Number(ctx.layers(bond)) || 0 : 0) / (v.layer.every || 1));
+      const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      let sum = 0;
+      for (const b0 of list) {
+        const bond = b0 === 'this' ? (rule.owner.kind === 'bond' ? rule.owner.bond : null) : b0;
+        if (!bond || (list.length > 1 && !bondInfo(ctx, bond).active)) continue;
+        sum += Number(ctx.layers(bond)) || 0;
+      }
+      n += v.layer.add * Math.floor(sum / (v.layer.every || 1));
     }
     if (v.per) {
       const every = elite && v.per.eliteEvery ? v.per.eliteEvery : v.per.every || 1;

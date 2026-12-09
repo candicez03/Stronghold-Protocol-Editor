@@ -201,7 +201,7 @@ export const ACTIONS = Object.freeze({
     },
   },
   wind: { side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'sec', min: 0.1, max: 30, def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
-  battleLayers: { side: 'battle', text: '使已激活的{bond}层数+{value}', run: ['dsl', 'script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 }, temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no' }, cap: { type: 'int', min: 0, max: 999, def: 0, hint: '每场战斗至多加几层，0 是不限' } } },
+  battleLayers: { side: 'battle', text: '使已激活的{bond}层数+{value}', run: ['dsl', 'script'], params: { bond: { type: 'bond', def: 'this', many: true }, value: { type: 'value', def: 1 }, temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no' }, cap: { type: 'int', min: 0, max: 999, def: 0, hint: '每场战斗至多加几层，0 是不限' } } },
   dp: { side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
   // 备战
   funds: { side: 'prep', text: '获得{value}资金', run: ['dsl', 'script'], params: { value: { type: 'value', def: 2 } } },

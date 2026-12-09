@@ -119,7 +119,7 @@ function tierStatus(chess, tier, golden) {
  * @param {{ chess: Record<string, any>, backups: any, bonds: Record<string, any>, garrisons?: Record<string, any>, tokens?: Record<string, any> }} official 这一期的官方数据
  * @param {(charId: string) => { version: string, label: string, normal: any, elite: any, tokens?: Record<string, any> } | null} sourceOf
  *   别的期商店里这名干员的一对棋子（加进商店时照着做）
- * @returns {{ chess: Record<string, any>, backups: any, tokens: Record<string, any> | undefined, ops: any[], problems: { charId: string, side: string, message: string }[],
+ * @returns {{ chess: Record<string, any>, backups: any, tokens: Record<string, any> | undefined, bonds: Record<string, any> | undefined, ops: any[], problems: { charId: string, side: string, message: string }[],
  *   warnings: { charId: string, side: string, message: string }[], added: Record<string, { normal: string, elite: string, from: string }> }}
  */
 export function applyRoster(project, official, sourceOf) {
@@ -129,9 +129,10 @@ export function applyRoster(project, official, sourceOf) {
   const ops = [];
   /** @type {Record<string, { normal: string, elite: string, from: string }>} */
   const added = {};
-  if (!rosterUsed(r)) return { chess: official.chess, backups: official.backups, tokens: official.tokens, ops, problems, warnings, added };
+  if (!rosterUsed(r)) return { chess: official.chess, backups: official.backups, tokens: official.tokens, bonds: official.bonds, ops, problems, warnings, added };
   const chess = { ...official.chess };
   let tokens = official.tokens;
+  let bonds = official.bonds;
   const ns = String(project.pluginId).replace(/-/g, '_');
   const diy = official.backups?.diy ?? {};
   const units = official.backups?.units ?? {};
@@ -203,6 +204,19 @@ export function applyRoster(project, official, sourceOf) {
     chess[ids.normal] = normal;
     chess[ids.elite] = elite;
     ops.push({ op: 'add', file: 'chess', id: ids.normal, value: normal }, { op: 'add', file: 'chess', id: ids.elite, value: elite });
+    // 盟约自己的成员名单（局内盟约弹窗按它画头像）也要有新棋子，不然能激活盟约、弹窗里却没有这名干员
+    for (const b of normal.bonds) {
+      const rec = bonds?.[b];
+      if (!rec) continue;
+      const next = { ...rec };
+      for (const field of ['members', 'visibleMembers']) {
+        if (!Array.isArray(rec[field]) || rec[field].includes(ids.normal)) continue;
+        next[field] = [...rec[field], ids.normal];
+        ops.push({ op: 'append', file: 'bonds', id: b, path: [field], value: [ids.normal] });
+      }
+      if (bonds === official.bonds) bonds = { ...official.bonds };
+      bonds[b] = next;
+    }
     for (const t of need) {
       if (tokens === official.tokens) tokens = { ...official.tokens };
       const id = remap[t];
@@ -259,7 +273,7 @@ export function applyRoster(project, official, sourceOf) {
     backups = { ...official.backups, diy: { ...diy, ownedPool: nextPool } };
     ops.push({ op: 'set', file: 'backups', path: ['diy', 'ownedPool'], value: nextPool });
   }
-  return { chess, backups, tokens, ops, problems, warnings, added };
+  return { chess, backups, tokens, bonds, ops, problems, warnings, added };
 }
 
 /**
@@ -280,8 +294,14 @@ export function moveMemberSide(project, charId, to) {
     if (next !== b) moved.push({ bond: b.key, isNew: true });
     return next;
   });
+  // 官方盟约里移出的官方成员也跟着换边
+  const [lFrom, lInto] = to === 'diy' ? ['leave', 'diyLeave'] : ['diyLeave', 'leave'];
+  const swapLeave = (x) => {
+    if (!(x[lFrom] ?? []).includes(charId)) return x;
+    return { ...x, [lFrom]: x[lFrom].filter((c) => c !== charId), [lInto]: [...new Set([...(x[lInto] ?? []), charId])] };
+  };
   const joins = (project.joins ?? []).map((j) => {
-    const next = swap(j);
+    const next = swapLeave(swap(j));
     if (next !== j) moved.push({ bond: j.bond, isNew: false });
     return next;
   });

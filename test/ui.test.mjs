@@ -534,17 +534,30 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
   const { page } = t;
   try {
     await newProject(page, '特质测试');
+    // 另一个盟约，用来在干员页里加入再退出
+    const nb = await t.api('POST', 'newbond', {});
+    await t.api('POST', 'newbond/update', { key: nb.view.bond.key, patch: { name: '别的盟约', thresholds: [2] } });
     // 官方盟约：把自选干员丙加进去
     await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
     const join = page.locator('section[data-section="join"]');
-    await join.getByText('官方成员（2）').waitFor();
+    await join.locator('h3', { hasText: '成员（2）' }).waitFor();
     await join.getByLabel('搜索要加入的干员').fill('丙');
     await join.locator('.pick-list label', { hasText: '丙' }).locator('input').check();
-    await join.getByText('插件里加入的干员（1）').waitFor();
+    await join.locator('h3', { hasText: '成员（3）' }).waitFor();
+    await join.locator('[data-zone="diy"] .chip', { hasText: '丙' }).getByText('插件加入').waitFor();
     await join.getByText(/一名玩家最多能凑出 3 名不同成员/).waitFor();
+    // 官方成员也能移出、再放回
+    await join.getByRole('button', { name: '把甲移出盟约' }).click();
+    await join.getByText('移出了的官方成员（1）').waitFor();
+    await join.getByText(/一名玩家最多能凑出 2 名不同成员/).waitFor();
+    let joined = await t.api('GET', 'join?bond=testShip');
+    assert.deepEqual(joined.join.leave, ['char_a']);
+    await join.getByRole('button', { name: '把甲放回盟约' }).click();
+    await join.getByText(/一名玩家最多能凑出 3 名不同成员/).waitFor();
+    assert.equal(await join.getByText('移出了的官方成员').count(), 0);
 
     // 点官方成员乙：编辑特质，加一条「休整期结束时」，默认选的是刚才的盟约
-    await join.getByRole('button', { name: '乙' }).click();
+    await join.getByRole('button', { name: '乙', exact: true }).click();
     await page.locator('h2', { hasText: '乙' }).waitFor();
     await page.locator('section[data-section="official"]').getByText('<休整期结束时>使已激活的【测试盟约】层数+4').waitFor();
     // 积木：「休整期结束时」+「使已激活的指定盟约层数 +6」，和官方同类特质一样，导出时照搬官方
@@ -564,6 +577,25 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     await act.getByLabel('数值').press('Tab');
     await settled();
     await blocks.locator('.bk-read', { hasText: '休整期结束时，使已激活的【测试盟约】层数+6' }).waitFor();
+    // 干员页里退出官方盟约、放回、加入别的盟约再退出
+    const bonds = page.locator('section[data-section="bonds"]');
+    await bonds.getByRole('button', { name: '退出测试盟约' }).click();
+    await bonds.getByText('退出了的官方盟约').waitFor();
+    joined = await t.api('GET', 'join?bond=testShip');
+    assert.deepEqual(joined.join.leave, ['char_b']);
+    await bonds.getByRole('button', { name: '回到测试盟约' }).click();
+    await bonds.getByText('退出了的官方盟约').waitFor({ state: 'detached' });
+    const others = await bonds.getByLabel('加入盟约').locator('option').allTextContents();
+    assert.ok(others.length > 1, `可以加入的盟约：${others.join('、')}`);
+    await bonds.getByLabel('加入盟约').selectOption({ label: '别的盟约（新盟约）' });
+    await bonds.getByRole('button', { name: '加入', exact: true }).click();
+    await bonds.locator('.chip', { hasText: '别的盟约' }).getByText('新盟约').waitFor();
+    let other = await t.api('GET', `newbond?key=${nb.view.bond.key}`);
+    assert.deepEqual(other.bond.members, ['char_b']);
+    await bonds.getByRole('button', { name: '退出别的盟约' }).click();
+    await bonds.locator('.chip', { hasText: '别的盟约' }).waitFor({ state: 'detached' });
+    other = await t.api('GET', `newbond?key=${nb.view.bond.key}`);
+    assert.deepEqual(other.bond.members, []);
     await page.getByText('去掉官方特质，只用下面的效果').click();
     const preview = page.locator('section[data-section="preview"] pre').first();
     await page.waitForFunction(() => document.querySelector('section[data-section="preview"] pre')?.textContent === '<休整期结束时>使已激活的【测试盟约】层数+6');
@@ -589,13 +621,13 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     await page.waitForFunction(() => /<获得时>获得1资金/.test(document.querySelector('section[data-section="preview"] pre')?.textContent ?? ''));
     assert.match(await preview.textContent(), /<获得时>获得1资金/);
 
-    // 改动清单：加入盟约一条、两名干员的特质各一条；点一条跳到干员
-    await page.getByRole('button', { name: /改动清单\s*3/ }).click();
+    // 改动清单：新盟约一条、加入盟约一条、两名干员的特质各一条；点一条跳到干员
+    await page.getByRole('button', { name: /改动清单\s*4/ }).click();
     await page.locator('ul.changes').getByText('去掉官方特质').waitFor();
     await page.locator('ul.changes button.link', { hasText: '乙' }).click();
     await page.locator('h2', { hasText: '乙' }).waitFor();
     const state = await t.api('GET', 'state');
-    assert.equal(state.project.changes, 3);
+    assert.equal(state.project.changes, 4);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();

@@ -163,6 +163,27 @@ test('加入官方盟约：商店干员的普通和精锐棋子加盟约、普�
   assert.deepEqual(setJoin(p, 'lateranoShip', { members: [], diyMembers: [] }).joins, []);
 });
 
+test('移出官方成员：棋子去掉盟约、盟约的成员名单去掉棋子，自选干员改自选名单；放回后什么都不改', () => {
+  const c = ctx();
+  let p = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
+  p = setJoin(p, 'lateranoShip', { leave: ['char_a', 'char_c'], diyLeave: ['char_e', 'char_d'] });
+  assert.deepEqual(p.joins, [{ bond: 'lateranoShip', members: [], diyMembers: [], leave: ['char_a', 'char_c'], diyLeave: ['char_e', 'char_d'] }]);
+  const out = buildTraits(p, c);
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual(out.warnings.map((w) => w.message), ['「丙」本来就不是【拉特兰】成员，不用移出。', '自选干员「丁」本来就不是【拉特兰】成员，不用移出。']);
+  assert.deepEqual(out.ops, [
+    { op: 'remove', file: 'chess', id: 'a1', path: ['bonds'], match: 'lateranoShip' },
+    { op: 'remove', file: 'bonds', id: 'lateranoShip', path: ['members'], match: 'a1' },
+    { op: 'remove', file: 'bonds', id: 'lateranoShip', path: ['visibleMembers'], match: 'a1' },
+    { op: 'remove', file: 'chess', id: 'a2', path: ['bonds'], match: 'lateranoShip' },
+    { op: 'remove', file: 'backups', path: ['diy', 'operators', 'char_e', 'bonds'], match: 'lateranoShip' },
+  ]);
+  // 加入和移出同一名干员：以加入为准
+  assert.deepEqual(setJoin(p, 'lateranoShip', { members: ['char_a'] }).joins[0].leave, ['char_c']);
+  // 都放回：这条记录从工程里删掉
+  assert.deepEqual(setJoin(p, 'lateranoShip', { leave: [], diyLeave: [] }).joins, []);
+});
+
 test('导出特质：官方模板克隆成普通 / 精锐两条记录并挂到对应棋子上；替换原有特质用 set；自定义效果和盟约属性合成一条特质', () => {
   const c = ctx();
   let p = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
@@ -284,7 +305,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     assert.deepEqual(list.rows.map((r) => [r.id, r.changes]), [['char_b', 1]]);
     const changes = await call('GET', 'changes');
     assert.deepEqual(changes.rows.map((r) => `${r.kindLabel}|${r.name}|${r.label}`), [
-      '加入官方盟约|测试盟约|加入 丙',
+      '官方盟约的成员|测试盟约|加入 丙',
       '干员特质|丙|1 个特质效果',
       '干员特质|乙|1 个特质效果 · 去掉官方特质',
     ]);

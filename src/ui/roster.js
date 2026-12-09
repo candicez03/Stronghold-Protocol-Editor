@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { resetBondOptions } from './bonds.js';
+import { usePointerDrag } from './dnd.js';
 
 const html = htm.bind(h);
 
@@ -37,6 +38,49 @@ export function RosterEditor({ onChanged }) {
       setSaving(false);
     }
   };
+
+  const [notice, setNotice] = useState(null);
+  // 拖到另一边：这名干员在整个工程里换成商店或自选干员（盟约的名单一起换）
+  const switchSide = async (charId, to) => {
+    setSaving(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const out = await api.switchRoster(charId, to);
+      setView(await api.roster());
+      resetBondOptions();
+      onChanged(out.state);
+      setNotice(`「${out.name}」换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}里也一起换了` : ''}。`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const dnd = usePointerDrag((d, zone) => {
+    if (zone === d.side || canMove(d, zone)) return;
+    if (d.side === 'candidate') save({ shop: { [d.c]: true } });
+    else switchSide(d.c, zone);
+  });
+  /** 能不能拖到 zone；能就是 null，不能是原因 */
+  const canMove = (d, zone) => {
+    if (!view || zone === d.side) return null;
+    if (zone === 'diy') {
+      if (d.side === 'candidate') return '别的期的干员只能加进商店';
+      const o = view.diy.find((x) => x.charId === d.c);
+      return o?.hasData ? null : '这一期没有这名干员的完整资料，不能进自选';
+    }
+    if (d.side === 'candidate') return null;
+    const o = view.diy.find((x) => x.charId === d.c);
+    return o?.canShop ? null : '哪一期的商店里都没有这名干员，不能放进商店';
+  };
+  const zoneClass = (zone) => {
+    const d = dnd.item;
+    if (!d || d.side === zone) return '';
+    const why = canMove(d, zone);
+    return ` drop-zone${why ? ' drop-no' : ' drop-ok'}${!why && dnd.over === zone ? ' drop-over' : ''}`;
+  };
+  const zoneWhy = (zone) => (dnd.item && dnd.item.side !== zone ? canMove(dnd.item, zone) : null);
 
   const match = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -78,12 +122,16 @@ export function RosterEditor({ onChanged }) {
       ${view.changes.length > 0 && html`<button class="ghost small" onClick=${() => confirm('把商店和自选都恢复成官方的？') && save({}, true)}>全部恢复成官方</button>`}
     </span>
 
-    <section data-section="shop">
+    ${dnd.ghost}
+    ${notice && html`<p class="small member-notice" role="status">${notice}</p>`}
+    <section data-section="shop" data-drop="shop" class=${`roster-zone${zoneClass('shop')}`}>
       <h3>商店 <span class="muted small">${view.shop.filter((o) => o.inShop).length} 名</span></h3>
       <${Issues} list=${[...issues('shop'), ...issues('tier')]} />
+      ${zoneWhy('shop') && html`<div class="small warn">${zoneWhy('shop')}</div>`}
       <div class="roster-list">
         ${shop.map(
-          (o) => html`<label class=${`roster-row${o.inShop ? '' : ' off'}`}>
+          (o) => html`<label class=${`roster-row${o.inShop ? '' : ' off'}${dnd.item?.c === o.charId ? ' dragging' : ''}`}
+            title="拖到下面的「自选」，换成自选干员" ...${saving || !o.inShop ? {} : dnd.handle({ c: o.charId, side: 'shop' }, o.name)}>
             <input type="checkbox" checked=${o.inShop} disabled=${saving} onChange=${(e) => save({ shop: { [o.charId]: e.currentTarget.checked ? (o.official ? null : true) : o.official ? false : null } })} />
             <span class="name">${o.name}</span>
             <span class="muted small">${o.tier}阶 · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''}</span>
@@ -99,7 +147,8 @@ export function RosterEditor({ onChanged }) {
         <summary>把别的期商店里的干员加进来（${candidates.length}）</summary>
         <div class="roster-list">
           ${candidates.slice(0, 80).map(
-            (o) => html`<div class="roster-row">
+            (o) => html`<div class=${`roster-row${dnd.item?.c === o.charId ? ' dragging' : ''}`} title="拖到上面的商店里，加进商店"
+              ...${saving ? {} : dnd.handle({ c: o.charId, side: 'candidate' }, o.name)}>
               <span class="name">${o.name}</span>
               <span class="muted small">${o.tier}阶 · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''} · 来自${o.from}</span>
               ${o.diy && html`<span class="chip tiny">这一期能自选</span>`}
@@ -112,13 +161,16 @@ export function RosterEditor({ onChanged }) {
       </details>
     </section>
 
-    <section data-section="diy">
+    <section data-section="diy" data-drop="diy" class=${`roster-zone${zoneClass('diy')}`}>
       <h3>自选 <span class="muted small">${view.diy.filter((o) => o.inPool).length} 名能选</span></h3>
-      <p class="muted small">只有这一期有完整资料（各练度的技能、模组）的干员能进自选。一名干员不能同时在商店和自选里：勾上自选会把它从商店撤下，加进商店会把它从自选里去掉。</p>
+      <p class="muted small">只有这一期有完整资料（各练度的技能、模组）的干员能进自选。一名干员不能同时在商店和自选里：勾上自选会把它从商店撤下，加进商店会把它从自选里去掉。
+        商店和自选之间可以直接拖动干员，盟约的成员名单会一起换。</p>
       <${Issues} list=${issues('diy')} />
+      ${zoneWhy('diy') && html`<div class="small warn">${zoneWhy('diy')}</div>`}
       <div class="roster-list">
         ${diy.map(
-          (o) => html`<div class=${`roster-row${o.inPool ? '' : ' off'}`}>
+          (o) => html`<div class=${`roster-row${o.inPool ? '' : ' off'}${dnd.item?.c === o.charId ? ' dragging' : ''}`}
+            title="拖到上面的商店里，换成商店干员" ...${saving || o.inShop ? {} : dnd.handle({ c: o.charId, side: 'diy' }, o.name)}>
             <label class="inline">
               <input type="checkbox" checked=${o.inPool} disabled=${saving || (!o.hasData && !o.inPool)}
                 onChange=${(e) => save({ diy: { [o.charId]: e.currentTarget.checked === o.official ? null : e.currentTarget.checked } })} />

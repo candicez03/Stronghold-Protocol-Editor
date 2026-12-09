@@ -1280,27 +1280,52 @@ table.traffic td {
 }
 
 /* 盟约成员：两行之间拖动换成商店或自选干员 */
-.chip.member[draggable='true'] {
+/* 拖动用指针事件（dnd.js）：按住任意位置（名字也行）拖 */
+[data-drag] {
   cursor: grab;
+  touch-action: none;
 }
-.chip.member.dragging {
+.chip.member.dragging,
+.roster-row.dragging {
   opacity: 0.45;
 }
-.member-group.drop-zone {
+body.pd-dragging,
+body.pd-dragging * {
+  cursor: grabbing !important;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pd-ghost {
+  position: fixed;
+  z-index: 1000;
+  pointer-events: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+  font-size: 13px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.25);
+  white-space: nowrap;
+}
+.chip.member.left {
+  opacity: 0.65;
+}
+.member-group.drop-zone,
+.roster-zone.drop-zone {
   border-radius: 8px;
   padding: 4px 6px;
   margin-inline: -6px;
   outline: 2px dashed transparent;
   transition: outline-color 0.12s, background 0.12s;
 }
-.member-group.drop-ok {
+.drop-zone.drop-ok {
   outline-color: var(--border);
 }
-.member-group.drop-over {
+.drop-zone.drop-over {
   outline-color: var(--accent);
   background: var(--accent-soft);
 }
-.member-group.drop-no {
+.drop-zone.drop-no {
   outline-color: var(--error-soft);
 }
 .member-notice {

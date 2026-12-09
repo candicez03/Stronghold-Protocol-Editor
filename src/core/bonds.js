@@ -560,7 +560,7 @@ export function summonUsers(project, key, officialName = (id) => id) {
 
 /**
  * 工程里所有新盟约和官方盟约的新效果 → 插件的几部分。
- * @param {{ pluginId: string, bonds?: NewBond[], bondAddons?: BondAddon[], joins?: { bond: string, members: string[], diyMembers: string[] }[],
+ * @param {{ pluginId: string, bonds?: NewBond[], bondAddons?: BondAddon[], joins?: { bond: string, members: string[], diyMembers: string[], leave?: string[], diyLeave?: string[] }[],
  *   summons?: import('./summons.js').NewSummon[], changes?: any[] }} project
  * @param {{ chess: Record<string, any>, backups: any, items: Record<string, any>, bonds: Record<string, any>, icons?: Record<string, string> }} tables
  *   这个游戏版本的官方数据；icons 是原版美术清单里的盟约图标
@@ -671,7 +671,9 @@ export function buildBonds(project, tables) {
     const join = (project.joins ?? []).find((j) => j.bond === a.bond);
     const shop = [...new Set(Object.values(tables.chess).filter((r) => !r.isDiy && r.charId && (r.bonds ?? []).includes(a.bond)).map((r) => r.charId))];
     const diyHave = Object.entries(diy).filter(([, d]) => (d.bonds ?? []).includes(a.bond)).map(([c]) => c);
-    const holders = [...new Set([...shop, ...(join?.members ?? []), ...[...diyHave, ...(join?.diyMembers ?? [])].filter((c) => units[c])])];
+    // 移出的官方成员不算
+    const left = new Set([...(join?.leave ?? []), ...(join?.diyLeave ?? [])]);
+    const holders = [...new Set([...shop, ...(join?.members ?? []), ...[...diyHave, ...(join?.diyMembers ?? [])].filter((c) => units[c])])].filter((c) => !left.has(c));
     emit({ id: a.bond, name: record.name ?? a.bond, thresholds: record.thresholds ?? [], effects: a.effects, rules: a.rules, holders, core: !!record.isCore, at: (section, message) => ({ bond: a.bond, section, message, official: true }) });
   }
 

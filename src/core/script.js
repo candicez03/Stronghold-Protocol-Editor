@@ -13,6 +13,8 @@
 //   - 技能的开启条件用引擎自己每帧检查的触发范围（addTriggerRange），不用计时器轮询
 
 import { PIERCE_GRID } from './summons.js';
+import { installRules } from './rules/runtimeBattle.js';
+import { prepHandler } from './rules/runtimePrep.js';
 
 /**
  * @typedef {{ bond: string, tier: number, core?: boolean, token: string, count: number, ranged: boolean,
@@ -20,7 +22,7 @@ import { PIERCE_GRID } from './summons.js';
  * @typedef {{ bond: string, tier: number, interval: number, duration: number }} WindRule
  * @typedef {{ bond: string, tier: number, core?: boolean, refill?: { token: string, ammo: number, sp: number },
  *   atk?: { value: number, maxStacks: number }, gain?: { base: number, perLayer: number } }} AmmoRule
- * @typedef {{ summons: SummonRule[], winds: WindRule[], ammo?: AmmoRule[], kits?: Record<string, ReturnType<typeof import('./summons.js').summonKit>> }} ScriptRules
+ * @typedef {{ summons: SummonRule[], winds: WindRule[], ammo?: AmmoRule[], generic?: any[], kits?: Record<string, ReturnType<typeof import('./summons.js').summonKit>> }} ScriptRules
  */
 
 /**
@@ -30,12 +32,13 @@ import { PIERCE_GRID } from './summons.js';
 export function simScript(rules) {
   const ammo = rules.ammo ?? [];
   // 只带出场的召唤物要用的 kit
+  const generic = rules.generic ?? [];
   const used = new Set(rules.summons.map((r) => r.token));
   const kits = Object.fromEntries(
     Object.entries(rules.kits ?? {}).filter(([id, k]) => used.has(id) && (k.skill || Math.abs(k.atkScale - 1) > 1e-9)),
   );
   const pierce = Object.values(kits).some((k) => k.skill?.pierce);
-  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds, ammo, kits, ...(pierce ? { pierce: PIERCE_GRID } : {}) }, null, 2);
+  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds, ammo, generic, kits, ...(pierce ? { pierce: PIERCE_GRID } : {}) }, null, 2);
   return `// 由 Stronghold-Protocol-Editor 生成，请不要手动修改；要改请回到编辑器里修改工程。
 // 战斗开始时：达到盟约档位的玩家放召唤物、刮寒风；成员技能期间每消耗1发弹药触发的效果。
 const RULES = ${data};
@@ -43,6 +46,8 @@ const RULES = ${data};
 export default function setup(sp) {
   sp.content.register({
     install(battle) {
+      // 积木写的、上面这几段以外的效果：通用解释器（src/core/rules/runtimeBattle.js）
+      if (RULES.generic.length) installRules(battle, RULES);
       /** 放到场上的召唤物：{ unit, ps, token, skill, pool }（pool：弹药条里的弹药） */
       const placed = [];
       /** 随层数提升属性的召唤物：{ unit, ps, rule } */
@@ -319,5 +324,23 @@ function leftTiles(battle, ps, ranged) {
   const order = (a, b) => cols.indexOf(a[1]) - cols.indexOf(b[1]) || Math.abs(a[0] - mid) - Math.abs(b[0] - mid) || a[0] - b[0];
   return own.sort(order).concat(rest.sort(order)).slice(0, 64);
 }
+${generic.length ? '\n' + installRules.toString() + '\n' : ''}`;
+}
+
+/**
+ * 备战的通用解释器（meta/index.js）：注册一个 global 处理器。
+ * @param {string} pluginId @param {any[]} prep lower.js 的 prep 规则
+ */
+export function metaScript(pluginId, prep) {
+  const data = JSON.stringify({ prep }, null, 2);
+  return `// 由 Stronghold-Protocol-Editor 生成，请不要手动修改；要改请回到编辑器里修改工程。
+// 备战阶段的效果：积木写的、原版 DSL 和官方特质做不到的那些（每名玩家、每个时机都会调用，自己看盟约档位、策略、干员）。
+const RULES = ${data};
+
+export default function setup(sp) {
+  sp.meta.register(${JSON.stringify(`global:${pluginId}`)}, prepHandler(RULES));
+}
+
+${prepHandler.toString()}
 `;
 }

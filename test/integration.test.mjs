@@ -467,6 +467,84 @@ test('超出原版界限的数值被检查器拦下，编辑器给出的范围�
   }
 });
 
+test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部署费用）和备战（按调度中心等级给资金、休整期结束时加层），在原版里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  let p = newProject({ id: 'it9', name: '积木', pluginId: 'sp-editor-rules', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '积木测试', thresholds: [1, 2], members: [member.charId],
+    rules: [
+      { id: 'atk', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'atkFlat', value: { n: 100 }, dur: 'battle' }] },
+      { id: 'cold', tier: 1, when: { t: 'hitDealt', who: 'members' }, if: [{ t: 'chance', p: 1 }], do: [{ t: 'status', who: 'target', status: 'cold', sec: { n: 1 } }] },
+      { id: 'dp', tier: 1, when: { t: 'kill', who: 'members' }, do: [{ t: 'dp', value: { n: 2 } }] },
+      { id: 'cash', tier: 1, when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 1 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
+      { id: 'lay', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'this', value: { n: 4 }, needActive: 'yes' }] },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.equal(built.manifest.class, 'script');
+  assert.deepEqual(built.manifest.entry, { sim: 'sim/index.js', meta: 'meta/index.js' });
+  assert.ok(built.manifest.permissions.includes('meta.code'));
+  const bondId = 'bond_x_sp_editor_rules_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+test('积木的战斗效果', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const out = {};
+  for (const tier of [1, 0]) {
+    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: tier > 0, tier } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
+    let cold = 0;
+    h.b.on('statusApplied', ({ status }) => { if (status === 'cold') cold++; });
+    const dp0 = h.b.players[0].dp;
+    h.run(1);
+    const op = h.b.allyUnits.find((u) => u.kind === 'op');
+    const atk = op.s.atk;
+    h.run(20);
+    out[tier] = { atk, cold, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
+  }
+  assert.equal(Math.round(out[1].atk - out[0].atk), 100, '攻击力 +100：' + JSON.stringify(out));
+  assert.ok(out[1].cold > 0 && out[0].cold === 0, '造成伤害时寒冷：' + JSON.stringify(out));
+  assert.ok(out[1].kills > 0, JSON.stringify(out));
+  assert.ok(out[1].dp - out[0].dp >= 2 * out[1].kills - 1, '击倒敌人 +2 费用：' + JSON.stringify(out));
+});
+test('积木的备战效果', run, async () => {
+  const { makeMatch, give, legalTileFor } = await import('../../../test/match/harness.js');
+  const h = makeMatch({ mode: 'solo', fake: true, seed: 3 }).start();
+  try {
+    h.toPrep(1, { band: h.m.gd.bandIds()[0] });
+    const ps = h.ps('p_0');
+    ps.bandId = null;
+    ps.hand.fill(null); ps.temp.fill(null); ps.board.clear();
+    give(h.m, ps, ${JSON.stringify(member.chessId)}, 'board', legalTileFor(h.m, ps, ${JSON.stringify(member.chessId)}));
+    assert.equal(ps.bonds[${JSON.stringify(bondId)}].active, true);
+    const f0 = ps.funds;
+    h.m.dispatch(ps, 'onRoundStart', { round: 2 });
+    assert.equal(ps.funds - f0, ps.shop.level, '调度中心每 1 级 +1 资金');
+    const l0 = ps.bondsView()[${JSON.stringify(bondId)}].layers;
+    h.m.dispatch(ps, 'onPrepEnd', { round: 2 });
+    assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 4, '休整期结束时 +4 层');
+  } finally { h.m.dispose(); }
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 2/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, timeout: 150_000 }, async () => {
   const { GameServer, probeGame } = await import('../src/server/gameServer.js');
   const port = 3900 + Math.floor(Math.random() * 90);

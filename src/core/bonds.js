@@ -14,6 +14,9 @@
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
 import { stripRich, replaceLiteral, literalMentions } from './desc.js';
 import { isShopRecord } from './roster.js';
+import { normalizeRules, ruleText, checkRule } from './rules/ir.js';
+import { bondEffectToRule } from './rules/presets.js';
+import { lowerBondRules } from './rules/lower.js';
 
 /**
  * @typedef {{ id: string, tier: number, kind: string, stat?: string, value?: number, item?: string, round?: number,
@@ -143,6 +146,8 @@ export function normalizeBond(b) {
     members: uniq(b.members),
     diyMembers: uniq(b.diyMembers),
     effects: (Array.isArray(b.effects) ? b.effects : []).filter((e) => e && EFFECT_KINDS[e.kind]).map((e, i) => normalizeEffect(e, i)),
+    // 积木写的效果（rules/ir.js）。有它时导出只看它，effects 是以前的写法
+    ...(Array.isArray(b.rules) ? { rules: normalizeRules(b.rules) } : {}),
     icon: b.icon && (typeof b.icon.ref === 'string' || typeof b.icon.png === 'string') ? (b.icon.ref ? { ref: b.icon.ref } : { png: b.icon.png }) : null,
     // 作者用自己的话写的效果（给 AI 翻译用，不进插件）
     intent: String(b.intent ?? '').slice(0, 4000),
@@ -230,11 +235,22 @@ export function describeBond(b, itemName, summonName) {
   const mode = COUNT_MODES.find((m) => m.id === b.countMode) ?? COUNT_MODES[0];
   const lines = [];
   b.thresholds.forEach((n, i) => {
+    if (b.rules) {
+      const said = rulesTierText(b.rules, i + 1, b.name, itemName, summonName);
+      if (said) lines.push(`<${mode.phrase(n, b.name)}>${said}`);
+      return;
+    }
     const list = b.effects.filter((e) => e.tier === i + 1);
     if (!list.length) return;
     lines.push(`<${mode.phrase(n, b.name)}>${tierText(list, b.name, itemName, summonName)}`);
   });
   return lines.join('\n');
+}
+
+/** 积木写的一档效果连成一句（ir.js 的白话）。 */
+export function rulesTierText(rules, tier, name, itemName = (id) => id, summonName = (k) => k) {
+  const names = { thisBond: name, item: itemName, token: summonName };
+  return rules.filter((r) => (r.tier ?? 1) === tier).map((r) => ruleText(r, names)).join('；');
 }
 
 /** 一档里所有效果连成一句：属性提升合在「【X】干员…」里，其余的用分号隔开。 */
@@ -288,8 +304,8 @@ export function checkBond(b, ctx) {
       ),
     );
   }
-  if (!b.effects.length) warnings.push(at('effects', '还没有任何效果：盟约会显示出来，但激活后什么也不发生。'));
-  const fx = checkEffects(b.effects, b.thresholds, ctx, at, b.name);
+  if (!(b.rules ?? b.effects).length) warnings.push(at('effects', '还没有任何效果：盟约会显示出来，但激活后什么也不发生。'));
+  const fx = b.rules ? checkBondRules(b.rules, b.thresholds, ctx, at) : checkEffects(b.effects, b.thresholds, ctx, at, b.name);
   problems.push(...fx.problems);
   warnings.push(...fx.warnings);
   const battle = b.effects.some((e) => e.kind === 'stat');
@@ -350,6 +366,20 @@ export function checkEffects(effects, thresholds, ctx, at, name) {
     } else if (!Number.isInteger(e.value) || e.value < 1 || e.value > 99) {
       problems.push(at('effects', `「${EFFECT_KINDS[e.kind].label}」的数量要是 1 到 99 的整数。`));
     }
+  }
+  return { problems, warnings };
+}
+
+/** 积木写的盟约效果的检查（ir.js checkRule）。 */
+export function checkBondRules(rules, thresholds, ctx, at) {
+  const problems = [];
+  const warnings = [];
+  const tokens = new Set((ctx.summons ?? []).map((x) => x.key));
+  for (const r of rules) {
+    const c = checkRule(r, { attach: 'bond', tiers: thresholds.length, tokens, items: ctx.items });
+    const head = `「${ruleText(r, { token: (k) => (ctx.summons ?? []).find((x) => x.key === k)?.name ?? k, item: (id) => ctx.items[id]?.name ?? id })}」`;
+    problems.push(...c.problems.map((m) => at('effects', `${head}：${m}`)));
+    warnings.push(...c.warnings.map((m) => at('effects', `${head}：${m}`)));
   }
   return { problems, warnings };
 }
@@ -427,11 +457,12 @@ export function normalizeAddon(a) {
     dropTiers: [...new Set((Array.isArray(a.dropTiers) ? a.dropTiers : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1))].sort((x, y) => x - y),
     autoDesc: a.autoDesc !== false,
     desc: String(a.desc ?? '').slice(0, BOND_LIMITS.descMax),
+    ...(Array.isArray(a.rules) ? { rules: normalizeRules(a.rules) } : {}),
   };
 }
 
 /** 官方盟约在插件里要不要改：有新效果、去掉了某档、或者自己写了说明。 */
-export const addonUsed = (a) => a.effects.length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
+export const addonUsed = (a) => a.effects.length > 0 || (a.rules?.length ?? 0) > 0 || a.dropTiers.length > 0 || !a.autoDesc;
 
 /**
  * 官方盟约改动后游戏里显示的说明（desc、descRaw、effectDesc、effectDescRaw）。
@@ -449,12 +480,13 @@ export function addonTexts(record, a, itemName = (id) => id, summonName = (k) =>
   const mode = COUNT_MODES.find((m) => m.id === record.countMode) ?? COUNT_MODES[0];
   const make = (text) => {
     const official = officialTierLines(text, th);
-    const tiers = [...new Set([...official.map((l) => l.tier), ...a.effects.map((e) => e.tier)])].sort((x, y) => x - y);
+    const own = a.rules ? a.rules.map((r) => r.tier ?? 1) : a.effects.map((e) => e.tier);
+    const tiers = [...new Set([...official.map((l) => l.tier), ...own])].sort((x, y) => x - y);
     const out = [];
     for (const t of tiers) {
       if (!a.dropTiers.includes(t)) out.push(...official.filter((l) => l.tier === t).map((l) => l.line));
-      const list = a.effects.filter((e) => e.tier === t);
-      if (list.length && th[t - 1] != null) out.push(`<${mode.phrase(th[t - 1], name)}>${tierText(list, name, itemName, summonName)}`);
+      const said = a.rules ? rulesTierText(a.rules, t, name, itemName, summonName) : (() => { const list = a.effects.filter((e) => e.tier === t); return list.length ? tierText(list, name, itemName, summonName) : ''; })();
+      if (said && th[t - 1] != null) out.push(`<${mode.phrase(th[t - 1], name)}>${said}`);
     }
     return out.join('\n');
   };
@@ -479,7 +511,7 @@ export function checkAddon(a, ctx) {
   }
   const can = droppableTiers(record).map((x) => x.tier);
   for (const t of a.dropTiers) if (!can.includes(t)) problems.push(at('effects', `官方【${record.name}】的第 ${t} 档效果去不掉（只有按人数判断的高档位可以整档去掉）。`));
-  const fx = checkEffects(a.effects, record.thresholds ?? [], ctx, at, record.name ?? a.bond);
+  const fx = a.rules ? checkBondRules(a.rules, record.thresholds ?? [], ctx, at) : checkEffects(a.effects, record.thresholds ?? [], ctx, at, record.name ?? a.bond);
   problems.push(...fx.problems);
   warnings.push(...fx.warnings);
   if (!a.autoDesc && !a.desc.trim()) problems.push(at('desc', '自己写的说明是空的。'));
@@ -537,7 +569,9 @@ export function buildBonds(project, tables) {
   const itemName = (id) => tables.items[id]?.name ?? id;
   const summonName = (key) => summons.find((x) => x.key === key)?.name ?? key;
   /** @type {import('./script.js').ScriptRules} */
-  const script = { summons: [], winds: [], ammo: [] };
+  const script = { summons: [], winds: [], ammo: [], generic: [] };
+  /** 备战的通用解释器（rules/runtimePrep.js）的规则 */
+  const prepRules = [];
   const entries = [];
   const ops = [];
   /** @type {Map<string, { talents: object[], lines: string[] }>} charId → 特性 */
@@ -550,9 +584,14 @@ export function buildBonds(project, tables) {
   const warnings = [];
 
   /** 一个盟约（新的或官方的）各档的效果 → 特性、备战 DSL、脚本规则。 */
-  const emit = ({ id, name, thresholds, effects, holders, core }) => {
+  const emit = ({ id, name, thresholds, effects, rules, holders, core, at }) => {
     const guard = (tier) => ({ bondActive: { id, tier } });
-    for (const e of effects) {
+    // 积木写的效果：常用效果按以前的路导出，别的交给通用解释器
+    const lowered = lowerBondRules(rules ?? effects.map(bondEffectToRule).filter(Boolean), { bond: id, core });
+    script.generic.push(...lowered.battle);
+    prepRules.push(...lowered.prep);
+    for (const m of lowered.problems) problems.push(at('effects', m));
+    for (const e of lowered.legacy) {
       if (e.kind === 'stat') {
         const talent = { when: 'deploy', if: guard(e.tier), do: [{ buff: { mods: { [e.stat]: e.value } } }] };
         const line = `【${name}】${thresholds[e.tier - 1]}人：${effectText(e)}`;
@@ -595,7 +634,7 @@ export function buildBonds(project, tables) {
       if (!r.isDiy && b.members.includes(r.charId)) ops.push({ op: 'append', file: 'chess', id: r.chessId, path: ['bonds'], value: [id] });
     }
     for (const c of b.diyMembers) ops.push({ op: 'append', file: 'backups', path: ['diy', 'operators', c, 'bonds'], value: [id] });
-    emit({ id, name: b.name, thresholds: b.thresholds, effects: b.effects, holders: [...b.members, ...b.diyMembers.filter((c) => units[c])], core: b.isCore });
+    emit({ id, name: b.name, thresholds: b.thresholds, effects: b.effects, rules: b.rules, holders: [...b.members, ...b.diyMembers.filter((c) => units[c])], core: b.isCore, at: (section, message) => ({ bond: b.key, section, message }) });
     if (b.icon?.ref) {
       if (tables.icons?.[b.icon.ref]) icons[id] = { ref: b.icon.ref };
       else warnings.push({ bond: b.key, section: 'basic', message: `这份原版里没有图标「${b.icon.ref}」，盟约会用默认图标。` });
@@ -626,13 +665,13 @@ export function buildBonds(project, tables) {
     const shop = [...new Set(Object.values(tables.chess).filter((r) => !r.isDiy && r.charId && (r.bonds ?? []).includes(a.bond)).map((r) => r.charId))];
     const diyHave = Object.entries(diy).filter(([, d]) => (d.bonds ?? []).includes(a.bond)).map(([c]) => c);
     const holders = [...new Set([...shop, ...(join?.members ?? []), ...[...diyHave, ...(join?.diyMembers ?? [])].filter((c) => units[c])])];
-    emit({ id: a.bond, name: record.name ?? a.bond, thresholds: record.thresholds ?? [], effects: a.effects, holders, core: !!record.isCore });
+    emit({ id: a.bond, name: record.name ?? a.bond, thresholds: record.thresholds ?? [], effects: a.effects, rules: a.rules, holders, core: !!record.isCore, at: (section, message) => ({ bond: a.bond, section, message, official: true }) });
   }
 
   const operators = [...traits].map(([charId, t]) => ({ op: 1, charId, trait: { desc: t.lines.join('\n'), dsl: { dsl: 1, talents: t.talents } } }));
   const dsl = prep.length ? { dsl: 1, pluginId: project.pluginId, meta: { key: `effect:${project.pluginId}:bonds`, on: prep } } : null;
-  const hasScript = script.summons.length > 0 || script.winds.length > 0 || script.ammo.length > 0;
-  return { entries, ops, operators, dsl, icons, pngs, problems, warnings, script: hasScript ? script : null };
+  const hasScript = script.summons.length > 0 || script.winds.length > 0 || script.ammo.length > 0 || script.generic.length > 0;
+  return { entries, ops, operators, dsl, icons, pngs, problems, warnings, script: hasScript ? script : null, prep: prepRules.length ? prepRules : null };
 }
 
 /** 在工程里新建 / 修改 / 删除新盟约（返回新的工程对象）。 */

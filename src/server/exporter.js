@@ -7,7 +7,8 @@
 //   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
 //   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
 //   assets/summons/*.png 上传的召唤物图片                          权限 assets.add
-//   sim/index.js        召唤物出场和技能、寒风、成员消耗弹药时的效果（生成的沙箱脚本）  插件类型 script，权限 sim.code
+//   sim/index.js        召唤物、寒风、弹药的效果和积木的战斗解释器（生成的沙箱脚本）  插件类型 script，权限 sim.code
+//   meta/index.js       积木的备战解释器（原版 DSL 和官方特质做不到的备战效果）    插件类型 script，权限 meta.code
 //   plugin.lock.json    脚本插件要有：导出后检查时由原版的打包工具写入（validate-child.mjs）
 import fs from 'node:fs';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import { toPatchOps, pluginMeta } from '../core/project.js';
 import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
 import { buildSummons } from '../core/summons.js';
-import { simScript } from '../core/script.js';
+import { simScript, metaScript } from '../core/script.js';
 import { applyRoster, isShopRecord, rosterUsed } from '../core/roster.js';
 
 export const MARKER = 'sp-editor:project=';
@@ -155,14 +156,21 @@ export function buildPlugin(project, install) {
   }
   if (bonds.script) {
     manifest.class = 'script';
-    manifest.entry = { sim: 'sim/index.js' };
+    manifest.entry = { ...manifest.entry, sim: 'sim/index.js' };
     permissions.add('sim.code');
     files['sim/index.js'] = simScript({ ...bonds.script, kits: summons.kits });
   }
-  if (permissions.size) manifest.permissions = ['sim.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
+  const prep = [...(bonds.prep ?? []), ...(traits.prep ?? [])];
+  if (prep.length) {
+    manifest.class = 'script';
+    manifest.entry = { ...manifest.entry, meta: 'meta/index.js' };
+    permissions.add('meta.code');
+    files['meta/index.js'] = metaScript(project.pluginId, prep);
+  }
+  if (permissions.size) manifest.permissions = ['sim.code', 'meta.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
   files['README.md'] = pluginReadme(project, meta, label);
-  return { manifest, files, ops, problems, warnings, script: !!bonds.script };
+  return { manifest, files, ops, problems, warnings, script: !!bonds.script || prep.length > 0 };
 }
 
 /**

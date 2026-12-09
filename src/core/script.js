@@ -33,12 +33,15 @@ export function simScript(rules) {
   const ammo = rules.ammo ?? [];
   // 只带出场的召唤物要用的 kit
   const generic = rules.generic ?? [];
-  const used = new Set(rules.summons.map((r) => r.token));
+  // 积木（通用解释器）放的召唤物也带上自己的 kit：技能、攻击倍率
+  const genericSummons = generic.filter((r) => r.act && r.act.t === 'summon');
+  const used = new Set([...rules.summons.map((r) => r.token), ...genericSummons.map((r) => r.act.token)]);
   const kits = Object.fromEntries(
     Object.entries(rules.kits ?? {}).filter(([id, k]) => used.has(id) && (k.skill || Math.abs(k.atkScale - 1) > 1e-9)),
   );
   const pierce = Object.values(kits).some((k) => k.skill?.pierce);
-  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds, ammo, generic, kits, ...(pierce ? { pierce: PIERCE_GRID } : {}) }, null, 2);
+  const genericGrow = genericSummons.some((r) => r.owner && r.owner.kind === 'bond' && (r.act.atkPerLayer > 0 || r.act.aspdPerLayer > 0));
+  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds, ammo, generic, kits, ...(genericGrow ? { genericGrow: true } : {}), ...(pierce ? { pierce: PIERCE_GRID } : {}) }, null, 2);
   return `// 由 Stronghold-Protocol-Editor 生成，请不要手动修改；要改请回到编辑器里修改工程。
 // 战斗开始时：达到盟约档位的玩家放召唤物、刮寒风；成员技能期间每消耗1发弹药触发的效果。
 const RULES = ${data};
@@ -46,14 +49,46 @@ const RULES = ${data};
 export default function setup(sp) {
   sp.content.register({
     install(battle) {
-      // 积木写的、上面这几段以外的效果：通用解释器（src/core/rules/runtimeBattle.js）
-      if (RULES.generic.length) installRules(battle, RULES);
       /** 放到场上的召唤物：{ unit, ps, token, skill, pool }（pool：弹药条里的弹药） */
       const placed = [];
       /** 随层数提升属性的召唤物：{ unit, ps, rule } */
       const growing = [];
       /** 叠过攻击力的成员：增益的 key */
       const boosted = new Set();
+
+      // 积木写的、下面这几段以外的效果：通用解释器（src/core/rules/runtimeBattle.js）。
+      // 它放的召唤物和盟约的「战斗开始时出现召唤物」一样：带技能和攻击倍率、随层数成长、有自己的弹药条
+      if (RULES.generic.length) {
+        installRules(battle, RULES, {
+          spawn(ps, act) {
+            const cfg = RULES.kits[act.token] || null;
+            const st = { unit: null, ps, token: act.token, skill: cfg && cfg.skill, pool: 0 };
+            return { st, opts: cfg ? { kit: kitFor(cfg, st) } : null };
+          },
+          onSummon(ps, act, u, extra, rule) {
+            const st = extra.st;
+            const owner = (rule && rule.owner) || {};
+            // 「本盟约任意成员」的开启条件只对盟约的效果有意义；策略、特质放的召唤物看自己
+            const ref = owner.kind === 'bond' ? { bond: owner.bond, core: !!owner.core } : null;
+            st.unit = u;
+            placed.push(st);
+            if (st.skill && u.skill) watchTrigger(battle, st, ref);
+            if (ref && (act.atkPerLayer > 0 || act.aspdPerLayer > 0)) {
+              const g = { unit: u, ps, rule: { bond: ref.bond, grow: { atk: act.atkPerLayer || 0, aspd: act.aspdPerLayer || 0 } } };
+              growing.push(g);
+              grow(battle, g);
+            }
+          },
+          refill(u, n) {
+            for (const st of placed) {
+              if (st.unit !== u || !st.skill || st.skill.kind !== 'ammo') continue;
+              addPool(st, n);
+              return true;
+            }
+            return false;
+          },
+        });
+      }
 
       battle.on('battleStart', () => {
         for (const ps of battle.players) {
@@ -100,7 +135,7 @@ export default function setup(sp) {
         }
       }, { once: true });
 
-      if (RULES.summons.some((r) => r.grow)) {
+      if (RULES.summons.some((r) => r.grow) || RULES.genericGrow) {
         battle.on('bondLayersChanged', ({ playerId, bondId }) => {
           for (const g of growing) if (g.ps.playerId === playerId && g.rule.bond === bondId && g.unit.alive) grow(battle, g);
         });
@@ -123,15 +158,7 @@ export default function setup(sp) {
             if (rule.refill) {
               for (const st of placed) {
                 if (st.ps !== ps || st.token !== rule.refill.token || !st.unit.alive) continue;
-                if (rule.refill.ammo > 0 && st.skill && st.skill.kind === 'ammo') {
-                  st.pool += rule.refill.ammo;
-                  const sk = st.unit.skill;
-                  // 技能正在打：多出来的弹药够几次攻击，就加几次（弹药条跟着变长）
-                  if (sk && sk.active) {
-                    const want = Math.floor(st.pool / st.skill.perAttack);
-                    if (want > sk.ammoLeft) sk.addAmmo(want - sk.ammoLeft);
-                  }
-                }
+                if (rule.refill.ammo > 0 && st.skill && st.skill.kind === 'ammo') addPool(st, rule.refill.ammo);
                 if (rule.refill.sp > 0 && st.unit.skill) st.unit.skill.gainSp(rule.refill.sp, 'bond');
               }
             }
@@ -257,13 +284,23 @@ function kitFor(cfg, st) {
   return kit;
 }
 
-/** 技能的开启条件：自己（或盟约任意成员）的攻击范围内有敌人；弹药型技能还要弹药够打一次。 */
+/** 技能的开启条件：自己（或盟约任意成员）的攻击范围内有敌人；弹药型技能还要弹药够打一次。rule 为空时（策略、特质放的）只看自己。 */
 function watchTrigger(battle, st, rule) {
   const k = st.skill;
   st.unit.skill.addTriggerRange(() => {
     if (k.kind === 'ammo' && st.pool + k.ammo < k.perAttack) return [];
-    return k.trigger === 'members' ? membersOf(battle, st.ps, rule) : [st.unit];
+    return k.trigger === 'members' && rule ? membersOf(battle, st.ps, rule) : [st.unit];
   });
+}
+
+/** 给召唤物的弹药条补 n 发：技能正在打时，多出来的弹药够几次攻击就加几次（弹药条跟着变长）。 */
+function addPool(st, n) {
+  st.pool += n;
+  const sk = st.unit.skill;
+  if (sk && sk.active) {
+    const want = Math.floor(st.pool / st.skill.perAttack);
+    if (want > sk.ammoLeft) sk.addAmmo(want - sk.ammoLeft);
+  }
 }
 
 /** 这名玩家半场的列（多人时只用自己那一半）。 */

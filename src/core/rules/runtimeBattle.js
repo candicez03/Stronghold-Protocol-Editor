@@ -11,7 +11,10 @@
 /**
  * @param {any} battle 原版的 Battle
  * @param {{ generic: any[] }} RULES
- * @param {{ onSummon?: (ps: any, rule: any, unit: any) => void }} [hooks] 召唤物放到场上后（给 script.js 接技能、成长用）
+ * @param {{ spawn?: (ps: any, act: any, rule: any) => ({ opts?: any } | null), onSummon?: (ps: any, act: any, unit: any, extra: any, rule: any) => void,
+ *   refill?: (unit: any, n: number) => boolean }} [hooks]
+ *   spawn：放召唤物前要交给引擎的东西（kit：技能、攻击倍率）；onSummon：放到场上后（接技能的开启条件、随层数成长）；
+ *   refill：给召唤物补弹药时先交给 script.js（召唤物的弹药条），返回 true 就不再按干员的办法补
  */
 export function installRules(battle, RULES, hooks) {
   const rules = (RULES && RULES.generic) || [];
@@ -299,7 +302,10 @@ export function installRules(battle, RULES, hooks) {
       }
       case 'refill': {
         const v = Math.floor(value(a.value, ctx));
-        for (const u of list()) if (u.skill && u.skill.active && u.skill.addAmmo && v > 0) u.skill.addAmmo(v);
+        for (const u of list()) {
+          if (v <= 0 || (h.refill && h.refill(u, v))) continue;
+          if (u.skill && u.skill.active && u.skill.addAmmo) u.skill.addAmmo(v);
+        }
         return;
       }
       case 'shield': {
@@ -331,11 +337,12 @@ export function installRules(battle, RULES, hooks) {
         tiles.sort((x, y) => x[2] - y[2] || x[0] - y[0] || x[1] - y[1]);
         for (const t of tiles) {
           if (left <= 0) break;
-          const u = battle.spawnToken(ps.playerId, a.token, t[0], t[1], { dir: ps.dir });
+          const extra = h.spawn ? h.spawn(ps, a, rule) : null;
+          const u = battle.spawnToken(ps.playerId, a.token, t[0], t[1], Object.assign({ dir: ps.dir }, extra && extra.opts));
           if (!u) continue;
           left--;
           tokenLinks.push(u);
-          if (h.onSummon) h.onSummon(ps, a, u);
+          if (h.onSummon) h.onSummon(ps, a, u, extra, rule);
         }
         return;
       }

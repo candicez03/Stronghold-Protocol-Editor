@@ -1,0 +1,121 @@
+// 商店和自选（roster.js）、「开启技能时弹药量提升」效果、官方盟约数值按档位分组。
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord } from '../src/core/roster.js';
+import { normalizeBond, effectText, checkEffects, buildBonds, tierNumberKeys, EFFECT_KINDS } from '../src/core/bonds.js';
+import { simScript } from '../src/core/script.js';
+
+const piece = (chessId, charId, o = {}) => ({ chessId, baseId: chessId, charId, name: charId, tier: 3, isDiy: false, isGolden: false, visible: true, status: { phase: 2, level: 1, skillLevel: 4, equipLevel: 0 }, bonds: [], ...o });
+const golden = (chessId, charId, o = {}) => piece(chessId, charId, { isGolden: true, status: { phase: 2, level: 60, skillLevel: 7, equipLevel: 1 }, ...o });
+
+function tables() {
+  return {
+    chess: {
+      a1: piece('a1', 'char_shop', { goldenId: 'b1', upgradeChessId: 'b1' }),
+      b1: golden('b1', 'char_shop'),
+    },
+    backups: {
+      units: { char_diy: { forms: { '2/1/4/0': { stats: { atk: 999 } } } }, char_other: { forms: {} } },
+      tokens: {},
+      diy: { ownedPool: ['char_diy', 'char_other'], operators: { char_diy: { name: '自选甲', bonds: [] }, char_other: { name: '自选乙', bonds: [] }, char_nodata: { name: '没资料' } } },
+    },
+    bonds: { lateranoShip: {} },
+    garrisons: { g1: {} },
+    tokens: {},
+  };
+}
+
+/** 别的期：char_diy 在商店里，带一个召唤物 */
+const source = (c) =>
+  c === 'char_diy'
+    ? {
+        version: 'v2',
+        label: '第二期',
+        normal: piece('s_a', 'char_diy', { goldenId: 's_b', upgradeChessId: 's_b', bonds: ['lateranoShip', 'gone'], garrisonIds: ['g1', 'g9'], tokens: ['token_x1'], skills: [{ overrideTokenKey: 'token_x1' }], backup: { charId: 'char_csnipe', skillIndex: 2 }, chessType: 'NORMAL' }),
+        elite: golden('s_b', 'char_diy', { baseId: 's_a', tokens: ['token_x1'], chessType: 'NORMAL' }),
+        tokens: { token_x1: { tokenId: 'token_x1', variants: { s_a: { atk: 1 }, s_b: { atk: 2 } } } },
+      }
+    : null;
+
+test('没有改动时就是官方数据', () => {
+  const t = tables();
+  const out = applyRoster({ pluginId: 'p', roster: undefined }, t, source);
+  assert.equal(out.chess, t.chess);
+  assert.equal(out.backups, t.backups);
+  assert.deepEqual(out.ops, []);
+});
+
+test('从商店撤下、加进商店（照着别的期，改名召唤物、按这一期的练度和属性）、改自选池', () => {
+  const t = tables();
+  const official = { inShop: (c) => c === 'char_shop', inPool: (c) => ['char_diy', 'char_other'].includes(c) };
+  let p = { pluginId: 'my-pack' };
+  p = setRoster(p, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false } }, official);
+  // 和官方一样的设置不记；null 恢复官方
+  p = setRoster(p, { diy: { char_other: true } }, official);
+  assert.deepEqual(p.roster, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false } });
+  const out = applyRoster(p, t, source);
+  assert.deepEqual(out.problems, []);
+  // 撤下：普通棋子打上 isHidden
+  assert.equal(out.chess.a1.isHidden, true);
+  assert.equal(isShopRecord(out.chess.a1), false);
+  assert.deepEqual(out.ops.find((o) => o.id === 'a1'), { op: 'set', file: 'chess', id: 'a1', path: ['isHidden'], value: true });
+  // 加进商店
+  const ids = rosterChessIds('my-pack', 'char_diy');
+  assert.deepEqual(ids, { normal: 'chess_x_my_pack_diy_a', elite: 'chess_x_my_pack_diy_b' });
+  const n = out.chess[ids.normal];
+  assert.equal(isShopRecord(n), true);
+  assert.equal(n.chessType, 'PRESET');
+  assert.equal(n.backup.charId, 'char_diy', '特许棋子的补位是自己');
+  assert.equal(n.goldenId, ids.elite);
+  assert.equal(n.upgradeChessId, ids.elite);
+  assert.equal(out.chess[ids.elite].baseId, ids.normal);
+  assert.deepEqual(n.bonds, ['lateranoShip'], '这一期没有的盟约去掉');
+  assert.deepEqual(n.garrisonIds, ['g1']);
+  assert.deepEqual(n.stats, { atk: 999 }, '这一期有这个练度的资料时用这一期的属性');
+  assert.deepEqual(n.tokens, ['token_x_my_pack_x1']);
+  assert.equal(n.skills[0].overrideTokenKey, 'token_x_my_pack_x1');
+  assert.deepEqual(Object.keys(out.tokens.token_x_my_pack_x1.variants), [ids.normal, ids.elite]);
+  const adds = out.ops.filter((o) => o.op === 'add').map((o) => `${o.file}/${o.id}`);
+  assert.deepEqual(adds, [`chess/${ids.normal}`, `chess/${ids.elite}`, 'tokens/token_x_my_pack_x1']);
+  // 自选池整个替换
+  assert.deepEqual(out.backups.diy.ownedPool, ['char_other']);
+  assert.deepEqual(out.ops.at(-1), { op: 'set', file: 'backups', path: ['diy', 'ownedPool'], value: ['char_other'] });
+  assert.deepEqual(out.added.char_diy.from, '第二期');
+});
+
+test('加不进去的情况会说明原因', () => {
+  const t = tables();
+  const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_nowhere: true }, diy: { char_nodata: true } }) }, t, source);
+  assert.equal(out.problems.length, 2);
+  assert.match(out.problems[0].message, /哪一期的商店里都没有/);
+  assert.match(out.problems[1].message, /完整资料/);
+});
+
+test('开启弹药型技能时弹药量提升：文字、检查、脚本规则', () => {
+  assert.ok(EFFECT_KINDS.ammoGain);
+  const b = normalizeBond({ key: 'b1', name: '拉特兰', thresholds: [3, 6], members: ['c'], effects: [{ tier: 1, kind: 'ammoGain', base: 0.05, perLayer: 0.015 }] });
+  const e = b.effects[0];
+  assert.equal(effectText(e, undefined, undefined, '拉特兰'), '【拉特兰】干员开启弹药型技能时，获得的弹药量+5%，【拉特兰】每有1层再+1.5%');
+  const at = (section, message) => ({ section, message });
+  assert.deepEqual(checkEffects([e], [3, 6], { items: {} }, at, '拉特兰').problems, []);
+  assert.equal(checkEffects([{ ...e, base: 0, perLayer: 0 }], [3, 6], { items: {} }, at, '拉特兰').problems.length, 1);
+  assert.equal(checkEffects([{ ...e, base: 6 }], [3, 6], { items: {} }, at, '拉特兰').problems.length, 1);
+  const built = buildBonds(
+    { pluginId: 'p', bonds: [b] },
+    { chess: { a: piece('a', 'c') }, backups: { diy: { operators: {}, ownedPool: [] }, units: {} }, items: {}, bonds: {} },
+  );
+  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.script.ammo, [{ bond: 'bond_x_p_b1', tier: 1, core: false, gain: { base: 0.05, perLayer: 0.015 } }]);
+  const js = simScript({ summons: [], winds: [], ammo: built.script.ammo, kits: {} });
+  assert.match(js, /battle\.on\('skillStart'/);
+  assert.match(js, /addAmmo\(n - skill\.ammoLeft\)/);
+});
+
+test('官方盟约的数值按说明里写在哪一档分组（拉特兰：弹药量在 3 人档，攻击力在 6 人档）', () => {
+  const record = {
+    thresholds: [3, 6],
+    effectDesc: '【拉特兰】干员开启技能时获得的弹药量+{0:0%}（受层数影响）\n<在场6名不同【拉特兰】干员>任意【拉特兰】干员每消耗1发弹药，全体【拉特兰】干员攻击力+4%，至多+200%',
+    bb: { base_ammo_percent: 0.05, ammo_percent_per_stack: 0.015, power_bond_char_cnt: 6, atk_per_consume: 0.04, max_atk_for_consume: 2 },
+  };
+  assert.deepEqual(tierNumberKeys(record), { 1: ['base_ammo_percent', 'ammo_percent_per_stack'], 2: ['atk_per_consume', 'max_atk_for_consume'] });
+});

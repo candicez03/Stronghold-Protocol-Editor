@@ -31,7 +31,9 @@ export function changeCount(project) {
     (project.summons?.length ?? 0) +
     (project.traits?.length ?? 0) +
     (project.joins?.length ?? 0) +
-    (project.bondAddons?.length ?? 0)
+    (project.bondAddons?.length ?? 0) +
+    Object.keys(project.roster?.shop ?? {}).length +
+    Object.keys(project.roster?.diy ?? {}).length
   );
 }
 

@@ -7,10 +7,12 @@
 //
 // 只监听本机（HOST=127.0.0.1）：朋友一律从开房的网关（gateway.js）进来，网关会挡住原版的插件工作室。
 //
-// 子进程用编辑器自己的运行时（process.execPath + ELECTRON_RUN_AS_NODE），用户不需要另装 Node.js。
+// 子进程用真正的 Node（runtime.js：安装包自带一份，用户不需要另装）。不能用 Electron 冒充：原版的沙箱子进程会丢掉
+// ELECTRON_RUN_AS_NODE，脚本插件就进不了房间。
 import fs from 'node:fs';
 import path from 'node:path';
 import { readLines, spawnScript, stopTree } from './proc.js';
+import { describeRuntime, findNode, requiredMajor } from './runtime.js';
 
 /** @typedef {'stopped'|'starting'|'running'|'external'|'error'} GameStatus */
 
@@ -52,6 +54,8 @@ export class GameServer {
     /** @type {string[]} */
     this.lines = [];
     this.root = null;
+    /** @type {import('./runtime.js').NodeRuntime | null} 自己启动时用的 Node */
+    this.runtime = null;
     this.lastOutput = 0;
     /** @type {Promise<void>} */
     this.settled = Promise.resolve();
@@ -68,7 +72,17 @@ export class GameServer {
 
   /** 给界面看的状态。 */
   info() {
-    return { status: this.status, url: this.url, port: this.port, error: this.error, log: this.lines.slice(-40) };
+    const rt = this.child || this.status === 'running' ? this.runtime : null;
+    return {
+      status: this.status,
+      url: this.url,
+      port: this.port,
+      error: this.error,
+      log: this.lines.slice(-40),
+      runtime: rt ? describeRuntime(rt) : null,
+      // 找不到真正的 Node，退回了 Electron：脚本插件进不了房间
+      runtimeWarning: rt && !rt.ok ? '没有找到 Node.js（22 以上），游戏用的是编辑器内置的运行时：用到脚本的插件（召唤物、改官方盟约的效果等）会进不了房间。装一个 Node.js 再重启游戏，或者用安装包版的编辑器（自带 Node）。' : null,
+    };
   }
 
   remember(line) {
@@ -103,9 +117,13 @@ export class GameServer {
     this.lines = [];
     const launcher = path.join(root, 'scripts', 'launch.mjs');
     const args = fs.existsSync(launcher) ? [launcher, '--no-setup'] : [path.join(root, 'server', 'index.js')];
+    this.runtime = findNode({ minMajor: requiredMajor(root) });
+    this.remember(`用${describeRuntime(this.runtime)}启动原版`);
     const child = spawnScript(args, {
       cwd: root,
-      env: { HOST: '127.0.0.1', ...this.extraEnv, PORT: String(this.port), SP_NO_BROWSER: '1', SP_PLUGIN_SCRIPTS: 'sandbox' },
+      runtime: this.runtime,
+      // 测试模式：可以开测试房间（对局里按 ` 打开测试面板，给干员、叠层数），试插件要用。只监听本机时原版才允许
+      env: { HOST: '127.0.0.1', SP_TEST_MODE: '1', ...this.extraEnv, PORT: String(this.port), SP_NO_BROWSER: '1', SP_PLUGIN_SCRIPTS: 'sandbox' },
     });
     this.child = child;
     this.lastOutput = Date.now();

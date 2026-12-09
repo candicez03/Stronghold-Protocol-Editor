@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEditor } from '../src/server/app.js';
 import {
-  TRAIT_KINDS, kindsFor, newTraitEffect, normalizeTrait, traitEffectText, officialSample, checkTrait, checkJoin, buildTraits,
+  TRAIT_KINDS, kindsFor, newTraitEffect, normalizeTrait, traitEffectText, officialSample, borrowedSample, checkTrait, checkJoin, buildTraits,
   setTrait, removeTrait, setJoin, traitGarrisonId,
 } from '../src/core/traits.js';
 import { newProject } from '../src/core/project.js';
@@ -88,6 +88,36 @@ test('照着官方做：克隆的底子要同时机、同 effectKey，而且没�
   assert.equal(officialSample('prepEnd.neighbor', c.garrisons, { dir: 'front', conditionkey: 'y' }), 'g_pos_a');
   assert.equal(officialSample('prepStart.bond', c.garrisons, { bond: 'x', conditionkey: 'y' }), null);
   assert.equal(officialSample('gain.funds', c.garrisons, {}), null);
+});
+
+test('这一期没有的官方特质从别的期借：提示一句，插件里整条照抄（不用 base）', () => {
+  const c = ctx();
+  // 这一期没有休整期结束时的特质
+  const fin = Object.fromEntries(Object.entries(c.garrisons).filter(([, g]) => g.eventType === 'SERVER_PREP_FIN'));
+  for (const id of Object.keys(fin)) delete c.garrisons[id];
+  const p0 = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
+  const effect = { ...newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' }), normal: { count: 5 }, elite: { count: 9 } };
+  const p = setTrait(p0, 'char_b', { effects: [effect] });
+  // 别的期也没有：不能导出
+  assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有「休整期结束时·.*」这种官方特质，用不了/);
+  // 别的期有：照着做
+  c.otherGarrisons = [{ label: '第二期', garrisons: {} }, { label: '第一期', garrisons: fin }];
+  assert.equal(borrowedSample('prepEnd.bond', c.otherGarrisons, { bond: 'x', conditionkey: 'y' }).label, '第一期');
+  const check = checkTrait(p.traits[0], c);
+  assert.deepEqual(check.problems, []);
+  assert.match(check.warnings.map((x) => x.message).join(), /照着第一期的官方特质做/);
+  const out = buildTraits(p, c);
+  assert.deepEqual(out.problems, []);
+  const entry = out.entries.find((e) => e.id === traitGarrisonId('my-plug', 'char_b', effect.id, 'normal'));
+  assert.equal(entry.base, undefined);
+  assert.equal(entry.value.garrisonId, entry.id);
+  assert.equal(entry.value.eventType, 'SERVER_PREP_FIN');
+  assert.equal(entry.value.effectKey, 'SERVER_ADD_BOND');
+  assert.deepEqual(entry.value.bb, { count: 5 });
+  assert.equal(entry.value.bbStr.bond, 'lateranoShip');
+  assert.deepEqual(entry.value.owners, ['b1']);
+  // 别的期的数据没有被改
+  assert.deepEqual(fin.g_fin_a.bb, { count: 4 });
 });
 
 test('检查：自选干员不能用官方特质；没选盟约、装备，数值越界，干员不存在', () => {

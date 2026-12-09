@@ -8,10 +8,13 @@ import { EffectsEditor, Issues, useBondOptions } from './bonds.js';
 const html = htm.bind(h);
 
 /**
- * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
+ * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void,
+ *   fields?: any[], renderField?: (field: any) => any, recordRev?: any }} props
  *   focusKey：要跳到的部分（addon、addon-desc）；这一部分比记录晚读到，读到以后再滚动
+ *   fields / renderField：这条官方记录的数值和画数值输入框的方法（和下面「数值」区是同一份，改了两边一起变）
+ *   recordRev：记录改过就变，用来重新读说明
  */
-export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon }) {
+export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], renderField = null, recordRev = null }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -19,7 +22,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const options = useBondOptions();
   useEffect(() => {
     api.bondAddon(bondId).then(setView).catch((e) => setError(e.message));
-  }, [bondId]);
+  }, [bondId, recordRev]);
   useEffect(() => {
     if (!view || !focusKey?.startsWith('addon')) return;
     const el = document.querySelector(`[data-section="${CSS.escape(focusKey)}"]`);
@@ -48,6 +51,8 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const a = view.addon;
   const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
   const toggleDrop = (tier) => save({ dropTiers: a.dropTiers.includes(tier) ? a.dropTiers.filter((t) => t !== tier) : [...a.dropTiers, tier] });
+  // 这一档用到的数值：只取 bb 本身那一份（buffs 里的副本会一起改）
+  const tierFields = (t) => t.keys.map((k) => fields.find((f) => f.bbKey === k && f.path[0] === 'bb')).filter(Boolean);
   const tierTop = (tier) => {
     const t = view.tiers[tier - 1];
     if (!t || !t.official.length) return null;
@@ -55,6 +60,11 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
     return html`<div class=${`official-tier${dropped ? ' dropped' : ''}`}>
       <span class="muted small">官方效果：</span>
       ${t.official.map((line) => html`<p class="small">${line}</p>`)}
+      ${!dropped && renderField && tierFields(t).length > 0 &&
+      html`<div class="field-table compact">
+        <div class="field-row head muted small"><div>官方数值（可以直接改）</div><div class="official">官方值</div><div>当前值</div><div></div></div>
+        ${tierFields(t).map((f) => renderField(f))}
+      </div>`}
       ${t.droppable
         ? html`<span class="input-row">
             <label class="choice inline"><input type="radio" checked=${!dropped} onChange=${() => dropped && toggleDrop(tier)} />保留</label>

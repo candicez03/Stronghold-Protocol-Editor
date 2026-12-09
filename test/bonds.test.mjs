@@ -19,9 +19,9 @@ const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 function tables() {
   return {
     chess: {
-      a1: { chessId: 'a1', charId: 'char_a', isDiy: false, bonds: ['testShip'] },
+      a1: { chessId: 'a1', charId: 'char_a', tier: 1, isDiy: false, bonds: ['testShip'] },
       a2: { chessId: 'a2', charId: 'char_a', isDiy: false, isGolden: true, bonds: ['testShip'] },
-      b1: { chessId: 'b1', charId: 'char_b', isDiy: false, bonds: [] },
+      b1: { chessId: 'b1', charId: 'char_b', tier: 1, isDiy: false, bonds: [] },
       d1: { chessId: 'd1', charId: null, isDiy: true, bonds: [] },
     },
     backups: { units: { char_c: {} }, diy: { operators: { char_c: { name: '丙' }, char_d: { name: '丁' } } } },

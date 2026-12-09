@@ -106,19 +106,118 @@ test('改数值：输入、校验、改动清单、恢复官方值', { skip }, a
   }
 });
 
+test('商店和自选：撤下商店干员、加入别的期的干员、打开自选、恢复官方', { skip }, async () => {
+  // 测试数据：「丙」只在演示上半的商店里卖，演示下半（默认）只能自选
+  const game = path.join(tmp, 'game-roster');
+  fs.cpSync(FIXTURE, game, { recursive: true });
+  // 每个棋子带上练度（新棋子的练度照这一期同阶的干员）
+  const status = (golden) => (golden ? { phase: 1, level: 50, skillLevel: 7, equipLevel: 0 } : { phase: 1, level: 1, skillLevel: 4, equipLevel: 0 });
+  for (const rel of ['data/chess.json', 'data/versions/demo-b/chess.json']) {
+    const file = path.join(game, rel);
+    const chess = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const rec of Object.values(chess)) rec.status = status(rec.isGolden);
+    if (rel === 'data/chess.json') {
+      chess.chess_c_1 = { chessId: 'chess_c_1', name: '丙', isGolden: false, bonds: ['testShip'], charId: 'char_c', nationId: 'laterano', tier: 1, isDiy: false, upgradeChessId: 'chess_c_2', status: status(false) };
+      chess.chess_c_2 = { ...chess.chess_c_1, chessId: 'chess_c_2', isGolden: true, upgradeChessId: null, status: status(true) };
+    }
+    fs.writeFileSync(file, JSON.stringify(chess, null, 1));
+  }
+  const t = await open('roster', { gameDir: game });
+  const { page } = t;
+  try {
+    await newProject(page, '商店测试');
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    await page.getByRole('button', { name: '商店和自选…' }).click();
+    const shop = page.locator('section[data-section="shop"]');
+    await shop.locator('.roster-row', { hasText: '乙' }).waitFor();
+
+    // 撤下「乙」
+    await shop.locator('label.roster-row', { hasText: '乙' }).locator('input[type=checkbox]').click();
+    await shop.locator('label.roster-row', { hasText: '乙' }).getByText('已撤下').waitFor();
+    // 把演示上半的「丙」加进商店
+    await shop.locator('summary', { hasText: '把别的期商店里的干员加进来（1）' }).click();
+    await shop.locator('.roster-row', { hasText: '来自演示上半' }).getByRole('button', { name: '加进商店' }).click();
+    await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
+    // 「丙」能打开自选（有完整资料），「丁」没有资料不能选
+    const diy = page.locator('section[data-section="diy"]');
+    await diy.locator('.roster-row', { hasText: '丙' }).locator('input[type=checkbox]').click();
+    await diy.locator('.roster-row', { hasText: '丙' }).getByText('也在商店里').waitFor();
+    assert.equal(await diy.locator('.roster-row', { hasText: '丁' }).locator('input[type=checkbox]').isDisabled(), true);
+
+    const saved = await t.api('GET', 'roster');
+    assert.deepEqual(saved.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['shop', 'char_c', true], ['diy', 'char_c', true]]);
+    assert.deepEqual(Object.keys(saved.added), ['char_c']);
+    await page.getByRole('button', { name: /改动清单\s*3/ }).waitFor();
+    await page.getByRole('button', { name: /改动清单/ }).click();
+    await page.locator('ul.changes li', { hasText: '商店和自选' }).waitFor();
+    await page.locator('aside.panel header button').click();
+
+    assert.deepEqual(saved.problems, []);
+    assert.equal(saved.shop.find((o) => o.charId === 'char_c')?.inShop, true);
+
+    await page.getByRole('button', { name: '全部恢复成官方' }).click();
+    await page.getByRole('button', { name: /改动清单\s*0/ }).waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('导出的检查结果过时了：改完再打开导出，自动重新检查', { skip }, async () => {
+  const t = await open('export-stale');
+  const { page } = t;
+  let exports = 0;
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/export')) exports += 1;
+  });
+  try {
+    await newProject(page, '重新检查');
+    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.locator('aside.panel .ok-box, aside.panel .error-box, aside.panel .error').first().waitFor();
+    assert.equal(exports, 1);
+    await page.locator('aside.panel header button').click();
+    // 没改过：再打开不会重新检查
+    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.locator('aside.panel header button').waitFor();
+    assert.equal(exports, 1);
+    await page.locator('aside.panel header button').click();
+    // 改一个数，再打开就重新检查
+    await page.getByRole('button', { name: '敌人', exact: true }).click();
+    await page.locator('.sidebar button.row').first().click();
+    const input = page.locator(`[data-field='["stats","maxHp"]'] input`).first();
+    await input.fill('1500');
+    await input.press('Enter');
+    await page.getByRole('button', { name: /改动清单\s*1/ }).waitFor();
+    const rerun = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/export'));
+    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await rerun;
+    await page.waitForFunction(() => !document.body.textContent.includes('正在重新导出并检查'));
+    await page.locator('aside.panel .ok-box, aside.panel .error-box, aside.panel .error').first().waitFor();
+    assert.equal(exports, 2);
+    assert.equal(await page.getByText('检查以后工程又改过').count(), 0);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('工程设置：作者、许可证、反馈地址；错误的地址提示；导出提醒没填作者能跳过去', { skip }, async () => {
   const t = await open('settings');
   const { page } = t;
   try {
     await newProject(page, '设置测试');
     await page.getByRole('button', { name: '工程设置' }).click();
+    // 没有「保存」键：改完（离开输入框）就自动保存，出错在原地说明
+    assert.equal(await page.locator('.settings').getByRole('button', { name: '保存' }).count(), 0);
     await page.getByPlaceholder('你的网名或 GitHub 账号').fill('小明，xiaohong');
+    await page.getByPlaceholder('你的网名或 GitHub 账号').blur();
+    await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     await page.getByPlaceholder('https://…（可以不填）').fill('ftp://x');
-    await page.getByRole('button', { name: '保存' }).click();
-    await page.locator('.settings .error').getByText(/http/).waitFor();
+    await page.getByPlaceholder('https://…（可以不填）').blur();
+    await page.locator('.settings .error').getByText(/http/).first().waitFor();
     await page.getByPlaceholder('https://…（可以不填）').fill('https://example.com/me');
-    await page.getByRole('button', { name: '保存' }).click();
-    await page.getByText('已保存').waitFor();
+    await page.getByPlaceholder('https://…（可以不填）').blur();
+    await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     const state = await t.api('GET', 'state');
     assert.deepEqual(state.project.authors, ['小明', 'xiaohong']);
     assert.equal(state.project.license, 'CC-BY-4.0');
@@ -247,9 +346,15 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     const addon = page.locator('section[data-section="addon"]');
     const six = addon.locator('.tier', { hasText: '6 人时' });
     await six.getByText('官方效果：').waitFor();
+    // 每档的官方数值就在档位下面，可以直接改（6 人档的 4%、200% 归 6 人档，其余归第一档）
+    const first = addon.locator('.tier').first();
+    await first.locator(`[data-field='["bb","base_ammo_percent"]']`).waitFor();
+    await six.locator(`[data-field='["bb","atk_per_consume"]']`).waitFor();
+    assert.equal(await first.locator(`[data-field='["bb","atk_per_consume"]']`).count(), 0);
     // 单选框等保存完才变：用点击，再等页面变成「去掉」
     await six.getByLabel('去掉（换成下面的新效果）').click();
     await addon.locator('.official-tier.dropped').waitFor();
+    assert.equal(await six.locator(`[data-field='["bb","atk_per_consume"]']`).count(), 0);
     const addEffect = (label) => six.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label });
     await addEffect('战斗开始时出现召唤物');
     const spawnRow = six.locator('.effect-row').first();
@@ -502,7 +607,7 @@ test('朋友建议页：朋友提建议 → 房主的待批准 → 标记已处�
   }
 });
 
-test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → 原版检查通过', { skip: skip || (GAME ? false : '没有设置 SP_GAME_DIR'), timeout: 300_000 }, async () => {
+test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤物 + 新拉特兰盟约（开技能弹药量提升）→ 导出 → 原版检查（含进房间）通过', { skip: skip || (GAME ? false : '没有设置 SP_GAME_DIR'), timeout: 300_000 }, async () => {
   const t = await open('full', { gameDir: GAME });
   const { page } = t;
   let pluginDir = null;
@@ -510,9 +615,26 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await newProject(page, '界面完整流程');
     await page.getByRole('button', { name: '工程设置' }).click();
     await page.getByPlaceholder('你的网名或 GitHub 账号').fill('ui-test');
-    await page.getByRole('button', { name: '保存' }).click();
-    await page.getByText('已保存').waitFor();
+    await page.getByPlaceholder('你的网名或 GitHub 账号').blur();
+    await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     await page.locator('.panel header button', { hasText: '✕' }).click();
+
+    // 默认的一期（第三期下半）没有拉特兰盟约：先把别的期商店里的拉特兰干员放回商店
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    await page.getByRole('button', { name: '商店和自选…' }).click();
+    const shop = page.locator('section[data-section="shop"]');
+    await shop.locator('.roster-row').first().waitFor();
+    await page.locator('article.roster select').first().selectOption({ label: '拉特兰' });
+    const addBtn = shop.getByRole('button', { name: '加进商店' });
+    await addBtn.first().waitFor();
+    const toAdd = await addBtn.count();
+    assert.ok(toAdd >= 4, `能放回商店的拉特兰干员：${toAdd}`);
+    for (let left = toAdd; left > 0; left--) {
+      await addBtn.first().click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('section[data-section="shop"] button')].filter((b) => b.textContent === '加进商店').length < n, left);
+    }
+    assert.equal(await shop.locator('.chip', { hasText: /^照搬/ }).count(), toAdd);
+    assert.equal(await page.locator('article.roster .inline-issues li.problem').count(), 0);
 
     await page.getByRole('button', { name: '召唤物', exact: true }).click();
     await page.getByRole('button', { name: '＋ 新建召唤物' }).click();
@@ -541,8 +663,14 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await factions.selectOption({ index: lateran > 0 ? lateran : 1 });
     await page.getByRole('button', { name: '全部加入' }).click();
     await page.locator('section[data-section="members"] h3', { hasText: /成员（[1-9]/ }).waitFor();
+    // 放回商店的干员也算进来：凑得齐 6 人
+    const list = await t.api('GET', 'list?kind=bond');
+    const bond = await t.api('GET', `newbond?key=${list.rows.find((r) => r.id.startsWith('new:')).id.slice(4)}`);
+    assert.ok(bond.bond.members.length >= 6, `拉特兰成员：${bond.bond.members.length}`);
     const t3 = page.locator('.tier', { hasText: '3 人时' });
     await t3.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '成员属性提升' });
+    await t3.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '成员开启弹药型技能时，获得的弹药量提升（可随层数）' });
+    await page.getByText(/开启弹药型技能时，获得的弹药量\+5%，【拉特兰】每有1层再\+1\.5%/).first().waitFor();
     const t6 = page.locator('.tier', { hasText: '6 人时' });
     await t6.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '战斗开始时出现召唤物' });
     const pick = t6.locator('select', { has: page.locator('option', { hasText: '冰淇淋机' }) });

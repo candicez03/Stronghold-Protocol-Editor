@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { useAutoSave, SaveNote } from './autosave.js';
 import { ENTRANCES, HOST_PLACES, FRIEND_PLACES, WHO, guessHostPlace, recommend, shareText, guestUrl, fmtBytes, checkFrp } from './core/hosting.js';
 
 const html = htm.bind(h);
@@ -168,22 +169,29 @@ function Health({ health }) {
 
 function FrpForm({ frp, secure, act }) {
   const [form, setForm] = useState({ serverAddr: frp.serverAddr, serverPort: frp.serverPort, remotePort: frp.remotePort, publicUrl: frp.publicUrl, token: '' });
-  const [saved, setSaved] = useState(false);
   const problems = checkFrp(form);
-  const set = (k) => (ev) => {
-    setForm({ ...form, [k]: ev.currentTarget.value });
-    setSaved(false);
-  };
-  const save = () =>
-    act(async () => {
-      const out = await api.roomFrp({ ...form, token: form.token ? form.token : undefined });
-      setSaved(true);
-      setForm({ ...form, token: '' });
-      return out;
+  // 改完一项就存（填完整、没有问题时）；令牌存好以后清空输入框
+  const s = useAutoSave(async (next) => {
+    let failed = null;
+    await act(async () => {
+      try {
+        return await api.roomFrp({ ...next, token: next.token ? next.token : undefined });
+      } catch (err) {
+        failed = err;
+        throw err;
+      }
     });
+    if (failed) throw failed;
+    if (next.token) setForm((f) => ({ ...f, token: '' }));
+  });
+  const set = (k) => (ev) => setForm({ ...form, [k]: ev.currentTarget.value });
+  const commit = (k) => (ev) => {
+    const next = { ...form, [k]: ev.currentTarget.value };
+    if (!checkFrp(next).length) s.commit(next);
+  };
   const field = (k, label, props = {}) => html`<label class="field small">
     <span>${label}</span>
-    <input value=${form[k]} onInput=${set(k)} ...${props} />
+    <input value=${form[k]} onInput=${set(k)} onChange=${commit(k)} ...${props} />
     ${problems.find((p) => p.field === k) && form[k] !== '' && html`<span class="error">${problems.find((p) => p.field === k).message}</span>`}
   </label>`;
   return html`<div class="frp-form">
@@ -195,10 +203,7 @@ function FrpForm({ frp, secure, act }) {
     ${field('token', frp.hasToken ? '令牌（已保存，不改就留空）' : '令牌（frps 的 auth.token，没有就留空）', { type: 'password', autocomplete: 'off' })}
     ${field('publicUrl', '分享链接（可选：服务器配了域名或 https 时填，默认是 http://地址:对外端口/）')}
     <p class="muted small">${secure ? '令牌用系统钥匙串加密后保存在这台电脑上。' : '令牌保存在这台电脑的编辑器数据文件夹里（没有加密）。'}服务器上的 frps 要允许这个对外端口。</p>
-    <div class="actions">
-      <button onClick=${save} disabled=${problems.length > 0}>保存 frp 设置</button>
-      ${saved && html`<span class="small ok">已保存</span>`}
-    </div>
+    <${SaveNote} s=${s} idle=${problems.length ? '填完整、没有问题后会自动保存' : '改了会自动保存'} />
   </div>`;
 }
 

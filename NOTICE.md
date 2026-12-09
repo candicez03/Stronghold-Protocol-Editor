@@ -12,6 +12,8 @@ Copyright (C) 2026 Stronghold-Protocol-Editor contributors
 
 编辑器运行时会调用用户电脑上原版安装里的模块（例如插件校验），原版同样以 GPL-3.0-or-later 发布。本仓库和发布包不包含原版的任何文件。
 
+安装包里带了一份官方发布的 [Node.js](https://nodejs.org/)（MIT 许可证及其附带的第三方许可证，全文在安装包的 `resources/node/LICENSE`），用来运行原版游戏服务器。它不在本仓库里，打包时由 `scripts/fetch-node.mjs` 从 nodejs.org 下载，按固定的 SHA-256 校验。
+
 ### 附加许可（GPL-3.0 第 7 条）：导出的插件
 
 用编辑器做的插件属于做插件的人，不受编辑器的 GPL 约束：

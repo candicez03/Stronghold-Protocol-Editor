@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { useAutoSave, SaveNote } from './autosave.js';
 
 const html = htm.bind(h);
 
@@ -229,25 +230,22 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
 /** AI 设置：OpenAI 兼容接口的地址、模型、key。 */
 function AiSettings({ settings, onSaved }) {
   const [form, setForm] = useState({ baseUrl: settings.baseUrl, model: settings.model, apiKey: '' });
-  const [error, setError] = useState(null);
+  // 改完一项就存；key 存好以后清空输入框（不在页面上留着）
+  const s = useAutoSave(async (next) => {
+    onSaved(await api.saveAiSettings({ ...next, apiKey: next.apiKey ? next.apiKey : undefined }));
+    if (next.apiKey) setForm((f) => ({ ...f, apiKey: '' }));
+  });
   const set = (k) => (e) => setForm({ ...form, [k]: e.currentTarget.value });
-  const save = async () => {
-    try {
-      onSaved(await api.saveAiSettings({ ...form, apiKey: form.apiKey ? form.apiKey : undefined }));
-    } catch (err) {
-      setError(err.message);
-    }
-  };
+  const commit = (k) => (e) => s.commit({ ...form, [k]: e.currentTarget.value });
   return html`<div class="ai-settings">
     <p class="small muted">任何 OpenAI 兼容的接口都可以，包括本机跑的模型。点「直接让 AI 翻译」时，会把这个盟约的资料和你写的效果发给这里填的地址；不填也能用「复制任务包」。</p>
     <div class="chips">
-      ${settings.presets.map((p) => html`<button class="chip" onClick=${() => setForm({ ...form, baseUrl: p.baseUrl || form.baseUrl, model: p.model || (p.baseUrl ? '' : form.model) })}>${p.label}</button>`)}
+      ${settings.presets.map((p) => html`<button class="chip" onClick=${() => { const next = { ...form, baseUrl: p.baseUrl || form.baseUrl, model: p.model || (p.baseUrl ? '' : form.model) }; setForm(next); s.commit(next); }}>${p.label}</button>`)}
     </div>
-    <label class="field small"><span>接口地址（到 /v1 为止）</span><input value=${form.baseUrl} onInput=${set('baseUrl')} placeholder="https://api.example.com/v1" /></label>
-    <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} placeholder="服务商文档里写的模型名" /></label>
-    <label class="field small"><span>${settings.hasKey ? 'key（已保存，不改就留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} /></label>
+    <label class="field small"><span>接口地址（到 /v1 为止）</span><input value=${form.baseUrl} onInput=${set('baseUrl')} onChange=${commit('baseUrl')} placeholder="https://api.example.com/v1" /></label>
+    <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} onChange=${commit('model')} placeholder="服务商文档里写的模型名" /></label>
+    <label class="field small"><span>${settings.hasKey ? 'key（已保存，不改就留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} onChange=${commit('apiKey')} /></label>
     <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹里（没有加密）。'}</p>
-    ${error && html`<div class="error-box small">${error}</div>`}
-    <div class="actions"><button onClick=${save}>保存</button></div>
+    <${SaveNote} s=${s} />
   </div>`;
 }

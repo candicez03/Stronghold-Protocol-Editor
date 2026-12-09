@@ -356,12 +356,27 @@ export function officialSample(kind, garrisons, wanted) {
   return best?.garrisonId ?? null;
 }
 
+/**
+ * 这一期没有能照着做的官方特质时，从别的期借一条（整条照抄，作为插件里的新记录）。
+ * 原版按 eventType + effectKey 执行特质，和是哪一期无关。
+ * @param {{ label: string, garrisons: Record<string, any> }[]} others 别的期的特质表，按优先顺序
+ * @returns {{ label: string, record: any } | null}
+ */
+export function borrowedSample(kind, others, wanted) {
+  for (const o of others ?? []) {
+    const id = officialSample(kind, o.garrisons, wanted);
+    if (id) return { label: o.label, record: o.garrisons[id] };
+  }
+  return null;
+}
+
 // ---- 检查 ----
 
 /**
  * @typedef {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>,
- *   bonds: Record<string, any>, garrisons: Record<string, any>, newBonds: Map<string, string> }} TraitCtx
- *   newBonds：工程里新盟约的记录 id → 名字
+ *   bonds: Record<string, any>, garrisons: Record<string, any>, newBonds: Map<string, string>,
+ *   otherGarrisons?: { label: string, garrisons: Record<string, any> }[] }} TraitCtx
+ *   newBonds：工程里新盟约的记录 id → 名字；otherGarrisons：别的期的特质表（这一期没有的官方特质从这里借）
  */
 
 /** 这名干员在这份数据里是谁：商店干员（普通、精锐棋子）还是自选干员。 */
@@ -404,7 +419,11 @@ export function checkTrait(t, ctx) {
     }
     if (d.official) {
       const wanted = d.official.bbStr(e);
-      if (!officialSample(e.kind, ctx.garrisons, wanted)) problems.push(at('effects', `这个游戏版本没有${label}这种官方特质，用不了。`));
+      if (!officialSample(e.kind, ctx.garrisons, wanted)) {
+        const borrowed = borrowedSample(e.kind, ctx.otherGarrisons, wanted);
+        if (borrowed) warnings.push(at('effects', `这个游戏版本没有${label}这种官方特质，照着${borrowed.label}的官方特质做（插件里会带上这条特质的数据）。`));
+        else problems.push(at('effects', `这个游戏版本没有${label}这种官方特质，用不了。`));
+      }
     }
     for (const [k, spec] of Object.entries(d.nums)) {
       for (const which of ['normal', 'elite']) {
@@ -525,12 +544,14 @@ export function buildTraits(project, ctx, bondTraits = []) {
           const id = traitGarrisonId(project.pluginId, t.charId, e.id, which);
           const bbStr = d.official.bbStr(e);
           const owners = op.pieces.filter((r) => !!r.isGolden === (which === 'elite')).map((r) => r.chessId);
-          entries.push({
-            file: 'garrisons',
-            id,
-            base: officialSample(e.kind, ctx.garrisons, bbStr),
-            set: { desc: text.desc, descRaw: text.raw, bb: { ...e[which] }, bbStr, owners },
-          });
+          const set = { desc: text.desc, descRaw: text.raw, bb: { ...e[which] }, bbStr, owners };
+          const base = officialSample(e.kind, ctx.garrisons, bbStr);
+          if (base) entries.push({ file: 'garrisons', id, base, set });
+          else {
+            // 别的期借来的：整条照抄（数值、盟约、描述换成我们的）
+            const { record } = /** @type {{ record: any }} */ (borrowedSample(e.kind, ctx.otherGarrisons, bbStr));
+            entries.push({ file: 'garrisons', id, value: { ...structuredClone(record), ...set, garrisonId: id } });
+          }
           added[which].push(id);
         } else {
           const v = e[which];

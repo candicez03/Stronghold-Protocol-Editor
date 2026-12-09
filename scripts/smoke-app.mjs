@@ -3,7 +3,8 @@
 //   node scripts/smoke-app.mjs --app <应用的可执行文件> --game <原版目录> [--expect-version x.y.z]
 //
 // 检查：应用能启动、编辑器页面能打开、版本号对、认得原版；新建工程、改一个数值、导出并通过原版检查
-// （打包后的检查子进程能跑）；启动原版游戏服务器并能打开游戏；停止游戏；关掉应用。
+// （打包后的检查子进程能跑）；再导出一个脚本插件（召唤物 + 寒风），通过原版进房间时的检查（沙箱子进程里试运行脚本，
+// 要用安装包自带的真正的 Node 才能过）；启动原版游戏服务器并能打开游戏，用的是自带的 Node；停止游戏；关掉应用。
 // 数据目录放在带中文和空格的临时文件夹里。导出的测试插件最后会删掉。
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -70,7 +71,8 @@ function killApp() {
   } else app.kill('SIGTERM');
 }
 
-let pluginDir = null;
+/** @type {string[]} */
+const pluginDirs = [];
 let failed = false;
 try {
   let state = await waitFor('编辑器启动', () => call('GET', 'state'), 120_000);
@@ -107,11 +109,31 @@ try {
   step('新建工程、改了一个数值');
 
   const exported = await call('POST', 'export');
-  pluginDir = exported.dir ?? null;
+  if (exported.dir) pluginDirs.push(exported.dir);
   if (!exported.ok) throw new Error(`导出没有通过原版检查：${JSON.stringify(exported.problems ?? exported, null, 2)}`);
-  const readme = fs.readFileSync(path.join(pluginDir, 'README.md'), 'utf8');
+  const readme = fs.readFileSync(path.join(exported.dir, 'README.md'), 'utf8');
   if (!readme.includes('smoke-test')) throw new Error('插件 README 里没有作者');
   step('导出并通过原版检查（打包后的检查子进程能运行）');
+
+  // 脚本插件：新召唤物 + 新盟约（2 人档召唤一个、刮寒风）
+  await call('POST', 'projects', { name: '冒烟测试 脚本' });
+  await call('POST', 'project', { authors: 'smoke-test', license: 'CC0-1.0' });
+  const summon = (await call('POST', 'newsummon', { init: {} })).view.summon;
+  await call('POST', 'newsummon/update', { key: summon.key, patch: { name: '冒烟机', style: 'melee', stats: { maxHp: 1000, atk: 100 } } });
+  const opts = await call('GET', 'newbond/options');
+  const bond = (await call('POST', 'newbond', { init: {} })).view.bond;
+  await call('POST', 'newbond/update', {
+    key: bond.key,
+    patch: {
+      name: '冒烟测试', thresholds: [1, 2], members: [opts.shop[0].charId],
+      effects: [{ tier: 2, kind: 'summon', summon: summon.key, count: 1 }, { tier: 2, kind: 'coldWind', interval: 2, duration: 1 }],
+    },
+  });
+  const scripted = await call('POST', 'export');
+  if (scripted.dir) pluginDirs.push(scripted.dir);
+  if (!scripted.script) throw new Error('这个插件应该是脚本插件');
+  if (!scripted.ok) throw new Error(`脚本插件没有通过原版检查（含进房间时的检查）：${JSON.stringify(scripted.problems ?? scripted, null, 2)}`);
+  step('脚本插件导出，通过进房间时的检查（沙箱子进程能运行）');
 
   await call('POST', 'game/start');
   const g = await waitFor('游戏服务器启动', async () => {
@@ -122,6 +144,8 @@ try {
   const home = await fetch(g.url.replace('localhost', '127.0.0.1'));
   if (home.status !== 200) throw new Error(`游戏首页：HTTP ${home.status}`);
   step(`游戏服务器启动，首页能打开（${g.url}）`);
+  if (g.runtimeWarning || !/安装包自带的 Node/.test(g.runtime ?? '')) throw new Error(`游戏应该用安装包自带的 Node 运行，实际是：${g.runtime}`);
+  step(`游戏用的是${g.runtime}`);
   await call('POST', 'game/stop');
   await waitFor('游戏服务器停止', async () => (await call('GET', 'game')).status === 'stopped', 30_000);
   step('游戏服务器停止');
@@ -133,7 +157,7 @@ try {
 } finally {
   killApp();
   await sleep(1500);
-  if (pluginDir && path.basename(pluginDir).startsWith('edit-')) fs.rmSync(pluginDir, { recursive: true, force: true });
+  for (const dir of pluginDirs) if (path.basename(dir).startsWith('edit-')) fs.rmSync(dir, { recursive: true, force: true });
   fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
 }
 console.log(failed ? '\n冒烟测试没通过。' : '\n冒烟测试通过。');

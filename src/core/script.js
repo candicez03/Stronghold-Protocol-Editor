@@ -4,6 +4,7 @@
 //   - 召唤物的普通攻击倍率和技能：出场时把 kit（SkillSpec）交给原版引擎（battle.spawnToken 的 kit 选项）
 //   - 寒风：每隔几秒，场上所有敌人进入寒冷（再次寒冷会冻结，和官方谢拉格的寒风一样，用官方的寒风特效）
 //   - 成员技能期间每消耗1发弹药（原版的 ammoUsed）：给召唤物填充弹药、回复技力；其他成员攻击力提升到这名成员的技能结束
+//   - 成员开启弹药型技能时（原版的 skillStart）：弹药量 ×(1 + 基础 + 每层 × 层数)，和官方拉特兰 3 人档的算法一样
 //
 // 脚本的内容全部由编辑器按规则生成，规则写在开头的 RULES 里。原版在沙箱里运行它，不能读文件、联网或拿到随机数。
 // 原版要求：插件类型是 script，权限 sim.code，入口 entry.sim；服务器用 --scripts sandbox 启动（编辑器启动游戏时就是这样）。
@@ -18,7 +19,7 @@ import { PIERCE_GRID } from './summons.js';
  *   place?: 'near' | 'left', grow?: { atk: number, aspd: number } | null }} SummonRule
  * @typedef {{ bond: string, tier: number, interval: number, duration: number }} WindRule
  * @typedef {{ bond: string, tier: number, core?: boolean, refill?: { token: string, ammo: number, sp: number },
- *   atk?: { value: number, maxStacks: number } }} AmmoRule
+ *   atk?: { value: number, maxStacks: number }, gain?: { base: number, perLayer: number } }} AmmoRule
  * @typedef {{ summons: SummonRule[], winds: WindRule[], ammo?: AmmoRule[], kits?: Record<string, ReturnType<typeof import('./summons.js').summonKit>> }} ScriptRules
  */
 
@@ -149,6 +150,22 @@ export default function setup(sp) {
         });
       }
 
+      if (RULES.ammo.some((r) => r.gain)) {
+        // 成员开启弹药型技能：弹药量按比例增加（向下取整，至少不变）。优先级排在别的开技能效果之后，和官方拉特兰一样
+        battle.on('skillStart', ({ unit, skill }) => {
+          if (!unit || unit.kind !== 'op' || !skill || skill.kind !== 'ammo' || !(skill.ammoLeft > 0)) return;
+          const ps = playerOf(battle, unit.ownerId);
+          if (!ps) return;
+          let mul = 1;
+          for (const rule of RULES.ammo) {
+            if (!rule.gain || tierOf(ps, rule.bond) < rule.tier || !hasBond(unit, rule, ps)) continue;
+            mul += rule.gain.base + rule.gain.perLayer * layersOf(battle, ps, rule.bond);
+          }
+          const n = Math.floor(skill.ammoLeft * mul + 1e-9);
+          if (Number.isFinite(n) && n > skill.ammoLeft) skill.addAmmo(n - skill.ammoLeft);
+        }, { priority: -10 });
+      }
+
       if (RULES.ammo.some((r) => r.atk)) {
         // 这名成员的技能结束：其他成员身上因为它叠的攻击力一起去掉
         battle.on('skillEnd', ({ unit }) => {
@@ -189,11 +206,16 @@ function membersOf(battle, ps, rule) {
   return battle.allyUnits.filter((u) => u.kind === 'op' && u.ownerId === ps.playerId && u.alive && u.deployed && !u.hidden && hasBond(u, rule, ps));
 }
 
+/** 这名玩家这个盟约的层数（原版算好的有效层数）。 */
+function layersOf(battle, ps, bond) {
+  const b = ps.bonds && ps.bonds[bond];
+  const raw = typeof battle.effectiveBondLayers === 'function' ? battle.effectiveBondLayers(ps.playerId, bond) : b && b.layers;
+  return Math.max(0, Number(raw) || 0);
+}
+
 /** 随层数提升属性：每层攻击力 +atk、攻击速度 +aspd。 */
 function grow(battle, g) {
-  const b = g.ps.bonds && g.ps.bonds[g.rule.bond];
-  const raw = typeof battle.effectiveBondLayers === 'function' ? battle.effectiveBondLayers(g.ps.playerId, g.rule.bond) : b && b.layers;
-  const layers = Math.max(0, Number(raw) || 0);
+  const layers = layersOf(battle, g.ps, g.rule.bond);
   battle.addBuff(g.unit, { key: 'sp-editor:grow', mods: { atkPct: g.rule.grow.atk * layers, aspd: g.rule.grow.aspd * layers }, persist: true, refresh: 'replace' });
 }
 

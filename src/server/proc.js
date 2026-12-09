@@ -1,5 +1,6 @@
-// 运行原版自己的脚本（启动器、准备步骤）的子进程：用编辑器自己的运行时，单独一个进程组，停止时整组结束。
+// 运行原版自己的脚本（启动器、准备步骤）的子进程：用找到的 Node（runtime.js），单独一个进程组，停止时整组结束。
 import { spawn, execFile } from 'node:child_process';
+import { findNode, requiredMajor, runtimeEnv } from './runtime.js';
 
 const IS_WIN = process.platform === 'win32';
 
@@ -8,14 +9,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const deadline = (ms) => new Promise((r) => setTimeout(r, ms).unref());
 
 /**
- * 用编辑器自己的 Node（Electron 里是 Electron 本身 + ELECTRON_RUN_AS_NODE）运行原版的脚本。
+ * 用真正的 Node 运行原版的脚本（找不到时退回 Electron + ELECTRON_RUN_AS_NODE，见 runtime.js）。
  * @param {string[]} args 脚本路径和参数
- * @param {{ cwd: string, env?: Record<string, string> }} o
+ * @param {{ cwd: string, env?: Record<string, string>, runtime?: import('./runtime.js').NodeRuntime }} o cwd 是原版目录
  */
-export function spawnScript(args, { cwd, env = {} }) {
-  return spawn(process.execPath, args, {
+export function spawnScript(args, { cwd, env = {}, runtime = findNode({ minMajor: requiredMajor(cwd) }) }) {
+  return spawn(runtime.path, args, {
     cwd,
-    env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: '1', NO_COLOR: '1' },
+    env: runtimeEnv(runtime, { ...process.env, ...env, NO_COLOR: '1' }),
     stdio: ['ignore', 'pipe', 'pipe'],
     // 自己一个进程组，停止时连同它带起来的子进程一起停
     detached: !IS_WIN,

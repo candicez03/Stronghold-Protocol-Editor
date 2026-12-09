@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEditor } from '../src/server/app.js';
+import { whiteFigure } from './png.mjs';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 const ICON = fileURLToPath(new URL('./fixtures/icon.png', import.meta.url));
@@ -139,6 +140,7 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     await name.fill('冰淇淋机');
     await name.press('Tab');
     await page.locator('input[type=file]').setInputFiles(ICON);
+    await page.getByRole('button', { name: '用这张' }).click();
     await page.getByText('上传的图片').first().waitFor();
 
     await page.getByRole('button', { name: '盟约', exact: true }).click();
@@ -168,6 +170,93 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     await page.getByText(/战斗开始时出现「冰淇淋机」/).first().waitFor();
     const state = await t.api('GET', 'state');
     assert.equal(state.project.changes, 2, '一个新盟约 + 一个新召唤物');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约图标没有透明背景时提醒；点选透明色', { skip }, async () => {
+  const t = await open('image');
+  const { page } = t;
+  const fig = path.join(tmp, 'figure.png');
+  fs.writeFileSync(fig, whiteFigure());
+  /** 页面里读一张 base64 PNG：尺寸和几个点的透明度 */
+  const probe = (png) =>
+    page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const a = (x, y) => ctx.getImageData(x, y, 1, 1).data[3];
+      let opaque = 0;
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      for (let i = 3; i < px.length; i += 4) if (px[i] > 128) opaque++;
+      return { w: img.width, h: img.height, corner: a(2, 2), center: a(img.width / 2, img.height / 2), opaque };
+    }, png);
+  try {
+    await newProject(page, '图片测试');
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新建召唤物' }).click();
+    await page.locator('h3', { hasText: '怎么出场' }).waitFor();
+    await page.locator('section[data-section="look"] input[type=file]').setInputFiles(fig);
+    const dialog = page.getByRole('dialog', { name: '调整图片' });
+    await dialog.getByText('自动认出背景是白色').waitFor();
+    await dialog.getByRole('button', { name: '用这张' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const key = (await t.api('GET', 'list?kind=token&q=')).rows.find((r) => r.isNew).id.slice('new:'.length);
+    const lookPng = async () => (await t.api('GET', `newsummon?key=${key}`)).summon.look.png;
+    let png = await lookPng();
+    let p = await probe(png);
+    assert.equal(p.w, 256);
+    assert.equal(p.h, 256);
+    assert.equal(p.corner, 0, '白底去掉了');
+    assert.ok(p.opaque > 1000, '主体还在');
+
+    // 调整图片：放大到 300%，存回去，主体占的地方变多
+    await page.getByRole('button', { name: '调整图片…' }).click();
+    await dialog.waitFor();
+    const before = p.opaque;
+    const slider = dialog.getByLabel('缩放');
+    await slider.evaluate((el) => {
+      el.value = String(Math.log2(3));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await dialog.getByText(/^(29\d|30\d)%$/).waitFor(); // 滑块按 0.01 取整
+    await dialog.getByRole('button', { name: '用这张' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    png = await lookPng();
+    p = await probe(png);
+    assert.ok(p.opaque > before * 2, `放大后主体更大（${before} → ${p.opaque}）`);
+
+    // 盟约图标：关掉透明色会提醒「灰色方块」；在图上点选白色又变透明
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    await page.locator('.icon-field input[type=file]').waitFor({ state: 'attached' });
+    await page.locator('.icon-field input[type=file]').setInputFiles(fig);
+    await dialog.getByText('自动认出背景是白色').waitFor();
+    await dialog.getByRole('checkbox', { name: '透明色' }).uncheck();
+    await dialog.getByText('在游戏里会是一个灰色方块').waitFor();
+    await dialog.getByRole('button', { name: '在图上点选颜色' }).click();
+    // 人形右边的白底（自动摆放后图片的左上角在编辑区外面）
+    await dialog.locator('canvas.image-stage').click({ position: { x: 290, y: 160 } });
+    await dialog.getByText(/把白色（#ffffff）设成了透明/).waitFor();
+    assert.equal(await dialog.getByText('在游戏里会是一个灰色方块').count(), 0);
+    await dialog.getByRole('button', { name: '用这张' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.locator('.icon-field').getByText('上传的图片', { exact: true }).waitFor();
+
+    // 读不了的文件：给出原因，可以取消
+    const bad = path.join(tmp, 'not-image.png');
+    fs.writeFileSync(bad, 'not an image');
+    await page.locator('.icon-field input[type=file]').setInputFiles(bad);
+    await dialog.getByText('读不了这张图片').waitFor();
+    await dialog.getByRole('button', { name: '取消' }).click();
+    await dialog.waitFor({ state: 'detached' });
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
@@ -264,6 +353,7 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await name.fill('冰淇淋机');
     await name.press('Tab');
     await page.locator('input[type=file]').setInputFiles(ICON);
+    await page.getByRole('button', { name: '用这张' }).click();
     await page.getByText('上传的图片').first().waitFor();
 
     await page.getByRole('button', { name: '盟约', exact: true }).click();

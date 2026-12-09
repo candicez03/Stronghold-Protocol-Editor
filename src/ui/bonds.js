@@ -244,7 +244,7 @@ function MembersSection({ b, save, options, issues, openOperator }) {
   const total = b.members.length + b.diyMembers.length;
   const chip = (side, c) => {
     const o = byId.get(`${side}:${c}`);
-    return html`<span class="chip"><button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}费</span>` : ''}
+    return html`<span class="chip"><button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}阶</span>` : ''}
       <button class="ghost tiny" title="移出盟约" onClick=${() => toggle(side, c)}>✕</button></span>`;
   };
   return html`<section data-section="members">
@@ -272,7 +272,7 @@ function MembersSection({ b, save, options, issues, openOperator }) {
         <label class="choice inline">
           <input type="checkbox" checked=${has(side, o.charId)} onChange=${() => toggle(side, o.charId)} />
           ${o.name}
-          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}费 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}${o.obtainable ? '' : ' · 平时选不到'}`}</span>
+          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}阶 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}${o.obtainable ? '' : ' · 平时选不到'}`}</span>
         </label>
       </li>`)}
     </ul>`}

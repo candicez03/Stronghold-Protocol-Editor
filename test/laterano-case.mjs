@@ -26,8 +26,9 @@ export function lateranoOperators(inst) {
 /**
  * @param {import('../src/server/install.js').GameInstall} inst
  * @returns {{ project: any, official: boolean, bondId: string, pieces: string[], added: string[], tokens: { ice: string, mixer: string },
- *   traits: { prepEnd: string, gain: string }, ammo: { base: number, perLayer: number } }}
- *   pieces：盟约成员的普通棋子（对局里用）；added：放回商店的新棋子；traits：加了特质的干员（休整期结束时 +5 层和获得时 +7 资金、获得时 +3 层）
+ *   traits: { prepEnd: string, gain: string }, ammo: { base: number, perLayer: number }, tiers: { normal: string, elite: string, tier: number }[] }}
+ *   pieces：盟约成员的普通棋子（对局里用）；added：放回商店的新棋子；traits：加了特质的干员（休整期结束时 +5 层和获得时 +7 资金、获得时 +3 层）；
+ *   tiers：改了商店阶级的干员（一名官方商店干员；没有拉特兰的一期再加一名放回商店的）
  */
 export function lateranoCase(inst, version, pluginId) {
   const chess = inst.table(version, 'chess');
@@ -69,7 +70,10 @@ export function lateranoCase(inst, version, pluginId) {
     // 特质的两名干员排在前面（第一回合就上场）
     const order = [joiner.charId, gainer, ...members.filter((c) => c !== gainer)];
     const bb = bonds.lateranoShip.bb ?? {};
+    const re = retier(p, chess, [joiner.charId, ...members]);
+    p = re.project;
     return {
+      tiers: re.tiers,
       project: p, official: true, bondId: 'lateranoShip', pieces: order.map(normalOf), added: [],
       tokens: { ice: summonRecordId(pluginId, ice.summon.key), mixer: summonRecordId(pluginId, mixer.summon.key) },
       traits: { prepEnd: joiner.charId, gain: gainer },
@@ -80,11 +84,9 @@ export function lateranoCase(inst, version, pluginId) {
   // 没有拉特兰：别的期商店里的拉特兰干员加进商店（能自选的从自选里去掉）
   const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
   const toAdd = [...lat].filter((c) => !inShop(c));
-  p = setRoster(
-    p,
-    { shop: Object.fromEntries(toAdd.map((c) => [c, true])), diy: Object.fromEntries(toAdd.filter((c) => pool.has(c)).map((c) => [c, false])) },
-    { inShop, inPool: (c) => pool.has(c) },
-  );
+  p = setRoster(p, { shop: Object.fromEntries(toAdd.map((c) => [c, true])) }, { inShop, inPool: (c) => pool.has(c) });
+  // 一名加进商店后能自选的干员被自动从自选里去掉
+  if (toAdd.some((c) => pool.has(c)) && !toAdd.filter((c) => pool.has(c)).every((c) => p.roster.diy[c] === false)) throw new Error('加进商店的干员没有从自选里去掉');
   const eff = projectTables(p, inst).tableOf('chess');
   const members = [...lat].filter((c) => Object.values(eff).some((r) => isShopRecord(r) && r.charId === c));
   const diyMembers = [...pool].filter((c) => !lat.has(c) && (diy[c]?.powers ?? []).includes('laterano')).slice(0, 2);
@@ -104,12 +106,37 @@ export function lateranoCase(inst, version, pluginId) {
   p = traits(p, bondId, first, native);
   const normalOf = (c) => (toAdd.includes(c) ? rosterChessIds(pluginId, c).normal : Object.values(chess).find((r) => isShopRecord(r) && r.charId === c).chessId);
   const order = [first, native, ...members.filter((c) => c !== first && c !== native)];
+  const re = retier(p, chess, members, toAdd.find((c) => c !== first));
+  p = re.project;
   return {
+    tiers: re.tiers,
     project: p, official: false, bondId, pieces: order.map(normalOf), added: toAdd.map((c) => rosterChessIds(pluginId, c).normal),
     tokens: { ice: summonRecordId(pluginId, ice.summon.key), mixer: summonRecordId(pluginId, mixer.summon.key) },
     traits: { prepEnd: first, gain: native },
     ammo: { base: 0.05, perLayer: 0.015 },
   };
+}
+
+/**
+ * 改商店阶级：一名不在盟约里的官方商店干员（有精锐棋子）改成离它最远的一阶；added 是放回商店的一名干员，也改一阶。
+ * @returns {{ project: any, tiers: { normal: string, elite: string, tier: number }[] }}
+ */
+function retier(p, chess, avoid, added) {
+  const shop = Object.values(chess).filter(isShopRecord);
+  const tiers = [...new Set(shop.map((r) => r.tier))].sort((a, b) => a - b);
+  const far = (t) => (Math.abs(tiers[0] - t) >= Math.abs(tiers.at(-1) - t) ? tiers[0] : tiers.at(-1));
+  const op = shop.find((r) => !avoid.includes(r.charId) && chess[r.goldenId]?.isGolden);
+  const tierOf = (c) => shop.find((r) => r.charId === c)?.tier ?? null;
+  const want = { [op.charId]: far(op.tier) };
+  const out = [{ normal: op.chessId, elite: op.goldenId, tier: want[op.charId] }];
+  if (added) {
+    const ids = rosterChessIds(p.pluginId, added);
+    // 放回商店的干员的官方阶级是那一期的（不知道的话就随便挑一阶，和官方一样的设置不会记下）
+    want[added] = tiers.find((t) => t !== tiers.at(-1)) ?? tiers[0];
+    out.push({ normal: ids.normal, elite: ids.elite, tier: want[added] });
+  }
+  p = setRoster(p, { tier: want }, { inShop: (c) => !!tierOf(c), inPool: () => false, tierOf });
+  return { project: p, tiers: out.filter((x) => p.roster?.tier?.[x.normal === op.chessId ? op.charId : added] === x.tier) };
 }
 
 /** 休整期结束时盟约层数 +5/+9、获得时资金；另一名获得时盟约层数 +3/+6 */

@@ -9,7 +9,7 @@ import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
 import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource } from './exporter.js';
-import { setRoster, normalizeRoster, isShopRecord } from '../core/roster.js';
+import { setRoster, normalizeRoster, isShopRecord, rosterUsed } from '../core/roster.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
@@ -446,8 +446,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function rosterOfficial(project) {
     const chess = install.table(project.gameVersion, 'chess');
     const pool = new Set(install.table(project.gameVersion, 'backups').diy?.ownedPool ?? []);
-    const shop = new Set(Object.values(chess).filter(isShopRecord).map((r) => r.charId));
-    return { inShop: (c) => shop.has(c), inPool: (c) => pool.has(c) };
+    const tiers = new Map(Object.values(chess).filter(isShopRecord).map((r) => [r.charId, r.tier]));
+    const sourceOf = shopSource(install, project.gameVersion);
+    return { inShop: (c) => tiers.has(c), inPool: (c) => pool.has(c), tierOf: (c) => tiers.get(c) ?? sourceOf(c)?.normal.tier ?? null };
   }
 
   function rosterView(project) {
@@ -478,9 +479,12 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
     }
     const nameOf = (c) => shop.get(c)?.name ?? others.get(c)?.name ?? diy[c]?.name ?? c;
+    const withTier = (o) => (r.tier[o.charId] ? { ...o, officialTier: o.tier, tier: r.tier[o.charId] } : o);
     return {
       versionLabel: install.version(v).label,
-      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop).map((o) => ({ ...o, failed: !roster.added[o.charId] }))].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
+      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop).map((o) => ({ ...o, failed: !roster.added[o.charId] }))]
+        .map(withTier)
+        .sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
       candidates: [...others.values()].filter((o) => !o.inShop).sort((a, b) => Number(b.diy) - Number(a.diy) || a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
       diy: Object.entries(diy)
         .map(([charId, o]) => ({ charId, name: o.name ?? charId, rarity: o.rarity, factions: o.powers ?? [], official: pool.has(charId), inPool: effPool.has(charId), hasData: !!units[charId], canShop: !!sourceOf(charId) || shop.has(charId), inShop: shop.has(charId) ? r.shop[charId] !== false : r.shop[charId] === true }))
@@ -489,6 +493,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       changes: [
         ...Object.entries(r.shop).map(([c, on]) => ({ charId: c, side: 'shop', on, name: nameOf(c) })),
         ...Object.entries(r.diy).map(([c, on]) => ({ charId: c, side: 'diy', on, name: nameOf(c) })),
+        ...Object.entries(r.tier).map(([c, tier]) => ({ charId: c, side: 'tier', on: true, tier, name: nameOf(c) })),
       ],
       added: roster.added,
       problems: roster.problems,
@@ -517,7 +522,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function operatorRows(project, q) {
     const ctx = traitCtx(project);
     const traits = new Map((project.traits ?? []).map((t) => [t.charId, t]));
-    const ids = [...new Set(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId).map((r) => r.charId)), ...Object.keys(ctx.diy)];
+    // 有自选资料的干员也可能在商店里（例如加进了商店）：只列一次，按商店干员算
+    const ids = [...new Set([...Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId).map((r) => r.charId), ...Object.keys(ctx.diy)])];
     const rows = ids.map((c) => {
       const op = operatorOf(c, ctx);
       const bonds = operatorBonds(project, ctx, op).map((b) => b.name);
@@ -525,7 +531,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return {
         id: c,
         name: op.name,
-        sub: `${op.diy ? '自选' : `商店 · ${op.tier}费`}${bonds.length ? ` · ${bonds.join('、')}` : ''}`,
+        sub: `${op.diy ? '自选' : `商店 · ${op.tier}阶`}${bonds.length ? ` · ${bonds.join('、')}` : ''}`,
         changes: t ? Math.max(1, t.effects.length) : 0,
         order: op.diy ? 99 : op.tier ?? 0,
       };
@@ -535,6 +541,23 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       .filter((r) => !needle || `${r.name} ${r.id} ${r.sub}`.toLowerCase().includes(needle))
       .sort((a, b) => a.order - b.order || String(a.name).localeCompare(String(b.name), 'zh'))
       .map(({ order: _order, ...r }) => r);
+  }
+
+  /** 干员在商店里的设置：阶级（官方的和改过的）、这一期有哪些阶级、相关的问题和提示。 */
+  function operatorShop(project, op) {
+    const official = rosterOfficial(project);
+    const r = normalizeRoster(project.roster);
+    const { roster } = projectTables(project, install);
+    const tiers = [...new Set(Object.values(install.table(project.gameVersion, 'chess')).filter(isShopRecord).map((x) => x.tier))].sort((a, b) => a - b);
+    const mine = (list) => list.filter((x) => x.charId === op.charId && x.side === 'tier').map(({ message }) => ({ section: 'shop', message }));
+    return {
+      inShop: !op.diy && op.pieces.some(isShopRecord),
+      officialTier: official.tierOf(op.charId),
+      tier: r.tier[op.charId] ?? null,
+      tiers,
+      problems: mine(roster.problems),
+      warnings: mine(roster.warnings),
+    };
   }
 
   function operatorView(project, charId) {
@@ -560,6 +583,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       name: op.name,
       diy: op.diy,
       tier: op.tier,
+      shop: operatorShop(project, op),
       hasUnit: op.diy ? op.hasUnit : true,
       bonds: operatorBonds(project, ctx, op),
       official,
@@ -1199,7 +1223,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         isNew: true,
       }));
       const r = normalizeRoster(p.roster);
-      const rosterRows = Object.keys(r.shop).length || Object.keys(r.diy).length
+      const rosterRows = rosterUsed(r)
         ? (() => {
             const view = rosterView(p);
             const words = (side, on) => view.changes.filter((c) => c.side === side && c.on === on).map((c) => c.name);
@@ -1214,6 +1238,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
                 words('shop', false).length ? `撤下：${words('shop', false).join('、')}` : '',
                 words('diy', true).length ? `加进自选：${words('diy', true).join('、')}` : '',
                 words('diy', false).length ? `不能自选：${words('diy', false).join('、')}` : '',
+                ...view.changes.filter((c) => c.side === 'tier').map((c) => `${c.name}改成 ${c.tier} 阶`),
               ].filter(Boolean).join(' · '),
               isNew: true,
             }];
@@ -1272,7 +1297,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/roster/update': (body) => {
       const p = requireProject();
       const official = rosterOfficial(p);
-      const project = setRoster(p, body.reset ? Object.fromEntries(['shop', 'diy'].map((side) => [side, Object.fromEntries(Object.keys(normalizeRoster(p.roster)[side]).map((c) => [c, null]))])) : body.patch ?? {}, official);
+      const project = setRoster(p, body.reset ? Object.fromEntries(['shop', 'diy', 'tier'].map((side) => [side, Object.fromEntries(Object.keys(normalizeRoster(p.roster)[side]).map((c) => [c, null]))])) : body.patch ?? {}, official);
       store.save(project);
       return { state: state(), view: rosterView(project) };
     },

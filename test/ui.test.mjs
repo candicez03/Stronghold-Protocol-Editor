@@ -138,16 +138,34 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     await shop.locator('summary', { hasText: '把别的期商店里的干员加进来（1）' }).click();
     await shop.locator('.roster-row', { hasText: '来自演示上半' }).getByRole('button', { name: '加进商店' }).click();
     await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
-    // 「丙」能打开自选（有完整资料），「丁」没有资料不能选
+    // 一名干员不能同时在商店和自选里：「丙」勾上自选（有完整资料）就离开商店，「丁」没有资料不能选
     const diy = page.locator('section[data-section="diy"]');
-    await diy.locator('.roster-row', { hasText: '丙' }).locator('input[type=checkbox]').click();
-    await diy.locator('.roster-row', { hasText: '丙' }).getByText('也在商店里').waitFor();
+    const diyC = diy.locator('.roster-row', { hasText: '丙' });
+    await diyC.getByText('在商店里').waitFor();
+    await diyC.locator('input[type=checkbox]').click();
+    await shop.locator('label.roster-row', { hasText: '丙' }).waitFor({ state: 'detached' });
+    assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), true);
+    assert.deepEqual((await t.api('GET', 'roster')).changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['diy', 'char_c', true]]);
+    // 再移回商店：自选取消
+    await diyC.getByRole('button', { name: '移到商店' }).click();
+    await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
+    await diyC.getByText('在商店里').waitFor();
+    assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), false);
     assert.equal(await diy.locator('.roster-row', { hasText: '丁' }).locator('input[type=checkbox]').isDisabled(), true);
 
     const saved = await t.api('GET', 'roster');
-    assert.deepEqual(saved.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['shop', 'char_c', true], ['diy', 'char_c', true]]);
+    assert.deepEqual(saved.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['shop', 'char_c', true]]);
     assert.deepEqual(Object.keys(saved.added), ['char_c']);
-    await page.getByRole('button', { name: /改动清单\s*3/ }).waitFor();
+    // 侧栏的干员列表里「丙」只出现一次（以前加进商店后会和自选的那一条重复）
+    await page.locator('nav.sidebar input.search').fill('丙');
+    // 搜索有 120ms 的防抖：等列表里只剩名字带「丙」的
+    await page.waitForFunction(() => {
+      const names = [...document.querySelectorAll('nav.sidebar .list li .name')].map((x) => x.textContent);
+      return names.length > 0 && names.every((n) => n.includes('丙'));
+    });
+    assert.deepEqual(await page.locator('nav.sidebar .list li .sub').allTextContents(), ['商店 · 1阶 · 测试盟约']);
+    await page.locator('nav.sidebar input.search').fill('');
+    await page.getByRole('button', { name: /改动清单\s*\d/ }).waitFor();
     await page.getByRole('button', { name: /改动清单/ }).click();
     await page.locator('ul.changes li', { hasText: '商店和自选' }).waitFor();
     await page.locator('aside.panel header button').click();
@@ -361,6 +379,11 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     await spawnRow.locator('select', { has: page.locator('option', { hasText: '最左边一列的中间几排' }) }).selectOption('left');
     await settled();
     const nums = spawnRow.locator('input[type=number]');
+    // 数字框夹在一长串文字中间也要看得见数字（以前会被挤成只剩上下箭头）
+    for (let i = 0; i < (await nums.count()); i++) {
+      const box = await nums.nth(i).boundingBox();
+      assert.ok(box && box.width >= 60, `第 ${i + 1} 个数字框只有 ${box?.width}px 宽`);
+    }
     for (const [i, v] of [[0, '2'], [1, '2'], [2, '1']]) {
       await nums.nth(i).fill(v);
       await nums.nth(i).press('Tab');
@@ -635,6 +658,34 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     }
     assert.equal(await shop.locator('.chip', { hasText: /^照搬/ }).count(), toAdd);
     assert.equal(await page.locator('article.roster .inline-issues li.problem').count(), 0);
+    // 侧栏的干员：放回商店的拉特兰干员各只出现一次（以前能自选的会和自选那一条重复）
+    const addedNames = await shop.locator('label.roster-row', { has: page.locator('.chip', { hasText: /^照搬/ }) }).locator('.name').allTextContents();
+    const search = page.locator('nav.sidebar input.search');
+    const listed = async (name) => {
+      await search.fill(name);
+      await page.waitForFunction((n) => {
+        const names = [...document.querySelectorAll('nav.sidebar .list li .name')].map((x) => x.textContent);
+        return names.length > 0 && names.every((x) => x.includes(n));
+      }, name);
+      return page.locator('nav.sidebar .list li .name').allTextContents();
+    };
+    for (const n of addedNames) assert.deepEqual((await listed(n)).filter((x) => x === n), [n], `「${n}」在干员列表里出现的次数`);
+
+    // 商店阶级：打开第一名放回商店的干员，改成另一阶
+    const first = addedNames[0];
+    await listed(first);
+    await page.locator('nav.sidebar button.row', { hasText: first }).first().click();
+    const tierPick = page.getByLabel('商店阶级');
+    await tierPick.waitFor();
+    const before = Number(await tierPick.inputValue());
+    const options = (await tierPick.locator('option').evaluateAll((os) => os.map((o) => Number(o.value)))).filter((x) => x !== before);
+    await tierPick.selectOption(String(options[0]));
+    await page.locator('h2 .chip', { hasText: `商店 · ${options[0]}阶` }).waitFor();
+    await page.getByRole('button', { name: /恢复官方（\d 阶）/ }).waitFor();
+    const rosterNow = await t.api('GET', 'roster');
+    assert.equal(rosterNow.shop.find((o) => o.name === first)?.tier, options[0]);
+    assert.ok(rosterNow.changes.some((c) => c.side === 'tier' && c.tier === options[0]));
+    await search.fill('');
 
     await page.getByRole('button', { name: '召唤物', exact: true }).click();
     await page.getByRole('button', { name: '＋ 新建召唤物' }).click();

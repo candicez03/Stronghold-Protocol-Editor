@@ -375,8 +375,9 @@ export function borrowedSample(kind, others, wanted) {
 /**
  * @typedef {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>,
  *   bonds: Record<string, any>, garrisons: Record<string, any>, newBonds: Map<string, string>,
- *   otherGarrisons?: { label: string, garrisons: Record<string, any> }[] }} TraitCtx
- *   newBonds：工程里新盟约的记录 id → 名字；otherGarrisons：别的期的特质表（这一期没有的官方特质从这里借）
+ *   otherGarrisons?: { label: string, garrisons: Record<string, any> }[], versionLabel?: string | null }} TraitCtx
+ *   newBonds：工程里新盟约的记录 id → 名字；otherGarrisons：别的期的特质表（这一期没有的官方特质从这里借）；
+ *   versionLabel：这个工程是哪一期（提示里说清楚）
  */
 
 /** 这名干员在这份数据里是谁：商店干员（普通、精锐棋子）还是自选干员。 */
@@ -421,8 +422,9 @@ export function checkTrait(t, ctx) {
       const wanted = d.official.bbStr(e);
       if (!officialSample(e.kind, ctx.garrisons, wanted)) {
         const borrowed = borrowedSample(e.kind, ctx.otherGarrisons, wanted);
-        if (borrowed) warnings.push(at('effects', `这个游戏版本没有${label}这种官方特质，照着${borrowed.label}的官方特质做（插件里会带上这条特质的数据）。`));
-        else problems.push(at('effects', `这个游戏版本没有${label}这种官方特质，用不了。`));
+        const here = ctx.versionLabel ? `你的工程是「${ctx.versionLabel}」，这一期` : '这个游戏版本';
+        if (borrowed) warnings.push(at('effects', `${here}的官方数据里没有${label}这种特质，所以借用「${borrowed.label}」的同类官方特质（插件里会带上这条特质的数据，在这一期照样生效）。`));
+        else problems.push(at('effects', `${here}的官方数据里没有${label}这种特质，哪一期也借不到，用不了。`));
       }
     }
     for (const [k, spec] of Object.entries(d.nums)) {

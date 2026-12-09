@@ -598,7 +598,7 @@ test('拉特兰测试用例在每一期实际打几个回合：商店里买到�
     writeTo(dir, built.files);
     const play = `import { test } from 'node:test';
 import assert from 'node:assert/strict';
-const C = ${JSON.stringify({ bond: c.bondId, pieces: c.pieces, added: c.added, tokens: c.tokens, ammo: c.ammo, official: c.official, mode: soloMode(inst, v.id), label: v.label })};
+const C = ${JSON.stringify({ bond: c.bondId, pieces: c.pieces, added: c.added, tokens: c.tokens, ammo: c.ammo, official: c.official, tiers: c.tiers, mode: soloMode(inst, v.id), label: v.label })};
 test('打几个回合', async () => {
   const { makeMatch, legalTileFor } = await import(HARNESS);
   const P = C.pieces.slice(0, 6);
@@ -656,6 +656,20 @@ test('打几个回合', async () => {
       ps.bandId = null;
       for (const b of battles) b.done();
     };
+
+    // 改了商店阶级的干员：游戏按新阶级算——普通和精锐都是这一阶，卡池里排在这一阶，售价和同阶的官方干员一样
+    assert.ok(C.tiers.length >= 1, '测试用例里没有改商店阶级');
+    for (const t of C.tiers) {
+      assert.equal(gd.tierOf(t.normal), t.tier, t.normal + ' 的阶级');
+      assert.equal(gd.tierOf(t.elite), t.tier, t.elite + ' 的阶级');
+      if (m.pool.has(t.normal)) assert.equal(m.pool.entries.get(t.normal).tier, t.tier, '卡池里的阶级');
+      const peers = gd.visibleChess.filter((id) => gd.tierOf(id) === t.tier && !C.tiers.some((x) => x.normal === id));
+      assert.ok(peers.length, '这一期没有 ' + t.tier + ' 阶干员');
+      const prices = new Set(peers.map((id) => gd.chessPrice(id)));
+      assert.ok(prices.has(gd.chessPrice(t.normal)), t.normal + ' 售价 ' + gd.chessPrice(t.normal) + '，同阶的是 ' + [...prices]);
+      const sells = new Set(peers.map((id) => gd.sellPrice(gd.goldenIdOf(id))));
+      assert.ok(sells.has(gd.sellPrice(t.elite)), t.elite + ' 出售价 ' + gd.sellPrice(t.elite) + '，同阶的是 ' + [...sells]);
+    }
 
     // ---- 第 1 回合 ----
     ps.funds = 9999;

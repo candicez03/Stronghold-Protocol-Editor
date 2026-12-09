@@ -1,0 +1,346 @@
+// 效果的中间表示（IR）：规整、检查、生成白话。浏览器和服务器共用。
+//
+// 一条效果（Rule）：
+//   { id, tier?, when: { t, ...参数 }, if: Cond[], do: Step[], limit?: { perBattle?, perRound?, cooldown? }, at?: { x, y } }
+//   Cond = { t, ...参数 }（CONDITIONS 的键）
+//   Step = 动作 { t, ...参数 }（ACTIONS 的键），或者「如果」块 { t: 'if', cond: Cond, do: Step[] }（可以套几层）
+//   tier：写在盟约档位上的效果属于第几档（新盟约、官方盟约）；特质、策略没有
+//   at：积木在画布上的位置（只给编辑界面用）
+
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
+
+export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
+
+const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const round = (n) => Math.round(n * 10000) / 10000;
+
+/** 数值表达式 → 规整的对象（数字也变成 { n }）。 */
+export function normalizeValue(v, def = 0) {
+  if (typeof v === 'number' || typeof v === 'string') return { n: num(v, def) };
+  if (!v || typeof v !== 'object') return { n: num(def, 0) };
+  const out = { n: num(v.n, num(def, 0)) };
+  if (v.layer && Number(v.layer.add)) {
+    out.layer = { add: num(v.layer.add, 0), every: Math.max(1, Math.trunc(num(v.layer.every, 1))), bond: String(v.layer.bond || 'this') };
+  }
+  if (v.per && Number(v.per.add) && VALUE_PER[v.per.what]) {
+    out.per = { add: num(v.per.add, 0), what: v.per.what };
+    if (Number(v.per.every) > 1) out.per.every = Math.trunc(Number(v.per.every));
+    // 特质的精锐：每次加的、每多少个算一次可以不一样
+    if (v.per.eliteAdd != null && Number(v.per.eliteAdd) !== out.per.add) out.per.eliteAdd = num(v.per.eliteAdd, out.per.add);
+    if (Number(v.per.eliteEvery) > 0 && Math.trunc(Number(v.per.eliteEvery)) !== (out.per.every ?? 1)) out.per.eliteEvery = Math.trunc(Number(v.per.eliteEvery));
+  }
+  if (Number(v.max)) out.max = num(v.max, 0);
+  if (v.elite != null && Number.isFinite(Number(v.elite))) out.elite = Number(v.elite);
+  return out;
+}
+
+/** 数值只是一个数（没有层数、上限这些）时返回这个数。 */
+export const plainValue = (v) => (v && !v.layer && !v.per && !v.max && v.elite == null ? v.n : null);
+
+/** 规整一个参数（按词表里的定义）。 */
+function param(def, v) {
+  switch (def.type) {
+    case 'int': return clamp(Math.trunc(num(v, def.def)), def.min ?? -1e9, def.max ?? 1e9);
+    case 'num': case 'pct': case 'sec': return clamp(num(v, def.def), def.min ?? -1e9, def.max ?? 1e9);
+    case 'value': return normalizeValue(v, def.def);
+    case 'who': return WHO[v] ? v : def.def;
+    case 'stat': return STATS[v] ? v : def.def;
+    case 'status': return STATUSES[v] ? v : def.def;
+    case 'dmg': return DAMAGE[v] ? v : def.def;
+    case 'enum': return def.options[v] ? v : def.def;
+    case 'bond': return def.many && Array.isArray(v) ? [...new Set(v.map(String).filter(Boolean))].slice(0, 4) : String(v ?? def.def ?? '');
+    case 'item': case 'chess': case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
+    default: return v;
+  }
+}
+
+function params(defs, src) {
+  const out = {};
+  for (const [k, def] of Object.entries(defs ?? {})) out[k] = param(def, src?.[k]);
+  return out;
+}
+
+export function normalizeCond(c) {
+  const def = CONDITIONS[c?.t];
+  return def ? { t: c.t, ...params(def.params, c) } : null;
+}
+
+function normalizeStep(s, depth = 0) {
+  if (s?.t === 'if') {
+    const cond = normalizeCond(s.cond);
+    if (!cond || depth >= RULE_LIMITS.depth) return null;
+    return { t: 'if', cond, do: (Array.isArray(s.do) ? s.do : []).map((x) => normalizeStep(x, depth + 1)).filter(Boolean).slice(0, RULE_LIMITS.steps) };
+  }
+  const def = ACTIONS[s?.t];
+  if (!def) return null;
+  const out = { t: s.t, ...params(def.params, s) };
+  // 对象是「召唤物」时要选是哪一种
+  if (out.who === 'summons' && !('token' in out)) out.token = String(s.token ?? '');
+  return out;
+}
+
+/** 规整一条效果。认不得的触发返回 null。 */
+export function normalizeRule(r, i = 0) {
+  const tdef = TRIGGERS[r?.when?.t];
+  if (!tdef) return null;
+  const when = { t: r.when.t, ...params(tdef.params, r.when) };
+  if (tdef.who) when.who = WHO[r.when.who]?.subject ? r.when.who : tdef.who;
+  const out = {
+    id: String(r.id || `r${i + 1}`).slice(0, 16),
+    when,
+    if: (Array.isArray(r.if) ? r.if : []).map(normalizeCond).filter(Boolean).slice(0, RULE_LIMITS.conds),
+    do: (Array.isArray(r.do) ? r.do : []).map((s) => normalizeStep(s)).filter(Boolean).slice(0, RULE_LIMITS.steps),
+  };
+  if (r.tier != null) out.tier = Math.max(1, Math.trunc(num(r.tier, 1)));
+  const lim = {};
+  for (const k of ['perBattle', 'perRound', 'cooldown']) if (Number(r.limit?.[k]) > 0) lim[k] = num(r.limit[k], 0);
+  if (Object.keys(lim).length) out.limit = lim;
+  if (r.at && Number.isFinite(Number(r.at.x)) && Number.isFinite(Number(r.at.y))) out.at = { x: Math.round(Number(r.at.x)), y: Math.round(Number(r.at.y)) };
+  if (r.official) out.official = String(r.official).slice(0, 120);
+  return out;
+}
+
+export function normalizeRules(list) {
+  const out = [];
+  const seen = new Set();
+  for (const [i, r] of (Array.isArray(list) ? list : []).entries()) {
+    const n = normalizeRule(r, i);
+    if (!n) continue;
+    while (seen.has(n.id)) n.id = `${n.id}x`;
+    seen.add(n.id);
+    out.push(n);
+    if (out.length >= RULE_LIMITS.rules) break;
+  }
+  return out;
+}
+
+/** 新效果的 id（和已有的不重复）。 */
+export function newRuleId(existing) {
+  const used = new Set((existing ?? []).map((r) => r.id));
+  for (let i = 1; ; i++) if (!used.has(`r${i}`)) return `r${i}`;
+}
+
+/** 一条效果拆成「触发 + 条件 + 一个动作」的平铺列表（「如果」块的条件加到它里面的动作上）。 */
+export function flatten(rule) {
+  const out = [];
+  const walk = (steps, conds) => {
+    for (const s of steps) {
+      if (s.t === 'if') walk(s.do, [...conds, s.cond]);
+      else out.push({ when: rule.when, if: conds, act: s, limit: rule.limit, tier: rule.tier, id: rule.id });
+    }
+  };
+  walk(rule.do, rule.if);
+  return out;
+}
+
+// ---- 白话 -----------------------------------------------------------------------------------------------------
+
+/**
+ * names：{ bond(id) → 名字, item(id), chess(id), token(key), thisBond }，给积木和说明里的名字。
+ */
+const defaultNames = { bond: (id) => id, item: (id) => id, chess: (id) => id, token: (k) => k, thisBond: '本盟约' };
+
+const pctText = (x) => `${round(x * 100)}%`;
+const sign = (x) => (x >= 0 ? '+' : '');
+
+/** 数值的白话。pct：按百分数写。signed：带正负号。 */
+export function valueText(v, { pct = false, signed = false, names = defaultNames } = {}) {
+  const val = normalizeValue(v);
+  const f = (x) => (pct ? pctText(x) : `${round(x)}`);
+  const parts = [];
+  // 只有「每…再加」时不写 +0
+  if (val.n !== 0 || (!val.layer && !val.per)) {
+    let s = `${signed ? sign(val.n) : ''}${f(val.n)}`;
+    if (val.elite != null) s += `（精锐${signed ? sign(val.elite) : ''}${f(val.elite)}）`;
+    parts.push(s);
+  }
+  const lead = parts.length ? '再' : '';
+  if (val.layer) {
+    const b = bondName(val.layer.bond, names);
+    parts.push(`${b}每${val.layer.every > 1 ? `叠加${val.layer.every}` : '有1'}层${lead}${sign(val.layer.add)}${f(val.layer.add)}`);
+  }
+  if (val.per) {
+    const k = val.per.every > 1 ? val.per.every : 1;
+    let s = `${VALUE_PER[val.per.what].text(k)}${parts.length ? '再' : ''}${sign(val.per.add)}${f(val.per.add)}`;
+    if (val.per.eliteAdd != null || val.per.eliteEvery != null) s += `（精锐${val.per.eliteEvery ? `每${val.per.eliteEvery}` : ''}${sign(val.per.eliteAdd ?? val.per.add)}${f(val.per.eliteAdd ?? val.per.add)}）`;
+    parts.push(s);
+  }
+  let out = parts.join('，');
+  if (val.max) out += `（至多${f(val.max)}）`;
+  return out;
+}
+
+const bondName = (id, names) => (!id || id === 'this' ? `【${names.thisBond}】` : `【${names.bond(id)}】`);
+
+function fill(text, p, names) {
+  return text.replace(/\{(\w+)\}/g, (_, k) => {
+    const v = p[k];
+    switch (k) {
+      case 'who': return WHO[v]?.label ?? '';
+      case 'status': return STATUSES[v] ?? v;
+      case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
+      case 'sec': return typeof v === 'object' ? valueText(v) : `${round(v)}`;
+      case 'p': return pctText(v);
+      case 'token': return `「${names.token(v) || '（还没选召唤物）'}」`;
+      case 'item': return `“${names.item(v) || '（还没选装备）'}”`;
+      case 'chess': return names.chess(v) || '（还没选干员）';
+      case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
+      case 'dmg': return DAMAGE[v] ?? v;
+      default: return typeof v === 'object' && v ? valueText(v) : String(v ?? '');
+    }
+  });
+}
+
+export function triggerText(when, names = defaultNames) {
+  const def = TRIGGERS[when.t];
+  return def ? fill(def.text, when, { ...defaultNames, ...names }) : '';
+}
+
+export function condText(c, names = defaultNames) {
+  const def = CONDITIONS[c.t];
+  return def ? fill(def.text, c, { ...defaultNames, ...names }) : '';
+}
+
+/** 一个动作的白话。 */
+export function actionText(a, names = defaultNames) {
+  const N = { ...defaultNames, ...names };
+  switch (a.t) {
+    case 'buff': {
+      const s = STATS[a.stat];
+      const dur = a.dur === 'sec' ? `，持续${round(a.sec)}秒` : a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
+      const cap = plainValue(a.max) ? `（至多${s.pct ? pctText(plainValue(a.max)) : round(plainValue(a.max))}）` : '';
+      return `${WHO[a.who].label}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
+    }
+    case 'status': {
+      const strength = plainValue(a.value) ? `（${pctText(plainValue(a.value))}）` : '';
+      return `使${WHO[a.who].label}${STATUSES[a.status]}${strength}${valueText(a.sec, { names: N })}秒`;
+    }
+    case 'damage':
+      return `对${WHO[a.who].label}造成${a.flat === 'flat' ? valueText(a.value, { names: N }) + '点' : valueText(a.value, { pct: true, names: N }) + '攻击力的'}${DAMAGE[a.dmg]}${['burn', 'erosion', 'neural', 'apoptosis'].includes(a.dmg) ? '' : '伤害'}`;
+    case 'heal': return `为${WHO[a.who].label}回复${valueText(a.value, { pct: true, names: N })}最大生命值`;
+    case 'ammo': return `${WHO[a.who].label}获得的弹药量${valueText(a.value, { pct: true, signed: true, names: N })}`;
+    case 'summon': {
+      const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
+      const where = a.place === 'left' ? '（最左边一列的中间几排）' : a.place === 'around' ? '（触发者周围）' : '';
+      return `场上出现${a.count > 1 ? `${a.count}个` : ''}「${N.token(a.token) || '（还没选召唤物）'}」${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
+    }
+    case 'battleLayers': return `使已激活的${bondName(a.bond, N)}${a.temp === 'yes' ? '临时' : ''}层数+${valueText(a.value, { names: N })}${a.cap ? `（每场战斗至多${a.cap}层）` : ''}`;
+    case 'layers': {
+      const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（还没选盟约）') : a.which === 'this' ? bondName('this', N) : LAYER_BONDS[a.which];
+      const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
+      const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors'].includes(a.which);
+      const dir = '';
+      const which = a.which === 'neighbors' ? `自身和${a.dir === 'behind' ? '身后' : '身前'}一格干员各自的已激活盟约` : which0;
+      const vt = valueText(a.value, { names: N });
+      return `使${a.needActive === 'yes' && !already ? '已激活的' : ''}${which}${dir}层数${/^[\d.]/.test(vt) ? '+' + vt : '：' + vt}${active}`;
+    }
+    case 'price': return `${WHO[a.who].label}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
+    case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
+    case 'item': return `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（还没选装备）'}”`;
+    case 'randomItem': return `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`;
+    case 'randomChess': return `获得1名${a.bond ? bondName(a.bond, N) : ''}干员（${ACTIONS.randomChess.params.tier.options[a.tier]}）`;
+    case 'official': return a.text || '官方效果';
+    default: {
+      const def = ACTIONS[a.t];
+      return def ? fill(def.text, a, N) : '';
+    }
+  }
+}
+
+/** 一条效果的白话，例如「拉特兰干员开启技能时，获得的弹药量+5%，【拉特兰】每有1层再+1.5%」。 */
+export function ruleText(rule, names = defaultNames) {
+  if (rule.official) return rule.official;
+  const N = { ...defaultNames, ...names };
+  let head = triggerText(rule.when, N);
+  let list = rule.if;
+  // 「第4回合」+「每回合开始时」读成「第4回合开始时」
+  const r1 = list.find((c) => c.t === 'round');
+  if (r1 && rule.when.t === 'roundStart') {
+    head = `第${r1.n}回合开始时`;
+    list = list.filter((c) => c !== r1);
+  }
+  const bench = list.some((c) => c.t === 'inBench');
+  list = list.filter((c) => c.t !== 'inBench');
+  const conds = list.map((c) => condText(c, N)).filter(Boolean);
+  const steps = [];
+  const walk = (list, prefix) => {
+    for (const s of list) {
+      if (s.t === 'if') walk(s.do, `${prefix}如果${condText(s.cond, N)}，`);
+      else steps.push(prefix + actionText(s, N));
+    }
+  };
+  walk(rule.do, '');
+  let lim = rule.limit ? [rule.limit.perBattle ? `每场战斗至多${rule.limit.perBattle}次` : '', rule.limit.perRound ? `每回合至多${rule.limit.perRound}次` : '', rule.limit.cooldown ? `每${rule.limit.cooldown}秒至多1次` : ''].filter(Boolean) : [];
+  const cond = conds.length ? `${conds.join('且')}时，` : '';
+  const body = steps.join('；') || '（还没有动作）';
+  if (bench) lim.push('在整备区里也有效');
+  return `${head && head !== '一直' ? `${head}，` : ''}${cond}${body}${lim.length ? `（${lim.join('，')}）` : ''}`;
+}
+
+// ---- 检查 -----------------------------------------------------------------------------------------------------
+
+/**
+ * 检查一条效果在某个挂载点能不能用。
+ * @param {any} rule 规整过的
+ * @param {{ attach: 'bond'|'addon'|'trait'|'band', tiers?: number, tokens?: Set<string>, items?: Record<string, any>,
+ *   chess?: (id: string) => boolean, bonds?: (id: string) => boolean, diy?: boolean }} ctx
+ * @returns {{ problems: string[], warnings: string[], side: 'battle'|'prep' }}
+ */
+export function checkRule(rule, ctx) {
+  const problems = [];
+  const warnings = [];
+  const tdef = TRIGGERS[rule.when.t];
+  const side = tdef.side;
+  if (rule.official) return { problems, warnings, side };
+  const flat = flatten(rule);
+  if (!flat.length) problems.push('这条效果还没有动作。');
+  if ((ctx.attach === 'bond' || ctx.attach === 'addon') && ctx.tiers && (rule.tier ?? 1) > ctx.tiers) problems.push(`这个盟约没有第 ${rule.tier} 档。`);
+  if (rule.when.t === 'gain' || rule.when.t === 'sold') {
+    if (ctx.attach !== 'trait' && rule.when.who === 'self') problems.push(`「${triggerText(rule.when)}」里的「本干员」只有干员特质才有，盟约和策略请改成「本盟约干员」或「所有我方干员」。`);
+  }
+  for (const c of [...rule.if, ...flat.flatMap((f) => f.if)]) {
+    const def = CONDITIONS[c.t];
+    if (def.side !== 'both' && def.side !== side) problems.push(`条件「${condText(c)}」用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
+    if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('「本盟约达到第几档」只能写在盟约里。');
+  }
+  for (const f of flat) {
+    const a = f.act;
+    const def = ACTIONS[a.t];
+    if (def.side !== 'both' && def.side !== side) {
+      problems.push(`「${actionText(a)}」是${def.side === 'battle' ? '战斗里' : '备战阶段'}的动作，不能接在「${triggerText(rule.when)}」后面。`);
+      continue;
+    }
+    if (def.run.length === 1 && def.run[0] === 'official') problems.push(`「${actionText(a)}」只能照搬官方效果，不能新加。`);
+    if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`「${WHO[a.who].label}」在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
+    if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
+      if (!a.token) problems.push('还没选召唤物。');
+      else if (ctx.tokens && !ctx.tokens.has(a.token)) problems.push(`召唤物「${a.token}」已经被删掉了。`);
+    }
+    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备「${a.item}」。` : '还没选装备。');
+    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员「${a.chess}」。` : '还没选干员。');
+    for (const b of [a.bond, a.value?.layer?.bond].flat()) {
+      if (b && b !== 'this' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约「${b}」。`);
+    }
+    if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('还没选要加层数的盟约。');
+    if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('「获得的弹药量」只在「开启技能时」有用。');
+    if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('「直到这名干员的技能结束」最好接在「开启技能时」「每消耗1发弹药时」后面。');
+  }
+  if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能照搬官方特质，这条用编辑器的脚本实现。');
+  return { problems: [...new Set(problems)], warnings: [...new Set(warnings)], side };
+}
+
+/** 一条效果是战斗里的还是备战的。 */
+export const sideOf = (rule) => TRIGGERS[rule.when.t]?.side ?? 'battle';
+
+/** 积木的默认参数（新建时用）。 */
+export function defaults(kind, key) {
+  const table = kind === 'when' ? TRIGGERS : kind === 'if' ? CONDITIONS : ACTIONS;
+  const def = table[key];
+  if (!def) return null;
+  const p = Object.fromEntries(Object.entries(def.params ?? {}).map(([k, d]) => [k, d.type === 'value' ? normalizeValue(d.def) : d.def]));
+  if (kind === 'when' && def.who) p.who = def.who;
+  return { t: key, ...p };
+}
+
+export { PLACES, DURATIONS };

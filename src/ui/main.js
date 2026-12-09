@@ -14,6 +14,7 @@ import { useAutoSave, SaveNote } from './autosave.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
+import { VersionSwitch } from './version.js';
 
 const html = htm.bind(h);
 
@@ -38,7 +39,8 @@ function App() {
     return html`<${SetupScreen} state=${state} onDone=${done} onCancel=${state.install && !state.install.missing ? () => setChangingOriginal(false) : null} />`;
   }
   if (!state.project) return html`<${ProjectScreen} state=${state} onDone=${setState} onChangeOriginal=${() => setChangingOriginal(true)} />`;
-  return html`<${EditorScreen} state=${state} setState=${setState} />`;
+  // 换了工程或游戏版本：整个编辑器重新来过，各页面按新的一期重新读取
+  return html`<${EditorScreen} key=${`${state.project.id}|${state.project.gameVersion}`} state=${state} setState=${setState} />`;
 }
 
 function SetupScreen({ state, onDone, onCancel = null }) {
@@ -205,6 +207,8 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
     }
   };
   const versionLabel = (id) => state.install.versions.find((v) => v.id === id)?.label ?? id;
+  const hasVersion = (p) => state.install.versions.some((v) => v.id === p.gameVersion);
+  const [switching, setSwitching] = useState(null);
   return html`
     <div class="center">
       <div class="card projects">
@@ -230,11 +234,15 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
         html`<h2>打开</h2>
           <ul class="project-list">
             ${state.projects.map(
-              (p) => html`<li>
-                <button class="row" onClick=${() => open(p.id)}>
-                  <span class="name">${p.name}</span>
-                  <span class="muted small">${versionLabel(p.gameVersion)} · ${p.changes} 处改动 · ${new Date(p.updatedAt).toLocaleString()}</span>
-                </button>
+              (p) => html`<li class="project-item">
+                <div class="project-line">
+                  <button class="row" onClick=${() => open(p.id)}>
+                    <span class="name">${p.name}</span>
+                    <span class="muted small">${versionLabel(p.gameVersion)}${hasVersion(p) ? '' : '（这份原版里没有）'} · ${p.changes} 处改动 · ${new Date(p.updatedAt).toLocaleString()}</span>
+                  </button>
+                  <button class="ghost small" aria-expanded=${switching === p.id} onClick=${() => setSwitching(switching === p.id ? null : p.id)} title="把这个工程换到别的一期，或者拷贝一份">换版本 / 拷贝…</button>
+                </div>
+                ${switching === p.id && html`<${VersionSwitch} versions=${state.install.versions} project=${p} fromList=${true} onDone=${onDone} />`}
               </li>`,
             )}
           </ul>`}
@@ -435,7 +443,7 @@ function EditorScreen({ state, setState }) {
             }
           }}
           onJump=${(bondKey, section) => go({ kind: 'bond', id: `new:${bondKey}`, focusKey: section }, { panel: 'proposals', label: '处理待批准的提案' })} />`}
-        ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} onClose=${() => setPanel(null)} onSaved=${setState} />`}
+        ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} versions=${state.install.versions} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;
 }
@@ -1017,7 +1025,7 @@ const LICENSES = [
   ['MIT', '常见的代码许可证，宽松'],
 ];
 
-function SettingsPanel({ project, onClose, onSaved }) {
+function SettingsPanel({ project, versions, onClose, onSaved }) {
   const [form, setForm] = useState({
     name: project.name,
     pluginId: project.pluginId,
@@ -1062,6 +1070,17 @@ function SettingsPanel({ project, onClose, onSaved }) {
       >
       <${SaveNote} s=${s} />
     </form>
+    <h3>游戏版本</h3>
+    <p class="muted small">现在用的是${project.gameVersionLabel}。可以把这个工程换到别的一期，或者拷贝一份给别的一期用。</p>
+    <${VersionSwitch}
+      versions=${versions}
+      project=${project}
+      onDone=${(next) => {
+        resetBondOptions();
+        resetSummonOptions();
+        onSaved(next);
+      }}
+    />
   </${Panel}>`;
 }
 

@@ -125,6 +125,88 @@ test('换成另一份原版后，打开用了不存在的游戏版本的工程�
     r = await call('POST', 'projects/open', { id });
     assert.equal(r.status, 409);
     assert.match(r.body.error, /在现在选的原版里没有/);
+    assert.match(r.body.error, /换版本/);
+    // 在工程列表里直接换到这份原版里有的一期：预览，再换，换完就打开了
+    r = await call('GET', `project/version-preview?id=${id}&to=demo`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.from.known, false);
+    assert.equal(r.body.to.label, '演示上半');
+    r = await call('POST', 'project/version', { id, to: 'demo' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.project.id, id);
+    assert.equal(r.body.project.gameVersion, 'demo');
+  } finally {
+    await editor.close();
+  }
+});
+
+test('换游戏版本：先预览（新冒出来的问题、两期官方值不一样的改动），换过去什么都不删、换回来一样；拷贝是另一个工程、另一个插件 id', async () => {
+  const game = copyGame('game-version');
+  // demo 这一期：训练假人生命 800（demo@B 是 1000），没有进阶短剑
+  const edit = (file, fn) => {
+    const f = path.join(game, 'data', `${file}.json`);
+    const t = JSON.parse(fs.readFileSync(f, 'utf8'));
+    fn(t);
+    fs.writeFileSync(f, JSON.stringify(t));
+  };
+  edit('enemies', (t) => { t.enemy_dummy.stats.maxHp = 800; });
+  edit('items', (t) => { delete t.item_demo_b; });
+  const { editor, call } = await editorFor(game, 'data-version');
+  try {
+    let r = await call('POST', 'projects', { name: '换版本', gameVersion: 'demo@B' });
+    const { id, pluginId } = r.body.project;
+    const labelOf = (v) => r.body.install.versions.find((x) => x.id === v).label;
+    const [A, B] = [labelOf('demo'), labelOf('demo@B')];
+    assert.equal((await call('POST', 'change', { file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1500 })).status, 200);
+    r = await call('POST', 'change', { file: 'items', id: 'item_demo_b', path: ['price'], value: 7 });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+
+    r = await call('GET', 'project/version-preview?to=demo');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.from.label, r.body.to.label, r.body.changes], [B, A, 2]);
+    assert.ok(r.body.problems.some((x) => /item_demo_b/.test(x.message)), JSON.stringify(r.body.problems));
+    assert.deepEqual(r.body.officialDiffs.map((x) => [x.name, x.from, x.to, x.value]), [['训练假人', 1000, 800, 1500]]);
+    assert.deepEqual(r.body.fixed, []);
+    // 预览什么都不改
+    assert.equal((await call('GET', 'state')).body.project.gameVersion, 'demo@B');
+
+    // 换过去：两处改动都还在，那一期没有的那条在导出检查里是问题
+    r = await call('POST', 'project/version', { to: 'demo' });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.deepEqual([r.body.project.id, r.body.project.gameVersion, r.body.project.gameVersionLabel, r.body.project.changes], [id, 'demo', A, 2]);
+    r = await call('GET', 'project/version-preview?to=demo@B');
+    assert.equal(r.body.problems.length, 0);
+    assert.ok(r.body.fixed.some((x) => /item_demo_b/.test(x.message)), '换回去问题就没了');
+    // 换回来：和原来一样
+    r = await call('POST', 'project/version', { to: 'demo@B' });
+    assert.deepEqual([r.body.project.gameVersion, r.body.project.changes], ['demo@B', 2]);
+    r = await call('GET', 'changes');
+    assert.deepEqual(r.body.rows.map((x) => x.value).sort(), [1500, 7]);
+    // 已经是这一期、没有这一期
+    r = await call('POST', 'project/version', { to: 'demo@B' });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /已经是/);
+    assert.equal((await call('POST', 'project/version', { to: 'nope' })).status, 400);
+    assert.equal((await call('GET', 'project/version-preview?to=nope')).status, 400);
+
+    // 拷贝：新工程、新插件 id，打开的是拷贝；原来的工程不动
+    r = await call('POST', 'project/version', { to: 'demo', copy: true });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const copy = r.body.project;
+    assert.notEqual(copy.id, id);
+    assert.notEqual(copy.pluginId, pluginId);
+    assert.deepEqual([copy.name, copy.gameVersion, copy.changes], [`换版本（${A}）`, 'demo', 2]);
+    const orig = r.body.projects.find((x) => x.id === id);
+    assert.deepEqual([orig.gameVersion, orig.changes, orig.pluginId], ['demo@B', 2, pluginId]);
+    // 拷贝各改各的
+    await call('POST', 'change', { file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1600 });
+    r = await call('POST', 'projects/open', { id });
+    r = await call('GET', 'changes');
+    assert.ok(r.body.rows.some((x) => x.value === 1500));
+    // 同一期也能拷贝（原样复制一份），可以自己起名字
+    r = await call('POST', 'project/version', { to: 'demo@B', copy: true, name: '再来一份' });
+    assert.deepEqual([r.body.project.name, r.body.project.gameVersion], ['再来一份', 'demo@B']);
+    assert.equal(new Set(r.body.projects.map((x) => x.pluginId)).size, 3, '三个工程的插件 id 都不一样');
   } finally {
     await editor.close();
   }

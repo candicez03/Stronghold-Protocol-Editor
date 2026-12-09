@@ -66,6 +66,21 @@ export function parseAuthors(input) {
   return out.slice(0, 16);
 }
 
+/**
+ * 拷贝工程时的插件 id：两份导出到原版 plugins/ 里是两个文件夹，不能同名。
+ * 编辑器起的 edit-xxxxxxxx 换成新工程 id 的；自己起的名字后面加 -2、-3……
+ * @param {string} base 原来的插件 id @param {string} newId 新工程的 id @param {Iterable<string>} taken 别的工程已经在用的
+ */
+export function freePluginId(base, newId, taken) {
+  const used = new Set(taken);
+  if (/^edit-[0-9a-f]{8}$/.test(base) && !used.has(`edit-${newId}`)) return `edit-${newId}`;
+  for (let i = 2; ; i++) {
+    const tail = `-${i}`;
+    const id = `${base.slice(0, 32 - tail.length).replace(/-+$/, '')}${tail}`;
+    if (PLUGIN_ID_RE.test(id) && !used.has(id)) return id;
+  }
+}
+
 /** 改动的唯一键：同一个位置只保留最后一次改动。 */
 export function changeKey(c) {
   if ('replace' in c) return `${c.file}|${c.id}|text|${c.replace.from}`;

@@ -317,6 +317,71 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return rows;
   }
 
+  // ---- 换游戏版本 ----
+
+  /** 换版本要动的工程：不给 id 就是正在编辑的；工程列表里也能直接换（这份原版里没有它那一期时打不开）。 */
+  function projectFor(id) {
+    if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+    if (!id) return requireProject();
+    try {
+      return store.get(String(id));
+    } catch {
+      throw new HttpError(404, '找不到这个工程。');
+    }
+  }
+
+  function targetVersion(to) {
+    const v = install.versions.find((x) => x.id === to);
+    if (!v) throw new HttpError(400, `这份原版里没有游戏版本「${to}」。`);
+    return v;
+  }
+
+  /** 导出检查的问题和提醒；导出时出错也当成一条问题，不让预览本身失败。 */
+  function checkOn(project) {
+    try {
+      const { problems, warnings } = buildPlugin(project, install);
+      return { problems, warnings };
+    } catch (err) {
+      return { problems: [{ key: 'build', message: `导出时出错：${err instanceof Error ? err.message : String(err)}` }], warnings: [] };
+    }
+  }
+
+  /**
+   * 换到另一期之前看一眼，什么都不改：
+   * 换过去以后新冒出来的问题（那一期没有的盟约、干员、记录……）和提醒，换过去就没了的问题，
+   * 以及改过的数值里两期官方值不一样的（改的值原样照搬，不跟着官方变）。
+   */
+  function versionPreview(project, to) {
+    const target = targetVersion(to);
+    const fromKnown = install.versions.some((v) => v.id === project.gameVersion);
+    const moved = { ...project, gameVersion: to };
+    const sig = (x) => `${x.key}|${x.message}`;
+    const before = fromKnown ? checkOn(project) : { problems: [], warnings: [] };
+    const after = checkOn(moved);
+    const had = new Set([...before.problems, ...before.warnings].map(sig));
+    const still = new Set(after.problems.map(sig));
+    const officialDiffs = [];
+    if (fromKnown) {
+      const old = new Map(changeList(project).map((r) => [r.key, r]));
+      for (const r of changeList(moved)) {
+        const o = old.get(r.key);
+        if (!o || typeof o.official !== 'number' || typeof r.official !== 'number' || o.official === r.official) continue;
+        officialDiffs.push({ key: r.key, kindLabel: r.kindLabel, name: r.name, label: r.label, from: o.official, to: r.official, value: r.value });
+      }
+    }
+    return {
+      id: project.id,
+      name: project.name,
+      from: { id: project.gameVersion, label: install.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion, known: fromKnown },
+      to: { id: target.id, label: target.label },
+      changes: changeCount(project),
+      problems: after.problems.filter((x) => !had.has(sig(x))),
+      warnings: after.warnings.filter((x) => !had.has(sig(x))),
+      fixed: before.problems.filter((x) => !still.has(sig(x))),
+      officialDiffs,
+    };
+  }
+
   // ---- 新盟约 ----
 
   function bondTables(project) {
@@ -1086,9 +1151,30 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/projects/open': (body) => {
       const p = store.get(String(body.id));
       if (install && !install.versions.some((v) => v.id === p.gameVersion)) {
-        throw new HttpError(409, `这个工程用的游戏版本（${p.gameVersion}）在现在选的原版里没有。换回做这个工程时用的原版，或者新建一个工程。`);
+        throw new HttpError(409, `这个工程用的游戏版本（${p.gameVersion}）在现在选的原版里没有。换回做这个工程时用的原版，或者点工程旁边的「换版本 / 拷贝…」换到这份原版里有的一期。`);
       }
       config.currentProject = String(body.id);
+      saveConfig();
+      return state();
+    },
+    'GET /api/project/version-preview': (_body, url) => {
+      const p = projectFor(url.searchParams.get('id'));
+      return versionPreview(p, String(url.searchParams.get('to') ?? ''));
+    },
+    // 换游戏版本：copy 为假就改这个工程本身（工程里的东西一样不删，换回去就和原来一样）；为真就拷贝一份新工程，拷贝用新版本
+    'POST /api/project/version': (body) => {
+      const p = projectFor(body.id);
+      const target = targetVersion(String(body.to ?? ''));
+      if (body.copy) {
+        const name = String(body.name ?? '').trim() || `${p.name}（${target.id === p.gameVersion ? '拷贝' : target.label}）`;
+        const copy = store.copy(p, { name: name.slice(0, 80), gameVersion: target.id });
+        config.currentProject = copy.id;
+      } else {
+        if (target.id === p.gameVersion) throw new HttpError(400, `这个工程已经是${target.label}了。`);
+        if (trial.info().status === 'running' && config.currentProject === p.id) throw new HttpError(409, '「自动试一下」还在跑：等它跑完或者先停下，再换游戏版本。');
+        store.save({ ...p, gameVersion: target.id, updatedAt: new Date().toISOString() });
+        config.currentProject = p.id;
+      }
       saveConfig();
       return state();
     },

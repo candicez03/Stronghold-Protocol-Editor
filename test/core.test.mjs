@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { numericFields, descriptionPaths, getAt } from '../src/core/fields.js';
 import { bbLabel, friendlyNumber, formatPercent } from '../src/core/labels.js';
 import { renderTemplate, literalMentions, replaceLiteral, formatBy } from '../src/core/desc.js';
-import { newProject, setNumber, setText, removeChange, changeKey, toPatchOps, bumpPatch } from '../src/core/project.js';
+import { newProject, setNumber, setText, removeChange, changeKey, toPatchOps, bumpPatch, freePluginId } from '../src/core/project.js';
 
 const data = (name) => JSON.parse(fs.readFileSync(new URL(`./fixtures/game/data/${name}.json`, import.meta.url), 'utf8'));
 const bonds = data('bonds');
@@ -122,4 +122,14 @@ test('工程 → 补丁：找不到的记录、字段和文字作为问题返回
 test('bumpPatch', () => {
   assert.equal(bumpPatch('0.1.9'), '0.1.10');
   assert.equal(bumpPatch('bad'), '0.1.0');
+});
+
+test('freePluginId：拷贝工程时插件 id 不和别的工程重名', () => {
+  assert.equal(freePluginId('edit-0f1e9f48', 'abcd1234', []), 'edit-abcd1234');
+  assert.equal(freePluginId('laterano', 'abcd1234', ['laterano']), 'laterano-2');
+  assert.equal(freePluginId('laterano', 'abcd1234', ['laterano', 'laterano-2']), 'laterano-3');
+  const long = 'a'.repeat(32);
+  const id = freePluginId(long, 'abcd1234', [long]);
+  assert.equal(id, `${'a'.repeat(30)}-2`);
+  assert.equal(freePluginId('ab-', 'abcd1234', []), 'ab-2');
 });

@@ -188,14 +188,14 @@ function fill(text, p, names) {
       case 'who': return v === 'summons' && p.token ? `「${names.token(p.token)}」` : WHO[v]?.label ?? '';
       case 'status': return STATUSES[v] ?? v;
       case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
-      case 'sec': return typeof v === 'object' ? valueText(v) : `${round(v)}`;
+      case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
       case 'p': return pctText(v);
       case 'token': return `「${names.token(v) || '（还没选召唤物）'}」`;
       case 'item': return `“${names.item(v) || '（还没选装备）'}”`;
       case 'chess': return names.chess(v) || '（还没选干员）';
       case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
       case 'dmg': return DAMAGE[v] ?? v;
-      default: return typeof v === 'object' && v ? valueText(v) : String(v ?? '');
+      default: return typeof v === 'object' && v ? valueText(v, { names }) : String(v ?? '');
     }
   });
 }

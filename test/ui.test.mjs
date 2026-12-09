@@ -662,6 +662,9 @@ test('官方策略加积木：拼一条效果，说明接在官方后面，改�
   const { page } = t;
   try {
     await newProject(page, '策略积木');
+    // 一个新盟约：数值能算「测试盟约」和它两个盟约的层数
+    const nb = await t.api('POST', 'newbond', {});
+    await t.api('POST', 'newbond/update', { key: nb.view.bond.key, patch: { name: '新盟约' } });
     await page.getByRole('button', { name: '策略', exact: true }).click();
     await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
     const sec = page.locator('section[data-section="band-rules"]');
@@ -672,6 +675,24 @@ test('官方策略加积木：拼一条效果，说明接在官方后面，改�
     await palette.locator('.blk', { hasText: /^获得2资金$/ }).click();
     await page.getByText('正在保存…').waitFor({ state: 'hidden' });
     await sec.locator('pre.desc-preview', { hasText: '每回合开始时，获得2资金' }).waitFor();
+    // 数值受几个盟约的层数影响（加在一起算）：加一个、删一个
+    const funds = sec.locator('.bk-stack').first().locator('.blk-act').first();
+    await funds.locator('.bk-more').click();
+    await funds.getByLabel('受层数影响').check();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await funds.getByLabel('哪个盟约的层数').waitFor();
+    await funds.getByRole('button', { name: '＋盟约' }).click();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    let layer = (await t.api('GET', 'band-addon?band=band_demo')).addon.rules[0].do[0].value.layer;
+    assert.equal(layer.bond.length, 2, JSON.stringify(layer));
+    assert.ok(layer.bond.includes('testShip'), JSON.stringify(layer));
+    await funds.getByLabel('第 2 个盟约的层数').waitFor();
+    await sec.locator('.bk-read', { hasText: /【测试盟约】.*【新盟约】|【新盟约】.*【测试盟约】/ }).first().waitFor();
+    await funds.getByRole('button', { name: '不算第 2 个盟约' }).click();
+    await page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    layer = (await t.api('GET', 'band-addon?band=band_demo')).addon.rules[0].do[0].value.layer;
+    assert.equal(typeof layer.bond, 'string', JSON.stringify(layer));
+    await funds.getByRole('button', { name: '完成' }).click();
     // 再加一条战斗里的：击倒敌人时获得部署费用
     await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
     await palette.locator('.blk', { hasText: /击倒敌人时/ }).first().click();
@@ -679,11 +700,11 @@ test('官方策略加积木：拼一条效果，说明接在官方后面，改�
     await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
     await palette.locator('.blk', { hasText: /^获得\d+点部署费用$/ }).click();
     await page.getByText('正在保存…').waitFor({ state: 'hidden' });
-    await page.getByRole('button', { name: /改动清单\s*1/ }).click();
+    await page.getByRole('button', { name: /改动清单\s*2/ }).click();
     await page.locator('ul.changes').getByText('官方策略的新效果').waitFor();
     await page.locator('ul.changes').getByText('2 个新效果').waitFor();
     const state = await t.api('GET', 'state');
-    assert.equal(state.project.changes, 1);
+    assert.equal(state.project.changes, 2, '新盟约和策略的新效果');
     const v = await t.api('GET', 'band-addon?band=band_demo');
     assert.equal(v.addon.rules.length, 2);
     assert.deepEqual(v.problems, []);

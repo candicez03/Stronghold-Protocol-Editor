@@ -153,9 +153,9 @@ function ValueField({ value, pct, ctx, onChange, label }) {
     <${NumberField} value=${v.n} pct=${pct} label=${label} onChange=${(n) => set({ n })} />
     <button class=${`bk-more${fancy ? ' on' : ''}`} title="受层数影响、按数量、上限" aria-expanded=${open} onClick=${() => setOpen(!open)}>${fancy ? '＋…' : '⋯'}</button>
     ${open && html`<span class="bk-pop" onPointerDown=${(ev) => ev.stopPropagation()}>
-      <label class="bk-pop-row"><input type="checkbox" checked=${!!v.layer} onChange=${(ev) => set({ layer: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1, bond: 'this' } : null })} />受层数影响</label>
+      <label class="bk-pop-row"><input type="checkbox" checked=${!!v.layer} onChange=${(ev) => set({ layer: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1, bond: bondOpts[0]?.[0] ?? 'this' } : null })} />受层数影响</label>
       ${v.layer && html`<span class="bk-pop-row sub">
-        <${Select} value=${v.layer.bond} options=${bondOpts} label="哪个盟约的层数" onChange=${(bond) => set({ layer: { ...v.layer, bond } })} />
+        <${LayerBonds} value=${v.layer.bond} options=${bondOpts} onChange=${(bond) => set({ layer: { ...v.layer, bond } })} />
         每 <${NumberField} value=${v.layer.every} min=${1} step=${1} label="每几层" onChange=${(every) => set({ layer: { ...v.layer, every: Math.max(1, Math.trunc(every)) } })} /> 层再
         <${NumberField} value=${v.layer.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ layer: { ...v.layer, add } })} />
       </span>`}
@@ -170,6 +170,25 @@ function ValueField({ value, pct, ctx, onChange, label }) {
       ${ctx.attach === 'trait' && v.elite != null && html`<span class="bk-pop-row sub"><${NumberField} value=${v.elite} pct=${pct} label="精锐时的数值" onChange=${(elite) => set({ elite })} /></span>`}
       <button class="small" onClick=${() => setOpen(false)}>完成</button>
     </span>`}
+  </span>`;
+}
+
+/**
+ * 「受层数影响」算哪几个盟约的层数：一个，或者几个加在一起（和官方「【A】【B】每叠加3层」一样，只算已激活的）。
+ * 一个时存成字符串，几个时存成数组（至多 4 个）。
+ */
+function LayerBonds({ value, options, onChange }) {
+  const list = Array.isArray(value) ? value : [value];
+  const put = (next) => onChange(next.length > 1 ? next : next[0] ?? 'this');
+  const free = options.filter(([k]) => !list.includes(k));
+  return html`<span class="bk-layerbonds">
+    ${list.map((b, i) => html`<span class="bk-layerbond">
+      ${i > 0 && html`<span class="muted small">加上</span>`}
+      <${Select} value=${b} options=${options.filter(([k]) => k === b || !list.includes(k))} label=${list.length > 1 ? `第 ${i + 1} 个盟约的层数` : '哪个盟约的层数'}
+        onChange=${(x) => put(list.map((y, j) => (j === i ? x : y)))} />
+      ${list.length > 1 && html`<button class="bk-x small" title="不算这个盟约" aria-label=${`不算第 ${i + 1} 个盟约`} onClick=${() => put(list.filter((_, j) => j !== i))}>×</button>`}
+    </span>`)}
+    ${list.length < 4 && free.length > 0 && html`<button class="ghost small" title="几个盟约的层数加在一起算（只算已激活的）" onClick=${() => put([...list, free[0][0]])}>＋盟约</button>`}
   </span>`;
 }
 

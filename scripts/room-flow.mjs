@@ -1,6 +1,7 @@
 // 代玩家跑一遍「测试房间」：编辑器做拉特兰测试用例 → 导出到原版 → 用编辑器的方式启动游戏（SP_TEST_MODE=1，沙箱脚本）
 // → 真浏览器（原版自带的 puppeteer-core 和 test/e2e/client.mjs）：进大厅、建测试房间、在房间里打开插件、干员调配换技能、
-// 开始 → 测试面板拿钱拿干员、盟约额外人数 → 拖上场 → 打几回合，每回合看盟约条、召唤物、弹药、层数、资金。
+// 开始 → 测试面板拿钱拿干员 → 拖上场（第 1 回合 3 名开第一档，第 2 回合升级调度中心、再上 3 名真干员开第二档）→ 打几回合，
+// 每回合看盟约条、召唤物、弹药、层数、资金。
 //
 //   node scripts/room-flow.mjs --game <原版目录> [v3|v2|all] [回合数]
 //   （也可以用环境变量 SP_GAME_DIR 指定原版目录；要有 Chrome，原版装过开发依赖）
@@ -37,7 +38,7 @@ const puppeteer = createRequire(`${GAME}/package.json`)('puppeteer-core');
 const { Client, sleep, freePort } = E2E;
 
 const which = args[0] || 'all';
-const ROUNDS = Number(args[1]) || 3;
+const ROUNDS = Number(args[1]) || 5;
 const VERSIONS = { v3: 'act3autochess@V3_1_1', v2: 'act2autochess@V2_1' };
 const report = [];
 const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
@@ -428,11 +429,17 @@ async function playRounds(cl, k, c, shot) {
       log(`[${k}] 第 ${round} 回合休整期：盟约条 ${JSON.stringify(lb)?.slice(0, 200)}`);
       if (round === 2) {
         want('休整期结束时盟约层数增加', L(lb) >= L(b2) + 5, `${L(b2)} → ${L(lb)}`);
-        log(`[${k}] 盟约额外人数 +3：` + await testCmd(cl, 'bond', [c.bondId, 3, Math.max(L(lb), 1)]));
+        // 第二档要 6 名真成员上场：升级调度中心到能上 6 人，再拿 3 名拉特兰干员拖上去（不用测试面板的「额外盟约人数」）
+        for (let i = 0; i < 8 && (await cl.st()).deployCap < 6; i++) await testCmd(cl, 'level', []);
+        log(`[${k}] 升级调度中心：可上场 ${(await cl.st()).deployCap} 人`);
+        if (P.length < 6) throw new Error('测试用例的拉特兰干员不到 6 名：' + P.length);
+        for (const id of P.slice(3, 6)) log(`[${k}] 给干员 ${id}：` + await testCmd(cl, 'chess', [id]));
         await closeConsole(cl);
-        await sleep(600);
+        log(`[${k}] 再拖上场 ${await deploy(cl, 3)} 名`);
+        await sleep(800);
         const b6 = await bondState(cl, c.bondId);
-        want('额外人数后第二档激活', !!b6 && Number(b6.tier) >= 2, JSON.stringify(b6)?.slice(0, 200));
+        const onBoard = (await cl.boardPieces()).length;
+        want('六名拉特兰干员上场：第二档激活', !!b6 && Number(b6.tier) >= 2 && Number(b6.count) >= 6 && onBoard >= 6, `场上 ${onBoard} 名，盟约条 ${JSON.stringify(b6)?.slice(0, 200)}`);
         await shot('r2-prep');
       }
     }

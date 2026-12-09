@@ -3,7 +3,7 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { useBondOptions } from './bonds.js';
+import { useBondOptions, resetBondOptions } from './bonds.js';
 import { FACTIONS } from './core/bonds.js';
 import { TRAIT_KINDS, kindsFor, newTraitEffect, whenOf } from './core/traits.js';
 
@@ -51,6 +51,20 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       setSaving(false);
     }
   };
+  const setTier = async (tier) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const out = await api.updateRoster({ tier: { [charId]: tier === view.shop.officialTier ? null : tier } });
+      resetBondOptions();
+      onChanged(out.state);
+      setView(await api.operator(charId));
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const reset = async () => {
     if (!confirm(`去掉「${view.name}」的所有特质修改，恢复官方？`)) return;
     const out = await api.removeOperator(charId);
@@ -71,11 +85,12 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
   return html`
     <article class="record newbond operator">
       <header>
-        <h2>${view.name} <span class="chip">${view.diy ? '自选干员' : `商店 · ${view.tier}费`}</span></h2>
+        <h2>${view.name} <span class="chip">${view.diy ? '自选干员' : `商店 · ${view.tier}阶`}</span></h2>
         <div class="muted small">${saving ? '正在保存…' : '每次修改都会自动保存到工程里。导出后在游戏里生效。'}</div>
         <div class="muted small mono">${charId}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
+      <${ShopSection} view=${view} saving=${saving} setTier=${setTier} />
       <section data-section="bonds">
         <h3>所属盟约</h3>
         <div class="chips">
@@ -133,6 +148,35 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       </section>
       ${view.saved && html`<section class="danger-zone"><button class="ghost" onClick=${reset}>去掉这名干员的所有特质修改</button></section>`}
     </article>`;
+}
+
+/** 商店：这名干员是几阶（商店按阶级刷出干员，售价跟着阶级走）。 */
+function ShopSection({ view, saving, setTier }) {
+  const s = view.shop;
+  const issues = [...s.problems.map((p) => ({ ...p, level: 'problem' })), ...s.warnings.map((p) => ({ ...p, level: 'warning' }))];
+  if (!s.inShop) {
+    return html`<section data-section="shop">
+      <h3>商店</h3>
+      <${Issues} list=${issues} />
+      <p class="muted small">${view.diy ? '自选干员' : '这名干员'}不在这一期的商店里。想让它在商店里卖，到「干员 → 商店和自选…」把它加进商店。</p>
+    </section>`;
+  }
+  const current = s.tier ?? s.officialTier;
+  return html`<section data-section="shop">
+    <h3>商店</h3>
+    <span class="input-row">
+      <label for="shop-tier">商店阶级</label>
+      <select id="shop-tier" value=${current} disabled=${saving} onChange=${(ev) => setTier(Number(ev.currentTarget.value))}>
+        ${s.tiers.map((t) => html`<option value=${t}>${t} 阶${t === s.officialTier ? '（官方）' : ''}</option>`)}
+      </select>
+      ${s.tier != null && html`<button class="ghost small" disabled=${saving} onClick=${() => setTier(s.officialTier)}>恢复官方（${s.officialTier} 阶）</button>`}
+    </span>
+    <${Issues} list=${issues} />
+    <p class="muted small">
+      商店按调度中心等级刷出各阶干员，阶级决定它在哪一档出现、卡池里有几张。改了阶级，普通和精锐棋子一起改，售价和出售价换成这一期同阶干员的价格。
+      官方干员的练度和属性不变；从别的期加进来的干员按新阶级的练度做。
+    </p>
+  </section>`;
 }
 
 function TraitEffectCard({ e, options, bondChoices, defaultBond, line, onChange, onRemove }) {
@@ -249,14 +293,14 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
     <div class="member-group">
       <div class="muted small">官方成员（${view.official.members.length + view.official.diyMembers.length}）：点名字编辑特质</div>
       <div class="chips">
-        ${view.official.members.map((o) => person(o.charId, o.name, html`<span class="muted small"> ${o.tier}费</span>`))}
+        ${view.official.members.map((o) => person(o.charId, o.name, html`<span class="muted small"> ${o.tier}阶</span>`))}
         ${view.official.diyMembers.map((o) => person(o.charId, o.name, html`<span class="muted small"> 自选</span>`))}
       </div>
     </div>
     <div class="member-group">
       <div class="muted small">插件里加入的干员（${added}）</div>
       <div class="chips">
-        ${j.members.map((c) => person(c, byId.get(c)?.name ?? c, html`<span class="muted small"> ${byId.get(c)?.tier ?? '?'}费</span><button class="ghost tiny" title="移出盟约" onClick=${() => toggle('shop', c)}>✕</button>`))}
+        ${j.members.map((c) => person(c, byId.get(c)?.name ?? c, html`<span class="muted small"> ${byId.get(c)?.tier ?? '?'}阶</span><button class="ghost tiny" title="移出盟约" onClick=${() => toggle('shop', c)}>✕</button>`))}
         ${j.diyMembers.map((c) => person(c, byId.get(c)?.name ?? c, html`<span class="muted small"> 自选</span><button class="ghost tiny" title="移出盟约" onClick=${() => toggle('diy', c)}>✕</button>`))}
         ${added === 0 && html`<span class="muted small">无</span>`}
       </div>
@@ -275,7 +319,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
         <label class="choice inline">
           <input type="checkbox" checked=${has(side, o.charId)} onChange=${() => toggle(side, o.charId)} />
           ${o.name}
-          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}费 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}`}</span>
+          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}阶 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}`}</span>
         </label>
       </li>`)}
     </ul>`}

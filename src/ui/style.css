@@ -569,6 +569,11 @@ pre.log {
   flex: 1;
   min-width: 0;
 }
+/* 夹在文字中间的数字框：固定宽度，不能被挤成只剩上下箭头 */
+.input-row input.short {
+  flex: 0 0 auto;
+  width: 90px;
+}
 
 /* 第一次打开：选择原版 / 下载原版 */
 .setup-stack {

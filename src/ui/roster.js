@@ -52,13 +52,12 @@ export function RosterEditor({ onChanged }) {
   const allFactions = [...new Set([...view.shop.flatMap(shopFactions), ...view.candidates.flatMap(shopFactions), ...view.diy.flatMap((o) => o.factions)])].sort(
     (a, b) => (view.factions[a] ? 0 : 1) - (view.factions[b] ? 0 : 1) || String(fname(a)).localeCompare(String(fname(b)), 'zh'),
   );
-  const pooled = new Set(view.diy.filter((o) => o.inPool).map((o) => o.charId));
   const issues = (side) => [
     ...view.problems.filter((p) => p.side === side).map((p) => ({ ...p, level: 'problem' })),
     ...view.warnings.filter((p) => p.side === side).map((p) => ({ ...p, level: 'warning' })),
   ];
-  // 加进商店时，这名干员如果能自选，默认从自选里去掉（不想两边都有）；可以在下面再打开
-  const addToShop = (c) => save({ shop: { [c]: true }, ...(pooled.has(c) ? { diy: { [c]: false } } : {}) });
+  // 一名干员不能同时在商店和自选里：加进一边，服务器会把它从另一边去掉
+  const addToShop = (c) => save({ shop: { [c]: true } });
 
   return html`<article class="record roster">
     <header>
@@ -81,13 +80,14 @@ export function RosterEditor({ onChanged }) {
 
     <section data-section="shop">
       <h3>商店 <span class="muted small">${view.shop.filter((o) => o.inShop).length} 名</span></h3>
-      <${Issues} list=${issues('shop')} />
+      <${Issues} list=${[...issues('shop'), ...issues('tier')]} />
       <div class="roster-list">
         ${shop.map(
           (o) => html`<label class=${`roster-row${o.inShop ? '' : ' off'}`}>
             <input type="checkbox" checked=${o.inShop} disabled=${saving} onChange=${(e) => save({ shop: { [o.charId]: e.currentTarget.checked ? (o.official ? null : true) : o.official ? false : null } })} />
             <span class="name">${o.name}</span>
             <span class="muted small">${o.tier}阶 · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''}</span>
+            ${o.officialTier != null && html`<span class="chip tiny" title="在这名干员的页面里改">改成 ${o.tier} 阶（官方 ${o.officialTier} 阶）</span>`}
             ${!o.official && !o.failed && html`<span class="chip tiny" title="照着这一期的棋子做">照搬${o.from}</span>`}
             ${!o.official && o.failed && html`<span class="chip tiny warn" title="看上面的问题">加不进商店</span>`}
             ${o.official && !o.inShop && html`<span class="chip tiny">已撤下</span>`}
@@ -114,7 +114,7 @@ export function RosterEditor({ onChanged }) {
 
     <section data-section="diy">
       <h3>自选 <span class="muted small">${view.diy.filter((o) => o.inPool).length} 名能选</span></h3>
-      <p class="muted small">只有这一期有完整资料（各练度的技能、模组）的干员能进自选。</p>
+      <p class="muted small">只有这一期有完整资料（各练度的技能、模组）的干员能进自选。一名干员不能同时在商店和自选里：勾上自选会把它从商店撤下，加进商店会把它从自选里去掉。</p>
       <${Issues} list=${issues('diy')} />
       <div class="roster-list">
         ${diy.map(
@@ -125,7 +125,7 @@ export function RosterEditor({ onChanged }) {
               <span class="name">${o.name}</span>
             </label>
             <span class="muted small">${o.rarity}★${o.factions.length ? ` · ${o.factions.map(fname).join('、')}` : ''}${o.hasData ? '' : ' · 没有完整资料'}</span>
-            ${o.inShop && html`<span class="chip tiny">也在商店里</span>`}
+            ${o.inShop && html`<span class="chip tiny" title="勾上自选会把它从商店撤下">在商店里</span>`}
             ${!o.inShop && o.canShop && html`<button class="small" disabled=${saving} onClick=${() => addToShop(o.charId)}>移到商店</button>`}
           </div>`,
         )}

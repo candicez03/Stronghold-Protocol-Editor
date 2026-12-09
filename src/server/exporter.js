@@ -186,6 +186,7 @@ export function summonBondName(project, officialBonds) {
 export function traitContext(project, tableOf, backups = tableOf('backups'), install = null) {
   return {
     otherGarrisons: install ? otherGarrisons(install, project.gameVersion) : [],
+    versionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? null,
     chess: tableOf('chess'),
     diy: backups.diy?.operators ?? {},
     units: backups.units ?? {},

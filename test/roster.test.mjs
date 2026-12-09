@@ -52,7 +52,7 @@ test('从商店撤下、加进商店（照着别的期，改名召唤物、按�
   p = setRoster(p, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false } }, official);
   // 和官方一样的设置不记；null 恢复官方
   p = setRoster(p, { diy: { char_other: true } }, official);
-  assert.deepEqual(p.roster, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false } });
+  assert.deepEqual(p.roster, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false }, tier: {} });
   const out = applyRoster(p, t, source);
   assert.deepEqual(out.problems, []);
   // 撤下：普通棋子打上 isHidden
@@ -81,6 +81,68 @@ test('从商店撤下、加进商店（照着别的期，改名召唤物、按�
   assert.deepEqual(out.backups.diy.ownedPool, ['char_other']);
   assert.deepEqual(out.ops.at(-1), { op: 'set', file: 'backups', path: ['diy', 'ownedPool'], value: ['char_other'] });
   assert.deepEqual(out.added.char_diy.from, '第二期');
+});
+
+test('一名干员不能同时在商店和自选里：加进一边就从另一边去掉', () => {
+  const official = { inShop: (c) => c === 'char_shop', inPool: (c) => ['char_diy', 'char_other'].includes(c) };
+  let p = { pluginId: 'p' };
+  // 能自选的干员加进商店：自动从自选里去掉
+  p = setRoster(p, { shop: { char_diy: true } }, official);
+  assert.deepEqual(p.roster, { shop: { char_diy: true }, diy: { char_diy: false }, tier: {} });
+  // 再勾上自选：从商店撤下（加进来的设置去掉）
+  p = setRoster(p, { diy: { char_diy: true } }, official);
+  assert.equal(p.roster, undefined, '回到官方：只能自选');
+  // 官方商店干员勾上自选：从商店撤下
+  p = setRoster(p, { diy: { char_shop: true } }, official);
+  assert.deepEqual(p.roster, { shop: { char_shop: false }, diy: { char_shop: true }, tier: {} });
+  // 恢复官方商店：自选去掉
+  p = setRoster(p, { shop: { char_shop: null } }, official);
+  assert.equal(p.roster, undefined);
+  // 旧工程里两边都有：导出时在商店的从自选里去掉，并提醒
+  const t = tables();
+  const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_diy: true }, diy: { char_diy: true } }) }, t, source);
+  assert.deepEqual(out.backups.diy.ownedPool, ['char_other']);
+  assert.match(out.warnings.find((w) => w.side === 'diy').message, /不能同时自选/);
+});
+
+test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的走；加进商店的干员按新阶级的练度', () => {
+  const t = tables();
+  // 这一期还有一名 1 阶干员（定 1 阶的练度和价格）
+  Object.assign(t.chess, {
+    c1: piece('c1', 'char_cheap', { tier: 1, price: 1, sellPrice: 1, goldenId: 'd1', status: { phase: 1, level: 55, skillLevel: 4, equipLevel: 0 } }),
+    d1: golden('d1', 'char_cheap', { tier: 1, price: 1, sellPrice: 2, status: { phase: 2, level: 50, skillLevel: 7, equipLevel: 1 } }),
+  });
+  t.chess.a1.price = 3;
+  t.chess.b1.price = 3;
+  const official = { inShop: (c) => ['char_shop', 'char_cheap'].includes(c), inPool: () => false, tierOf: (c) => ({ char_shop: 3, char_cheap: 1, char_diy: 3 })[c] ?? null };
+  let p = { pluginId: 'p' };
+  p = setRoster(p, { tier: { char_shop: 1, char_cheap: 1 } }, official);
+  assert.deepEqual(p.roster.tier, { char_shop: 1 }, '和官方一样的阶级不记');
+  p = setRoster(p, { tier: { char_shop: 9 } }, official);
+  assert.deepEqual(p.roster.tier, { char_shop: 1 }, '超出范围的不收');
+  let out = applyRoster(p, t, source);
+  assert.deepEqual(out.problems, []);
+  assert.deepEqual([out.chess.a1.tier, out.chess.a1.price, out.chess.a1.sellPrice], [1, 1, 1]);
+  assert.deepEqual([out.chess.b1.tier, out.chess.b1.price, out.chess.b1.sellPrice], [1, 1, 2]);
+  assert.deepEqual(out.chess.a1.status, t.chess.a1.status, '官方干员练度不变');
+  assert.deepEqual(
+    out.ops.filter((o) => o.id === 'a1').map((o) => [o.path[0], o.value]),
+    [['tier', 1], ['price', 1], ['sellPrice', 1]],
+  );
+  // 加进商店的干员改成 1 阶：练度按这一期 1 阶的
+  p = setRoster(p, { shop: { char_diy: true }, tier: { char_diy: 1 } }, official);
+  out = applyRoster(p, t, source);
+  const ids = rosterChessIds('p', 'char_diy');
+  assert.equal(out.chess[ids.normal].tier, 1);
+  assert.equal(out.chess[ids.elite].tier, 1);
+  assert.deepEqual(out.chess[ids.normal].status, t.chess.c1.status);
+  assert.equal(out.chess[ids.elite].sellPrice, 2);
+  // 这一期没有的阶级：说明原因
+  out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_shop: 6 } }) }, t, source);
+  assert.match(out.problems[0].message, /没有 6 阶干员/);
+  // 不在商店里的干员：设置用不上
+  out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_other: 2 } }) }, t, source);
+  assert.match(out.warnings[0].message, /不在这一期的商店里/);
 });
 
 test('加不进去的情况会说明原因', () => {

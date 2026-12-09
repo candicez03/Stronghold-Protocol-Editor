@@ -10,31 +10,56 @@
 //     它的召唤物（例如新约能天使的标记）这一期的 tokens.json 里没有时也照抄过来，改名到插件的命名空间
 //     （token_x_<命名空间>_<原来的名字>，原版只许插件新建自己命名空间里的记录），棋子和召唤物里互相引用的 id 一起改。
 //
-// 工程里只记和官方不同的地方：roster.shop[charId] = true（加进商店）/ false（从商店撤下），diy 同理。
+//   - 商店阶级：普通和精锐棋子的 tier（两个必须一样）。改阶级时售价、出售价跟着换成这一期同阶干员的价格；
+//     官方干员的练度和属性不变，加进商店的干员按新阶级的练度做。
+//   - 一名干员不能同时在商店和自选里（官方数据里也没有这种干员）：加进一边就从另一边去掉。
+//
+// 工程里只记和官方不同的地方：roster.shop[charId] = true（加进商店）/ false（从商店撤下），diy 同理；
+// roster.tier[charId] = 1…6（商店阶级）。
 
-/** @typedef {{ shop: Record<string, boolean>, diy: Record<string, boolean> }} Roster */
+/** @typedef {{ shop: Record<string, boolean>, diy: Record<string, boolean>, tier: Record<string, number> }} Roster */
+
+export const MAX_TIER = 6;
+const okKey = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k);
+const okTier = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_TIER;
 
 /** @returns {Roster} */
 export function normalizeRoster(r) {
-  const clean = (m) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => /^[A-Za-z0-9_-]{1,64}$/.test(k) && typeof v === 'boolean'));
-  return { shop: clean(r?.shop), diy: clean(r?.diy) };
+  const pick = (m, ok) => Object.fromEntries(Object.entries(m && typeof m === 'object' ? m : {}).filter(([k, v]) => okKey(k) && ok(v)));
+  const bool = (v) => typeof v === 'boolean';
+  return { shop: pick(r?.shop, bool), diy: pick(r?.diy, bool), tier: pick(r?.tier, okTier) };
 }
 
-export const rosterUsed = (r) => !!r && (Object.keys(r.shop ?? {}).length > 0 || Object.keys(r.diy ?? {}).length > 0);
+export const rosterUsed = (r) => !!r && ['shop', 'diy', 'tier'].some((k) => Object.keys(r[k] ?? {}).length > 0);
 
 /**
- * 改工程的商店和自选。patch：{ shop: { charId: true | false | null }, diy: … }，null 表示恢复官方。
- * 和官方一样的设置不记。
- * @param {any} project @param {{ shop?: Record<string, boolean|null>, diy?: Record<string, boolean|null> }} patch
- * @param {{ inShop: (charId: string) => boolean, inPool: (charId: string) => boolean }} official 官方的商店和自选池
+ * 改工程的商店和自选。patch：{ shop: { charId: true | false | null }, diy: …, tier: { charId: 1…6 | null } }，null 表示恢复官方。
+ * 和官方一样的设置不记。加进商店的干员会从自选里去掉，反过来也一样。
+ * @param {any} project @param {{ shop?: Record<string, boolean|null>, diy?: Record<string, boolean|null>, tier?: Record<string, number|null> }} patch
+ * @param {{ inShop: (charId: string) => boolean, inPool: (charId: string) => boolean, tierOf?: (charId: string) => number | null }} official
+ *   官方的商店、自选池和商店阶级（别的期才有的干员按那一期的阶级）
  */
 export function setRoster(project, patch, official) {
   const r = normalizeRoster(project.roster);
-  for (const [side, isOfficial] of /** @type {const} */ ([['shop', official.inShop], ['diy', official.inPool]])) {
-    for (const [c, v] of Object.entries(patch?.[side] ?? {})) {
-      if (v === null || v === isOfficial(c)) delete r[side][c];
-      else if (typeof v === 'boolean') r[side][c] = v;
+  const sides = /** @type {const} */ ([['shop', official.inShop], ['diy', official.inPool]]);
+  const set = (side, isOfficial, c, v) => {
+    if (v === null || v === isOfficial(c)) delete r[side][c];
+    else if (typeof v === 'boolean') r[side][c] = v;
+  };
+  for (const [side, isOfficial] of sides) {
+    for (const [c, v] of Object.entries(patch?.[side] ?? {})) set(side, isOfficial, c, v);
+  }
+  // 不能两边都有：这次打开的那一边算数，另一边关掉
+  const on = (side, isOfficial, c) => r[side][c] ?? isOfficial(c);
+  for (const [side, isOfficial] of sides) {
+    const [other, otherOfficial] = sides.find(([s]) => s !== side);
+    for (const c of Object.keys(patch?.[side] ?? {})) {
+      if (on(side, isOfficial, c) && on(other, otherOfficial, c)) set(other, otherOfficial, c, false);
     }
+  }
+  for (const [c, v] of Object.entries(patch?.tier ?? {})) {
+    if (v === null || v === official.tierOf?.(c)) delete r.tier[c];
+    else if (okTier(v)) r.tier[c] = v;
   }
   const next = { ...project, updatedAt: new Date().toISOString() };
   if (rosterUsed(r)) next.roster = r;
@@ -58,6 +83,20 @@ function renameIds(value, remap) {
   if (Array.isArray(value)) return value.map((v) => renameIds(v, remap));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [Object.hasOwn(remap, k) ? remap[k] : k, renameIds(v, remap)]));
   return value;
+}
+
+/** 这一期某一阶商店棋子最常见的售价和出售价（普通或精英）。 */
+function tierPrices(chess, tier, golden) {
+  const count = new Map();
+  for (const r of Object.values(chess)) {
+    if (r.isDiy || !!r.isGolden !== golden || r.tier !== tier || !Number.isFinite(r.price)) continue;
+    const k = `${r.price}/${r.sellPrice}`;
+    count.set(k, (count.get(k) ?? 0) + 1);
+  }
+  const best = [...count].sort((a, b) => b[1] - a[1])[0];
+  if (!best) return null;
+  const [price, sellPrice] = best[0].split('/').map(Number);
+  return { price, ...(Number.isFinite(sellPrice) ? { sellPrice } : {}) };
 }
 
 const statusKey = (s) => (s ? `${s.phase}/${s.level}/${s.skillLevel}/${s.equipLevel}` : '');
@@ -128,8 +167,9 @@ export function applyRoster(project, official, sourceOf) {
     }
     /** 照抄的记录里要换掉的 id：那一期的棋子 → 新棋子，召唤物 → 改名后的召唤物 */
     const remap = { [src.normal.chessId]: ids.normal, [src.elite.chessId]: ids.elite, ...Object.fromEntries(need.map((t) => [t, `token_x_${ns}_${t.replace(/^token_/, '')}`.slice(0, 64)])) };
+    const tier = r.tier[c] ?? src.normal.tier;
     const make = (rec, id, golden) => {
-      const status = tierStatus(official.chess, rec.tier, golden);
+      const status = tierStatus(official.chess, tier, golden);
       if (!status) return null;
       // 这一期有这名干员这个练度的资料（例如它是这一期的自选干员）：用这一期的属性
       const form = units[c]?.forms?.[statusKey(status)];
@@ -145,6 +185,8 @@ export function applyRoster(project, official, sourceOf) {
         visible: true,
         chessType: 'PRESET',
         backup: { ...(rec.backup ?? {}), charId: c, tmplId: null },
+        tier,
+        ...tierPrices(official.chess, tier, golden),
         status,
         bonds: (rec.bonds ?? []).filter((b) => official.bonds[b]),
         garrisonIds: (rec.garrisonIds ?? []).filter((g) => official.garrisons?.[g]),
@@ -155,7 +197,7 @@ export function applyRoster(project, official, sourceOf) {
     const normal = make(src.normal, ids.normal, false);
     const elite = make(src.elite, ids.elite, true);
     if (!normal || !elite) {
-      problems.push({ charId: c, side: 'shop', message: `这一期的商店没有 ${src.normal.tier} 阶干员，「${nameOf(c)}」加不进商店。` });
+      problems.push({ charId: c, side: 'shop', message: `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」加不进商店。` });
       continue;
     }
     chess[ids.normal] = normal;
@@ -168,6 +210,27 @@ export function applyRoster(project, official, sourceOf) {
       ops.push({ op: 'add', file: 'tokens', id, value: tokens[id] });
     }
     added[c] = { ...ids, from: src.label };
+  }
+
+  // 官方商店干员改阶级：普通和精锐一起改，售价跟着换成这一期同阶的
+  for (const [c, tier] of Object.entries(r.tier)) {
+    if (added[c]) continue;
+    const pieces = Object.values(chess).filter((x) => !x.isDiy && x.charId === c);
+    if (!pieces.some((x) => isShopRecord(x))) {
+      warnings.push({ charId: c, side: 'tier', message: `「${nameOf(c)}」不在这一期的商店里，商店阶级的设置用不上。` });
+      continue;
+    }
+    if (pieces.every((x) => x.tier === tier)) continue;
+    const prices = [false, true].map((golden) => tierPrices(official.chess, tier, golden));
+    if (!prices[0] || !prices[1]) {
+      problems.push({ charId: c, side: 'tier', message: `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」改不成 ${tier} 阶。` });
+      continue;
+    }
+    for (const x of pieces) {
+      const set = { tier, ...prices[x.isGolden ? 1 : 0] };
+      chess[x.chessId] = { ...chess[x.chessId], ...set };
+      for (const [k, v] of Object.entries(set)) ops.push({ op: 'set', file: 'chess', id: x.chessId, path: [k], value: v });
+    }
   }
 
   let backups = official.backups;
@@ -184,11 +247,12 @@ export function applyRoster(project, official, sourceOf) {
     }
     want.add(c);
   }
-  // 同时在商店里又能自选：提醒（玩家会拿到两份）
-  for (const c of want) {
-    if (r.shop[c] === true && added[c] && pool.includes(c) && r.diy[c] !== true) {
-      warnings.push({ charId: c, side: 'diy', message: `「${nameOf(c)}」加进了商店，自选里也还能选到。不想要两边都有，就把它从自选里去掉。` });
-    }
+  // 一名干员不能同时在商店和自选里：在商店里的从自选里去掉（编辑器改设置时已经保证了，这里兜住旧工程）
+  const inShop = new Set(Object.values(chess).filter(isShopRecord).map((x) => x.charId));
+  for (const c of [...want]) {
+    if (!inShop.has(c)) continue;
+    want.delete(c);
+    if (r.diy[c] === true) warnings.push({ charId: c, side: 'diy', message: `「${nameOf(c)}」在商店里，不能同时自选，已经从自选里去掉。` });
   }
   const nextPool = [...pool.filter((c) => want.has(c)), ...[...want].filter((c) => !pool.includes(c))];
   if (JSON.stringify(nextPool) !== JSON.stringify(pool)) {

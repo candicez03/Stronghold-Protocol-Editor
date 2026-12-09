@@ -99,13 +99,16 @@ test('这一期没有的官方特质从别的期借：提示一句，插件里�
   const effect = { ...newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' }), normal: { count: 5 }, elite: { count: 9 } };
   const p = setTrait(p0, 'char_b', { effects: [effect] });
   // 别的期也没有：不能导出
-  assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有「休整期结束时·.*」这种官方特质，用不了/);
+  assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有「休整期结束时·.*」这种特质，哪一期也借不到/);
   // 别的期有：照着做
   c.otherGarrisons = [{ label: '第二期', garrisons: {} }, { label: '第一期', garrisons: fin }];
   assert.equal(borrowedSample('prepEnd.bond', c.otherGarrisons, { bond: 'x', conditionkey: 'y' }).label, '第一期');
   const check = checkTrait(p.traits[0], c);
   assert.deepEqual(check.problems, []);
-  assert.match(check.warnings.map((x) => x.message).join(), /照着第一期的官方特质做/);
+  assert.match(check.warnings.map((x) => x.message).join(), /借用「第一期」的同类官方特质/);
+  // 提示里说清楚工程是哪一期，不会让人以为编辑器把这一期认成了别的期
+  c.versionLabel = '第三期下半';
+  assert.match(checkTrait(p.traits[0], c).warnings[0].message, /^你的工程是「第三期下半」，这一期的官方数据里没有.*借用「第一期」/);
   const out = buildTraits(p, c);
   assert.deepEqual(out.problems, []);
   const entry = out.entries.find((e) => e.id === traitGarrisonId('my-plug', 'char_b', effect.id, 'normal'));
@@ -130,7 +133,7 @@ test('检查：自选干员不能用官方特质；没选盟约、装备，数�
   assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('prepEnd.bond'), bonds: ['nopeShip'] }] }), /不存在了：nopeShip/);
   assert.match(at({ charId: 'char_c', effects: [newTraitEffect('gain.item')] }), /还没有选装备/);
   assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('gain.refresh'), elite: { count: 11 } }] }), /次数（精锐）要是 1 到 10/);
-  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepStart.bond', [], { bond: 'yanShip' })] }), /没有「进入休整期时·使已激活的指定盟约层数增加」这种官方特质/);
+  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepStart.bond', [], { bond: 'yanShip' })] }), /没有「进入休整期时·使已激活的指定盟约层数增加」这种特质/);
   assert.match(at({ charId: 'char_zz', effects: [] }), /没有干员「char_zz」/);
   const tooMany = Array.from({ length: 9 }, (_, i) => ({ ...newTraitEffect('gain.funds'), id: `e${i + 1}` }));
   assert.match(at({ charId: 'char_c', effects: tooMany }), /最多 8 个/);
@@ -253,7 +256,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     const st = await call('POST', 'projects', { name: '特质接口', gameVersion: 'demo@B' });
     assert.deepEqual(st.kinds.slice(0, 2).map((k) => k.kind), ['bond', 'operator']);
     let list = await call('GET', 'list?kind=operator&q=');
-    assert.deepEqual(list.rows.map((r) => [r.id, r.sub]), [['char_a', '商店 · 1费 · 测试盟约'], ['char_b', '商店 · 1费 · 测试盟约'], ['char_c', '自选'], ['char_d', '自选']]);
+    assert.deepEqual(list.rows.map((r) => [r.id, r.sub]), [['char_a', '商店 · 1阶 · 测试盟约'], ['char_b', '商店 · 1阶 · 测试盟约'], ['char_c', '自选'], ['char_d', '自选']]);
     // 乙的官方特质
     let v = await call('GET', 'operator?id=char_b');
     assert.equal(v.diy, false);

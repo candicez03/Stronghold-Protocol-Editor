@@ -544,7 +544,9 @@ const actsOf = (b) => rulesOf(b).flatMap((r) => flatten(r).map((f) => f.act));
 
 /** 工程里有盟约（新盟约或官方盟约的新效果）让它出场的召唤物。 */
 export function spawnedSummons(project) {
-  return new Set([...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap((b) => actsOf(b).filter((a) => a.t === 'summon').map((a) => a.token)));
+  // 策略、干员特质的积木也能让召唤物出场
+  const blocks = [...(project.bandAddons ?? []), ...(project.traits ?? [])].flatMap((x) => (x.rules ?? []).flatMap((r) => flatten(r).map((f) => f.act)));
+  return new Set([...[...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap(actsOf), ...blocks].filter((a) => a.t === 'summon').map((a) => a.token));
 }
 
 /** 召唤物被哪些盟约用到（新盟约和官方盟约）。 */

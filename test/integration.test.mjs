@@ -624,6 +624,84 @@ test('策略的备战效果', run, async () => {
   }
 });
 
+test('积木放的召唤物和盟约放的一样：带技能、攻击倍率、自己的弹药条（策略），随层数成长（盟约积木），在原版里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  const bands = inst.table(version, 'bands');
+  const band = Object.keys(bands).find((id) => !/召唤/.test(String(bands[id].desc ?? '')));
+  const bond = Object.keys(inst.table(version, 'bonds'))[0];
+  let p = newProject({ id: 'it11', name: '积木召唤物', pluginId: 'sp-editor-kit', gameVersion: version });
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, {
+    name: '和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2,
+    skill: { name: '打发', kind: 'ammo', spCost: 5, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 0, bat: 0.8, attack: 'normal', scale: 5, trigger: 'self' },
+  });
+  const key = s.summon.key;
+  // 策略：战斗开始时出现 1 台；每 2 秒给它补 10 发（进它自己的弹药条）
+  p = setBandAddon(p, band, { rules: [
+    { id: 'a', when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'near' }] },
+    { id: 'b', when: { t: 'every', sec: 2 }, do: [{ t: 'refill', who: 'summons', token: key, value: { n: 10 } }] },
+  ] });
+  // 官方盟约第 1 档：「周围出现」走通用解释器，每层攻击力 +2%
+  p = setAddon(p, bond, { dropTiers: [], rules: [{ id: 'c', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'around', atkPerLayer: 0.02 }] }] });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const sim = built.files['sim/index.js'];
+  const token = summonRecordId(p.pluginId, key);
+  assert.match(sim, new RegExp(`"${token}": \\{`), '积木放的召唤物的 kit 带进了脚本');
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+const TOKEN = ${JSON.stringify(token)};
+const BAND = ${JSON.stringify(band)};
+const BOND = ${JSON.stringify(bond)};
+// 两路敌人沿第 10、11 行从右往左走（召唤物出现在半场中间附近），血厚、走得慢
+const lane = (r, t) => ({ key: 'enemy_1007_slime', time: t, count: 150, interval: 0.6, mods: { hpMul: 20, speedMul: 0.5 }, route: { motion: 'WALK', start: [r, 10], end: [r, 2], checkpoints: [] } });
+const enemies = [lane(10, 0.5), lane(11, 0.7)];
+test('策略放的召唤物：技能、攻击倍率、弹药条', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bandId: BAND, enemies, autoFinish: false, timeLimit: 200 });
+  const ratios = [];
+  const starts = [];
+  h.b.on('skillStart', ({ unit, skill }) => { if (unit.defId === TOKEN) starts.push(skill.ammoLeft); });
+  h.b.on('hit', (c) => { if (c.source?.defId === TOKEN && c.dmg) ratios.push(Math.round((c.dmg.amount / c.source.s.atk) * 1000) / 1000); });
+  h.run(0.2);
+  assert.equal(h.b.allyUnits.filter((u) => u.defId === TOKEN).length, 1);
+  h.run(60);
+  const tk = h.b.allyUnits.find((u) => u.defId === TOKEN);
+  const dbg = JSON.stringify({ t: h.b.time, fin: h.b.finished, tok: tk && [tk.tileR, tk.tileC, tk.alive, tk.s.atk, !!tk.skill], en: h.b.enemies.length, alive: h.b.enemies.filter((e) => e.alive).length, starts });
+  assert.ok(ratios.filter((x) => x === 2).length >= 3, '普通攻击 200%：' + ratios.slice(0, 12) + ' ' + dbg);
+  assert.ok(ratios.filter((x) => x === 5).length >= 3, '技能 500%：' + ratios.slice(0, 12));
+  // 每次开启装填 5 发 = 打 1 次；补进弹药条的弹药让它一次能打好几次
+  assert.ok(starts.some((n) => n >= 2), '弹药条：' + JSON.stringify(starts));
+});
+test('盟约积木放的召唤物：随层数成长', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { [BOND]: { active: true, tier: 1, layers: 10 } }, enemies, autoFinish: false, timeLimit: 200 });
+  h.run(0.2);
+  const tok = h.b.allyUnits.find((u) => u.defId === TOKEN);
+  assert.ok(tok, '出场了');
+  const L = h.b.effectiveBondLayers('p1', BOND);
+  assert.ok(L >= 10);
+  assert.ok(Math.abs(tok.s.atk - 500 * (1 + 0.02 * L)) < 1e-6, 'atk ' + tok.s.atk + ' L ' + L);
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 2/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('自动试一下：拉特兰（第三期下半）每一档、策略的新效果、积木写的特质，在原版里各打几场，结果写成白话，试完不留插件', { skip, timeout: 600_000 }, async () => {
   const { Trial, TRIAL_ID } = await import('../src/server/trial.js');
   const { lateranoCase } = await import('./laterano-case.mjs');

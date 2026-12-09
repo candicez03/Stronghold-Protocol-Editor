@@ -116,7 +116,7 @@ test('生成的脚本：带上解释器，满足原版沙箱的写法', () => {
   const generic = [{ id: 'r1', owner: { kind: 'bond', bond: 'b', tier: 1 }, when: { t: 'kill', who: 'members' }, if: [], act: { t: 'dp', value: { n: 1 } } }];
   const sim = simScript({ summons: [], winds: [], ammo: [], generic });
   assert.match(sim, /function installRules\(battle, RULES, hooks\)/);
-  assert.match(sim, /if \(RULES\.generic\.length\) installRules\(battle, RULES\);/);
+  assert.match(sim, /installRules\(battle, RULES, \{/);
   const meta = metaScript('sp-editor-x', [{ id: 'p1', owner: { kind: 'band', band: 'band_x' }, when: { t: 'roundStart' }, if: [], act: { t: 'funds', value: { n: 1 } } }]);
   assert.match(meta, /sp\.meta\.register\("global:sp-editor-x", prepHandler\(RULES\)\)/);
   for (const src of [sim, meta]) {

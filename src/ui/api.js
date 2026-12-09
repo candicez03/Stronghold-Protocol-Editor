@@ -35,6 +35,7 @@ export const api = {
   operator: (charId) => request('GET', `operator?id=${encodeURIComponent(charId)}`),
   updateOperator: (charId, patch) => request('POST', 'operator/update', { charId, patch }),
   removeOperator: (charId) => request('POST', 'operator/remove', { charId }),
+  operatorBond: (charId, bond, member) => request('POST', 'operator/bond', { charId, bond, member }),
   join: (bond) => request('GET', `join?bond=${encodeURIComponent(bond)}`),
   updateJoin: (bond, lists) => request('POST', 'join/update', { bond, ...lists }),
   roster: () => request('GET', 'roster'),

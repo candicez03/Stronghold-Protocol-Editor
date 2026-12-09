@@ -163,6 +163,28 @@ test('成员换边：每个新盟约和官方盟约里插件加的名单一起�
   assert.equal(moveMemberSide(p, 'nobody', 'shop').project, p);
 });
 
+test('别的期的干员加进商店：它带的官方盟约的成员名单也加上新棋子（局内盟约弹窗按名单画头像）', () => {
+  const t = tables();
+  t.bonds = { lateranoShip: { members: ['a1'], visibleMembers: ['a1'] } };
+  const official = { inShop: (c) => c === 'char_shop', inPool: (c) => ['char_diy', 'char_other'].includes(c) };
+  const p = setRoster({ pluginId: 'my-pack' }, { shop: { char_diy: true } }, official);
+  const out = applyRoster(p, t, source);
+  const ids = rosterChessIds('my-pack', 'char_diy');
+  assert.deepEqual(out.bonds.lateranoShip, { members: ['a1', ids.normal], visibleMembers: ['a1', ids.normal] });
+  assert.deepEqual(t.bonds.lateranoShip.members, ['a1'], '不改官方的表');
+  assert.deepEqual(out.ops.filter((o) => o.file === 'bonds'), [
+    { op: 'append', file: 'bonds', id: 'lateranoShip', path: ['members'], value: [ids.normal] },
+    { op: 'append', file: 'bonds', id: 'lateranoShip', path: ['visibleMembers'], value: [ids.normal] },
+  ]);
+});
+
+test('换边时官方盟约里移出的记录也跟着换', () => {
+  const p = { joins: [{ bond: 'x', members: [], diyMembers: [], diyLeave: ['char_a'] }] };
+  const { project, moved } = moveMemberSide(p, 'char_a', 'shop');
+  assert.deepEqual(project.joins[0], { bond: 'x', members: [], diyMembers: [], diyLeave: [], leave: ['char_a'] });
+  assert.deepEqual(moved, [{ bond: 'x', isNew: false }]);
+});
+
 test('加不进去的情况会说明原因', () => {
   const t = tables();
   const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_nowhere: true }, diy: { char_nodata: true } }) }, t, source);

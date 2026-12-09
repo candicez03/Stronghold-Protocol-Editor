@@ -17,7 +17,8 @@
  * @typedef {{ id: string, kind: string, normal: Record<string, number>, elite: Record<string, number>,
  *   bonds: string[], item: string, dir: 'front' | 'behind', cond: { bond: string, tier: number } | null }} TraitEffect
  * @typedef {{ charId: string, keepOfficial: boolean, effects: TraitEffect[] }} OperatorTrait
- * @typedef {{ bond: string, members: string[], diyMembers: string[] }} BondJoin
+ * @typedef {{ bond: string, members: string[], diyMembers: string[], leave?: string[], diyLeave?: string[] }} BondJoin
+ *   members / diyMembers：加进这个官方盟约的商店 / 自选干员；leave / diyLeave：从这个官方盟约里移出的官方成员
  */
 import { normalizeRules, ruleText, checkRule } from './rules/ir.js';
 import { lowerTraitRules } from './rules/lower.js';
@@ -306,8 +307,15 @@ const traitCount = (t) => (t.rules ?? t.effects).length;
 
 export function normalizeJoin(j) {
   const uniq = (list) => [...new Set((Array.isArray(list) ? list : []).map(String))];
-  return { bond: String(j.bond), members: uniq(j.members), diyMembers: uniq(j.diyMembers) };
+  const out = { bond: String(j.bond), members: uniq(j.members), diyMembers: uniq(j.diyMembers) };
+  const leave = uniq(j.leave).filter((c) => !out.members.includes(c));
+  const diyLeave = uniq(j.diyLeave).filter((c) => !out.diyMembers.includes(c));
+  if (leave.length) out.leave = leave;
+  if (diyLeave.length) out.diyLeave = diyLeave;
+  return out;
 }
+/** 这条记录什么都没改（加入和移出都没有）。 */
+export const joinEmpty = (j) => !j.members.length && !j.diyMembers.length && !(j.leave ?? []).length && !(j.diyLeave ?? []).length;
 
 // ---- 描述 ----
 
@@ -506,6 +514,14 @@ export function checkJoin(j, ctx) {
     if (!d) problems.push(at(`这个游戏版本的自选里没有干员「${c}」。`));
     else if ((d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员「${d.name ?? c}」本来就是【${b.name}】成员。`));
   }
+  for (const c of j.leave ?? []) {
+    const op = operatorOf(c, ctx);
+    if (!op || op.diy || !op.pieces.some((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`「${op?.name ?? c}」本来就不是【${b.name}】成员，不用移出。`));
+  }
+  for (const c of j.diyLeave ?? []) {
+    const d = ctx.diy[c];
+    if (!d || !(d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员「${d?.name ?? c}」本来就不是【${b.name}】成员，不用移出。`));
+  }
   return { problems, warnings };
 }
 
@@ -526,7 +542,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
 
   // 加入官方盟约
   for (const j of project.joins ?? []) {
-    if (!j.members.length && !j.diyMembers.length) continue;
+    if (joinEmpty(j)) continue;
     const check = checkJoin(j, ctx);
     problems.push(...check.problems);
     warnings.push(...check.warnings);
@@ -548,6 +564,19 @@ export function buildTraits(project, ctx, bondTraits = []) {
     const visible = newNormals.filter((r) => r.visible).map((r) => r.chessId).filter((id) => !(b.visibleMembers ?? []).includes(id));
     if (members.length && Array.isArray(b.members)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['members'], value: members });
     if (visible.length && Array.isArray(b.visibleMembers)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['visibleMembers'], value: visible });
+    // 移出官方成员：棋子（普通和精锐）去掉这个盟约，盟约的成员名单去掉棋子
+    for (const c of j.leave ?? []) {
+      for (const r of operatorOf(c, ctx)?.pieces ?? []) {
+        if (!(r.bonds ?? []).includes(j.bond)) continue;
+        ops.push({ op: 'remove', file: 'chess', id: r.chessId, path: ['bonds'], match: j.bond });
+        for (const field of ['members', 'visibleMembers']) {
+          if (Array.isArray(b[field]) && b[field].includes(r.chessId)) ops.push({ op: 'remove', file: 'bonds', id: j.bond, path: [field], match: r.chessId });
+        }
+      }
+    }
+    for (const c of j.diyLeave ?? []) {
+      if ((ctx.diy[c]?.bonds ?? []).includes(j.bond)) ops.push({ op: 'remove', file: 'backups', path: ['diy', 'operators', c, 'bonds'], match: j.bond });
+    }
   }
 
   // 干员特质
@@ -653,7 +682,7 @@ export function setJoin(project, bond, patch) {
   const list = project.joins ?? [];
   const i = list.findIndex((j) => j.bond === bond);
   const next = normalizeJoin({ ...(i >= 0 ? list[i] : { bond, members: [], diyMembers: [] }), ...patch, bond });
-  const empty = !next.members.length && !next.diyMembers.length;
+  const empty = joinEmpty(next);
   const joins = empty ? list.filter((j) => j.bond !== bond) : i >= 0 ? list.map((j, k) => (k === i ? next : j)) : [...list, next];
   return { ...project, joins, updatedAt: new Date().toISOString() };
 }

@@ -55,8 +55,8 @@ export function projectTables(project, install) {
   const official = (file) => install.table(project.gameVersion, file);
   const roster = rosterUsed(project.roster)
     ? applyRoster(project, { chess: official('chess'), backups: official('backups'), bonds: official('bonds'), garrisons: official('garrisons'), tokens: official('tokens') }, shopSource(install, project.gameVersion))
-    : { chess: null, backups: null, tokens: null, ops: [], problems: [], warnings: [], added: {} };
-  const changed = { chess: roster.chess, backups: roster.backups, tokens: roster.tokens };
+    : { chess: null, backups: null, tokens: null, bonds: null, ops: [], problems: [], warnings: [], added: {} };
+  const changed = { chess: roster.chess, backups: roster.backups, tokens: roster.tokens, bonds: roster.bonds };
   const tableOf = (file) => changed[file] ?? official(file);
   return { tableOf, roster };
 }

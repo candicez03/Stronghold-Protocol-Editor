@@ -369,7 +369,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 特质效果里可以选的盟约：官方的和工程里的新盟约
       bonds: [
         ...Object.entries(officialBonds).map(([id, r]) => ({ id, name: r.name ?? id, thresholds: r.thresholds ?? [], isNew: false })),
-        ...(project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
+        ...(project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), key: b.key, name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
       ],
     };
   }
@@ -539,9 +539,40 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return traitContext(project, tableOf, tableOf('backups'), install);
   }
 
+  /** 一名干员能不能换到另一边（商店 ⇄ 自选）：能就是 null，不能是原因。和 /api/roster/switch 的检查一样。 */
+  function switchBlock(project, op) {
+    const backups = install.table(project.gameVersion, 'backups');
+    if (op.diy) {
+      return rosterOfficial(project).inShop(op.charId) || shopSource(install, project.gameVersion)(op.charId) ? null : '哪一期的商店里都没有这名干员，不能放进商店';
+    }
+    return rosterOfficial(project).inPool(op.charId) || (backups.diy?.operators?.[op.charId] && backups.units?.[op.charId]) ? null : '这一期没有这名干员的完整自选资料，不能放进自选';
+  }
+
+  /**
+   * 让一名干员加入或退出一个盟约。bond：官方盟约的 id，或者新盟约的 `new:<key>`。
+   * 官方盟约：本来是成员的，退出记在 leave / diyLeave；本来不是的，加入记在 members / diyMembers。
+   */
+  function setOperatorBond(project, op, bond, member, ctx) {
+    const c = op.charId;
+    const toggle = (list, on) => (on ? [...new Set([...(list ?? []), c])] : (list ?? []).filter((x) => x !== c));
+    if (bond.startsWith('new:')) {
+      const key = bond.slice(4);
+      if (!(project.bonds ?? []).some((b) => b.key === key)) throw new HttpError(404, '找不到这个新盟约，可能已经删除了。');
+      const field = op.diy ? 'diyMembers' : 'members';
+      return { ...project, bonds: project.bonds.map((b) => (b.key === key ? { ...b, [field]: toggle(b[field], member) } : b)), updatedAt: new Date().toISOString() };
+    }
+    if (!ctx.bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
+    const join = (project.joins ?? []).find((j) => j.bond === bond) ?? normalizeJoin({ bond });
+    const [add, leave] = op.diy ? ['diyMembers', 'diyLeave'] : ['members', 'leave'];
+    const patch = op.bonds.includes(bond) ? { [leave]: toggle(join[leave], !member) } : { [add]: toggle(join[add], member) };
+    return setJoin(project, bond, patch);
+  }
+
   /** 干员在这个工程里属于哪些盟约：官方的、插件里加入的官方盟约、新盟约。 */
-  function operatorBonds(project, ctx, op) {
-    const out = op.bonds.map((id) => ({ id, name: ctx.bonds[id]?.name ?? id, how: 'official' }));
+  function operatorBonds(project, ctx, op, { withLeft = false } = {}) {
+    const joinOf = (id) => (project.joins ?? []).find((j) => j.bond === id);
+    const isLeft = (id) => ((op.diy ? joinOf(id)?.diyLeave : joinOf(id)?.leave) ?? []).includes(op.charId);
+    const out = op.bonds.filter((id) => withLeft || !isLeft(id)).map((id) => ({ id, name: ctx.bonds[id]?.name ?? id, how: isLeft(id) ? 'left' : 'official' }));
     for (const j of project.joins ?? []) {
       if ((op.diy ? j.diyMembers : j.members).includes(op.charId) && !op.bonds.includes(j.bond)) out.push({ id: j.bond, name: ctx.bonds[j.bond]?.name ?? j.bond, how: 'joined' });
     }
@@ -624,7 +655,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       tier: op.tier,
       shop: operatorShop(project, op),
       hasUnit: op.diy ? op.hasUnit : true,
-      bonds: operatorBonds(project, ctx, op),
+      bonds: operatorBonds(project, ctx, op, { withLeft: true }),
+      // 能不能换到另一边（商店 ⇄ 自选）：不能时是原因
+      switchTo: switchBlock(project, op),
       official,
       trait,
       saved: !!saved,
@@ -641,13 +674,21 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     if (!b) throw new HttpError(404, `这个游戏版本没有盟约「${bondId}」。`);
     const join = (project.joins ?? []).find((j) => j.bond === bondId) ?? normalizeJoin({ bond: bondId });
     const shop = [...new Map(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId && !r.isGolden && (r.bonds ?? []).includes(bondId)).map((r) => [r.charId, { charId: r.charId, name: r.name ?? r.charId, tier: r.tier }])).values()];
-    const diy = Object.entries(ctx.diy).filter(([, d]) => (d.bonds ?? []).includes(bondId)).map(([c, d]) => ({ charId: c, name: d.name ?? c }));
+    // 这名干员现在在商店里时，自选那边的资料不算（一名干员不能同时在两边）
+    const diy = Object.entries(ctx.diy).filter(([c, d]) => (d.bonds ?? []).includes(bondId) && operatorOf(c, ctx)?.diy !== false).map(([c, d]) => ({ charId: c, name: d.name ?? c }));
     const addedShop = join.members.filter((c) => !shop.some((o) => o.charId === c));
     const addedDiy = join.diyMembers.filter((c) => !diy.some((o) => o.charId === c));
-    const reach = shop.length + addedShop.length + Math.min(DIY_SLOTS, diy.length + addedDiy.length);
+    const leftShop = new Set(join.leave ?? []);
+    const leftDiy = new Set(join.diyLeave ?? []);
+    const reach = shop.filter((o) => !leftShop.has(o.charId)).length + addedShop.length + Math.min(DIY_SLOTS, diy.filter((o) => !leftDiy.has(o.charId)).length + addedDiy.length);
     return {
       bond: { id: bondId, name: b.name ?? bondId, thresholds: b.thresholds ?? [], countMode: b.countMode ?? 'BOARD' },
       official: { members: shop.sort((x, y) => (x.tier ?? 0) - (y.tier ?? 0)), diyMembers: diy },
+      // 每名干员能不能换到另一边（商店 ⇄ 自选）：不能时是原因
+      switchTo: Object.fromEntries([...shop.map((o) => o.charId), ...diy.map((o) => o.charId), ...join.members, ...join.diyMembers].map((c) => {
+        const op = operatorOf(c, ctx);
+        return [c, op ? switchBlock(project, op) : '这个游戏版本里没有这名干员'];
+      })),
       join,
       reach,
       traits: (project.traits ?? []).map((t) => t.charId),
@@ -764,7 +805,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             name: record.name ?? a.bond,
             kind: '官方盟约 · 改了效果',
             thresholds: record.thresholds ?? [],
-            members: [...new Set([...shop, ...(join?.members ?? [])])].map((id) => names.get(id) ?? id),
+            members: [...new Set([...shop, ...(join?.members ?? [])])].filter((id) => !(join?.leave ?? []).includes(id)).map((id) => names.get(id) ?? id),
             diyMembers: (join?.diyMembers ?? []).map((id) => names.get(id) ?? id),
             desc: stripRich(addonTexts(editedRecord(p, a.bond, record), a, itemName, summonName).desc ?? record.desc ?? ''),
           };
@@ -1294,10 +1335,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const joins = (p.joins ?? []).map((j) => ({
         key: `join|${j.bond}`,
         kind: 'bond',
-        kindLabel: '加入官方盟约',
+        kindLabel: '官方盟约的成员',
         id: j.bond,
         name: ctx.bonds[j.bond]?.name ?? j.bond,
-        label: `加入 ${[...j.members, ...j.diyMembers].map((c) => operatorOf(c, ctx)?.name ?? c).join('、')}`,
+        label: [
+          j.members.length + j.diyMembers.length ? `加入 ${[...j.members, ...j.diyMembers].map((c) => operatorOf(c, ctx)?.name ?? c).join('、')}` : '',
+          (j.leave ?? []).length + (j.diyLeave ?? []).length ? `移出 ${[...(j.leave ?? []), ...(j.diyLeave ?? [])].map((c) => operatorOf(c, ctx)?.name ?? c).join('、')}` : '',
+        ].filter(Boolean).join(' · '),
         isNew: true,
       }));
       const officialBonds = (p.bondAddons ?? []).length ? install.table(p.gameVersion, 'bonds') : {};
@@ -1441,12 +1485,23 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(project);
       return { state: state(), view: operatorView(project, String(body.charId)) };
     },
+    // 干员页里加入 / 退出一个盟约（官方的、新盟约都行）。官方成员退出 = 在插件里把它从这个盟约移出
+    'POST /api/operator/bond': (body) => {
+      const p = requireProject();
+      const charId = String(body.charId);
+      const ctx = traitCtx(p);
+      const op = operatorOf(charId, ctx);
+      if (!op) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+      const project = setOperatorBond(p, op, String(body.bond ?? ''), body.member !== false, ctx);
+      store.save(project);
+      return { state: state(), view: operatorView(project, charId) };
+    },
     'GET /api/join': (_body, url) => joinView(requireProject(), String(url.searchParams.get('bond'))),
     'POST /api/join/update': (body) => {
       const p = requireProject();
       const bond = String(body.bond);
       if (!traitCtx(p).bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
-      const project = setJoin(p, bond, { members: body.members, diyMembers: body.diyMembers });
+      const project = setJoin(p, bond, { members: body.members, diyMembers: body.diyMembers, leave: body.leave, diyLeave: body.diyLeave });
       store.save(project);
       return { state: state(), view: joinView(project, bond) };
     },

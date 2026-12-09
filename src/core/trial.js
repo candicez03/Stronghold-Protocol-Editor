@@ -27,8 +27,8 @@ export function planTrial(project, t) {
   // 每名干员一个商店棋子（普通的）
   const pieceOf = new Map();
   for (const [key, r] of Object.entries(t.chess)) if (isShopRecord(r) && !pieceOf.has(r.charId)) pieceOf.set(r.charId, r.chessId ?? key);
-  const membersOf = (bondId, extra = []) => {
-    const ids = [...new Set([...Object.values(t.chess).filter((r) => isShopRecord(r) && (r.bonds ?? []).includes(bondId)).map((r) => r.charId), ...extra])];
+  const membersOf = (bondId, extra = [], left = []) => {
+    const ids = [...new Set([...Object.values(t.chess).filter((r) => isShopRecord(r) && (r.bonds ?? []).includes(bondId)).map((r) => r.charId), ...extra])].filter((c) => !left.includes(c));
     return ids.map((c) => pieceOf.get(c)).filter(Boolean);
   };
 
@@ -71,7 +71,7 @@ export function planTrial(project, t) {
     const record = t.bonds[a.bond];
     if (!record) continue;
     const join = (project.joins ?? []).find((j) => j.bond === a.bond);
-    bondCase(`addon|${a.bond}`, `【${record.name ?? a.bond}】的新效果`, a.bond, record.thresholds ?? [], membersOf(a.bond, join?.members ?? []), rulesOf(a));
+    bondCase(`addon|${a.bond}`, `【${record.name ?? a.bond}】的新效果`, a.bond, record.thresholds ?? [], membersOf(a.bond, join?.members ?? [], join?.leave ?? []), rulesOf(a));
   }
   // 策略：选了和不选比；上场几名普通的 1 阶干员
   const plain = Object.values(t.chess).filter((r) => isShopRecord(r) && r.tier === 1).map((r) => r.chessId).filter(Boolean).slice(0, 3);

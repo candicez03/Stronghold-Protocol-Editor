@@ -636,6 +636,7 @@ test('自动试一下：拉特兰（第三期下半）每一档、策略的新�
   p = setBandAddon(p, band, { rules: [
     { id: 'r', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'resFlat', value: { n: 17 } }] },
     { id: 'f', when: { t: 'roundStart' }, do: [{ t: 'funds', value: { n: 3 } }] },
+    { id: 's', when: { t: 'battleStart' }, do: [{ t: 'summon', token: p.summons.find((x) => x.name === '冰淇淋机').key, count: 1, place: 'near' }] },
   ] });
   const op = Object.values(inst.table(version, 'chess')).find((r) => isShopRecord(r) && r.tier === 2);
   p = setTrait(p, op.charId, { rules: [{ id: 'g', when: { t: 'gain', who: 'self' }, do: [{ t: 'funds', value: { n: 5 } }] }] });
@@ -655,6 +656,7 @@ test('自动试一下：拉特兰（第三期下半）每一档、策略的新�
   const bandText = text('策略');
   assert.match(bandText, /battle\|选了这个策略\|ok\|上场干员的法术抗性平均 0 → 17/, bandText);
   assert.match(bandText, /prep\|选了这个策略\|ok\|回合开始时资金 \+3/, bandText);
+  assert.match(bandText, /battle\|选了这个策略\|ok\|召唤物「冰淇淋机」出场 1 个/, bandText);
   assert.match(text(op.name), /prep\|获得这名干员、放上场\|ok\|获得这名干员时资金 \+5/, text(op.name));
   assert.equal(fs.existsSync(path.join(inst.pluginsDir, TRIAL_ID)), false, '试用插件删掉了');
 });

@@ -371,3 +371,18 @@ test('AI 兜底：说明由词表生成；回答逐条规整检查，词表外�
   assert.deepEqual(out.unsupported, ['乙行']);
   assert.match(checkBlocksReply({}, { attach: 'band', lines: [] }).problems[0], /没有 rules/);
 });
+
+test('导出：交给通用解释器的规则里，召唤物的工程 key 换成导出的记录 id（策略、特质、盟约的积木都一样）', async () => {
+  const { resolveTokens } = await import('../src/server/exporter.js');
+  const project = { pluginId: 'my-plugin', summons: [{ key: 's1' }] };
+  const rules = [
+    { id: 'a', owner: { kind: 'band', band: 'b' }, when: { t: 'battleStart' }, if: [], act: { t: 'summon', token: 's1', count: 1, place: 'near' } },
+    { id: 'b', owner: { kind: 'bond', bond: 'x' }, when: { t: 'every', sec: 5 }, if: [], act: { t: 'refill', who: 'summons', token: 's1', value: { n: 1 } } },
+    { id: 'c', owner: { kind: 'trait', char: 'c' }, when: { t: 'battleStart' }, if: [], act: { t: 'summon', token: 'token_official', count: 1 } },
+  ];
+  const out = resolveTokens(rules, project);
+  assert.equal(out[0].act.token, 'token_x_my_plugin_s1');
+  assert.equal(out[1].act.token, 'token_x_my_plugin_s1');
+  assert.equal(out[2].act.token, 'token_official', '不是工程里的召唤物就不动');
+  assert.equal(rules[0].act.token, 's1', '不改原来的规则');
+});

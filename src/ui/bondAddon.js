@@ -1,0 +1,93 @@
+// 官方盟约在插件里的新效果：每档可以加效果（和新盟约一样），按人数判断的高档位可以整档去掉，说明自动重写或自己写。
+import { h } from 'preact';
+import { useState, useEffect } from 'preact/hooks';
+import htm from 'htm';
+import { api } from './api.js';
+import { EffectsEditor, Issues, useBondOptions } from './bonds.js';
+
+const html = htm.bind(h);
+
+/**
+ * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
+ *   focusKey：要跳到的部分（addon、addon-desc）；这一部分比记录晚读到，读到以后再滚动
+ */
+export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon }) {
+  const [view, setView] = useState(null);
+  const [error, setError] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState(null);
+  const options = useBondOptions();
+  useEffect(() => {
+    api.bondAddon(bondId).then(setView).catch((e) => setError(e.message));
+  }, [bondId]);
+  useEffect(() => {
+    if (!view || !focusKey?.startsWith('addon')) return;
+    const el = document.querySelector(`[data-section="${CSS.escape(focusKey)}"]`);
+    if (el) {
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      el.classList.add('flash');
+      setTimeout(() => el.classList.remove('flash'), 1600);
+    }
+  }, [!!view, focusKey]);
+
+  const save = async (patch, reset = false) => {
+    setSaving(true);
+    setError(null);
+    try {
+      const out = await api.updateBondAddon(bondId, patch, reset);
+      setView(out.view);
+      onChanged(out.state);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!view) return error ? html`<div class="error">${error}</div>` : null;
+  const a = view.addon;
+  const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
+  const toggleDrop = (tier) => save({ dropTiers: a.dropTiers.includes(tier) ? a.dropTiers.filter((t) => t !== tier) : [...a.dropTiers, tier] });
+  const tierTop = (tier) => {
+    const t = view.tiers[tier - 1];
+    if (!t || !t.official.length) return null;
+    const dropped = a.dropTiers.includes(tier);
+    return html`<div class=${`official-tier${dropped ? ' dropped' : ''}`}>
+      <span class="muted small">官方效果：</span>
+      ${t.official.map((line) => html`<p class="small">${line}</p>`)}
+      ${t.droppable
+        ? html`<span class="input-row">
+            <label class="choice inline"><input type="radio" checked=${!dropped} onChange=${() => dropped && toggleDrop(tier)} />保留</label>
+            <label class="choice inline"><input type="radio" checked=${dropped} onChange=${() => !dropped && toggleDrop(tier)} />去掉（换成下面的新效果）</label>
+          </span>`
+        : tier > 1 && html`<span class="muted small">这一档的官方效果不能整档去掉，新效果会和它一起生效。</span>`}
+    </div>`;
+  };
+  const used = a.effects.length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
+  const desc = draft ?? (a.desc || view.generatedDesc);
+  return html`<section data-section="addon" class="addon">
+    <h3>在插件里改这个盟约的效果 ${used && html`<span class="chip">已修改</span>`}</h3>
+    <p class="muted small">
+      给【${view.bond.name}】的每一档加新效果，或者把官方的高档位效果整档换掉（例如把 6 人档换成召唤物）。
+      召唤物和弹药效果要用原版的「脚本（沙箱）」插件实现：编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。
+      ${saving ? ' 正在保存…' : ''}
+    </p>
+    ${error && html`<div class="error">${error}</div>`}
+    <${Issues} list=${issues('effects')} />
+    <${EffectsEditor} thresholds=${view.bond.thresholds} effects=${a.effects} setEffects=${(effects) => save({ effects })} bondName=${view.bond.name}
+      options=${options} summons=${view.summons} places=${view.places} createSummon=${createSummon} openSummon=${openSummon} tierTop=${tierTop} />
+    <div data-section="addon-desc">
+      <h4>盟约说明（玩家在游戏里看到的文字）</h4>
+      <${Issues} list=${issues('desc')} />
+      <span class="input-row">
+        <label class="choice inline"><input type="radio" checked=${a.autoDesc} onChange=${() => { setDraft(null); save({ autoDesc: true }); }} />官方原文 + 新效果（自动）</label>
+        <label class="choice inline"><input type="radio" checked=${!a.autoDesc} onChange=${() => { const t = a.desc || view.generatedDesc; setDraft(t); save({ autoDesc: false, desc: t }); }} />自己写</label>
+      </span>
+      ${a.autoDesc
+        ? html`<pre class="desc-preview">${view.generatedDesc || view.officialDesc}</pre>`
+        : html`<textarea rows="5" value=${desc} onInput=${(e) => setDraft(e.currentTarget.value)} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
+            <p class="muted small">自己写的说明不会随效果自动更新；官方原文里的层数数字（例如「+{0:0%}」）要自己写成具体的值。</p>`}
+    </div>
+    ${used && html`<button class="ghost small" onClick=${() => confirm(`把【${view.bond.name}】恢复成官方效果？加的新效果会删掉。`) && save({}, true)}>恢复成官方效果</button>`}
+  </section>`;
+}

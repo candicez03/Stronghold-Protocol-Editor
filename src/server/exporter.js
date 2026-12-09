@@ -7,12 +7,12 @@
 //   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
 //   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
 //   assets/summons/*.png 上传的召唤物图片                          权限 assets.add
-//   sim/index.js        召唤物出场、寒风（生成的沙箱脚本）            插件类型 script，权限 sim.code
+//   sim/index.js        召唤物出场和技能、寒风、成员消耗弹药时的效果（生成的沙箱脚本）  插件类型 script，权限 sim.code
 //   plugin.lock.json    脚本插件要有：导出后检查时由原版的打包工具写入（validate-child.mjs）
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPatchOps, pluginMeta } from '../core/project.js';
-import { buildBonds, bondRecordId } from '../core/bonds.js';
+import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
 import { buildSummons } from '../core/summons.js';
 import { simScript } from '../core/script.js';
@@ -35,27 +35,31 @@ export class ExportError extends Error {
 export function buildPlugin(project, install) {
   const tableOf = (file) => install.table(project.gameVersion, file);
   const patch = toPatchOps(project, tableOf);
-  const needsBackups = (project.bonds ?? []).length || (project.traits ?? []).length || (project.joins ?? []).length;
+  const needsBackups = ['bonds', 'traits', 'joins', 'bondAddons'].some((k) => (project[k] ?? []).length);
   const backups = needsBackups ? tableOf('backups') : {};
+  const officialBonds = tableOf('bonds');
   const bonds = buildBonds(project, {
     chess: tableOf('chess'),
     backups,
     items: tableOf('items'),
-    bonds: tableOf('bonds'),
+    bonds: officialBonds,
     icons: install.bondIcons(),
   });
   const traits = buildTraits(project, traitContext(project, tableOf, backups), bonds.operators);
-  const summons = buildSummons(project, { looks: install.summonLooks() });
-  // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质
-  const ops = [...patch.ops, ...bonds.ops, ...traits.ops];
+  const summons = buildSummons(project, { looks: install.summonLooks(), bondOf: summonBondName(project, officialBonds) });
+  const bondKey = (p) => (p.official ? `addon|${p.bond}|${p.section}` : `newbond|${p.bond}|${p.section}`);
+  // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质。
+  // 官方盟约的新效果会重写说明、改人数：同一处的数值和描述修改以它为准（它的说明已经包含了描述修改）
+  const later = new Set(bonds.ops.filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
+  const ops = [...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops];
   const problems = [
     ...patch.problems,
-    ...bonds.problems.map((p) => ({ key: `newbond|${p.bond}|${p.section}`, message: p.message })),
+    ...bonds.problems.map((p) => ({ key: bondKey(p), message: p.message })),
     ...summons.problems.map((p) => ({ key: `newsummon|${p.summon}|${p.section}`, message: p.message })),
     ...traits.problems.map((p) => (p.charId ? { key: `trait|${p.charId}|${p.section}`, message: p.message } : { key: `join|${p.bond}|${p.section}`, message: p.message })),
   ];
   const warnings = [
-    ...bonds.warnings.map((w) => ({ key: `newbond|${w.bond}|${w.section}`, message: w.message })),
+    ...bonds.warnings.map((w) => ({ key: bondKey(w), message: w.message })),
     ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
     ...traits.warnings.map((w) => (w.charId ? { key: `trait|${w.charId}|${w.section}`, message: w.message } : { key: `join|${w.bond}|${w.section}`, message: w.message })),
   ];
@@ -117,12 +121,23 @@ export function buildPlugin(project, install) {
     manifest.class = 'script';
     manifest.entry = { sim: 'sim/index.js' };
     permissions.add('sim.code');
-    files['sim/index.js'] = simScript(bonds.script);
+    files['sim/index.js'] = simScript({ ...bonds.script, kits: summons.kits });
   }
   if (permissions.size) manifest.permissions = ['sim.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
   files['README.md'] = pluginReadme(project, meta, label);
   return { manifest, files, ops, problems, warnings, script: !!bonds.script };
+}
+
+/**
+ * 召唤物的说明里「任意【X】干员」用哪个盟约名：只有一个盟约让它出场时用那个盟约的名字。
+ * @returns {(key: string) => string | null}
+ */
+export function summonBondName(project, officialBonds) {
+  return (key) => {
+    const users = summonUsers(project, key, (id) => officialBonds[id]?.name ?? id);
+    return users.length === 1 ? users[0].name : null;
+  };
 }
 
 /**

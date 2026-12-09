@@ -70,7 +70,7 @@ function render() {
   const parts = [
     el('section', { class: 'card who' }, el('label', { for: 'guest-name', text: '你的称呼（房主看到的名字）' }), nameInput),
   ];
-  if (p.bonds.length) parts.push(el('h2', { text: `新盟约（${p.bonds.length}）` }), ...p.bonds.map(bondCard));
+  if (p.bonds.length) parts.push(el('h2', { text: `${p.bonds.some((b) => b.official) ? '盟约' : '新盟约'}（${p.bonds.length}）` }), ...p.bonds.map(bondCard));
   if (p.summons.length) parts.push(el('h2', { text: `新召唤物（${p.summons.length}）` }), ...p.summons.map(summonCard));
   if (p.changes.length) parts.push(el('h2', { text: `改了的官方数值（${p.changes.length}）` }), el('section', { class: 'card' }, el('ul', { class: 'changes' }, p.changes.map(changeRow))));
   if (!p.bonds.length && !p.summons.length && !p.changes.length) parts.push(el('p', { class: 'muted', text: '这个工程里还没有改动。' }));
@@ -92,7 +92,7 @@ function bondCard(b) {
     el('p', { class: 'muted small', text: `${b.thresholds.join(' / ') || '?'} 人` }),
     members.map((m) => el('p', { class: 'small', text: m })),
     b.desc ? el('pre', { class: 'desc', text: b.desc }) : el('p', { class: 'muted small', text: '还没有效果。' }),
-    suggestToggle({ kind: 'bond', key: b.key }, `新盟约「${b.name}」`),
+    suggestToggle({ kind: 'bond', key: b.key }, b.official ? `官方盟约「${b.name}」的新效果` : `新盟约「${b.name}」`),
   );
 }
 

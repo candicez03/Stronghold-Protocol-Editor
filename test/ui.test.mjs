@@ -167,9 +167,123 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     await tier.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '战斗开始时出现召唤物' });
     const pick = tier.locator('select', { has: page.locator('option', { hasText: '冰淇淋机' }) });
     if ((await pick.inputValue()) === '') await pick.selectOption({ label: '冰淇淋机' });
-    await page.getByText(/战斗开始时出现「冰淇淋机」/).first().waitFor();
+    await page.getByText(/场上出现「冰淇淋机」/).first().waitFor();
     const state = await t.api('GET', 'state');
     assert.equal(state.project.changes, 2, '一个新盟约 + 一个新召唤物');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 人档、换成召唤物和弹药效果，说明自动重写', { skip, timeout: 120_000 }, async () => {
+  // 测试数据里加一个和原版一样按 power_bond_char_cnt 判断 6 人档的拉特兰
+  const game = path.join(tmp, 'game-addon');
+  fs.cpSync(FIXTURE, game, { recursive: true });
+  for (const rel of ['data/bonds.json', 'data/versions/demo-b/bonds.json']) {
+    const file = path.join(game, rel);
+    const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const bb = { base_ammo_percent: 0.05, ammo_percent_per_stack: 0.015, power_bond_char_cnt: 6, atk_per_consume: 0.04, max_atk_for_consume: 2 };
+    data.lateranoShip = {
+      ...data.testShip,
+      bondId: 'lateranoShip',
+      name: '拉特兰',
+      desc: '【拉特兰】干员开启技能获得的弹药量提升（受层数影响）\n<在场6名不同【拉特兰】干员>【拉特兰】干员每消耗1发弹药，所有【拉特兰】干员攻击力提升（有上限）',
+      effectDesc: '【拉特兰】干员开启技能时获得的弹药量+{0:0%}（受层数影响）\n<在场6名不同【拉特兰】干员>任意【拉特兰】干员每消耗1发弹药，全体【拉特兰】干员攻击力+4%，至多+200%',
+      effectDescParams: [{ index: 0, format: '0%', base: 'base_ammo_percent', perStack: 'ammo_percent_per_stack' }],
+      bb,
+      buffs: [{ key: 'env_gbuff_new', bb: { ...bb } }],
+    };
+    fs.writeFileSync(file, JSON.stringify(data, null, 1));
+  }
+  const t = await open('addon', { gameDir: game });
+  const { page } = t;
+  const settled = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+  try {
+    await newProject(page, '拉特兰测试');
+    // 召唤物：信仰和面机，普通攻击 200%，技能「打发」
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新建召唤物' }).click();
+    await page.locator('h3', { hasText: '怎么出场' }).waitFor();
+    const basic = page.locator('section[data-section="basic"]');
+    await basic.locator('label.field', { hasText: '名字' }).locator('input').fill('信仰和面机');
+    await basic.locator('label.field', { hasText: '名字' }).locator('input').press('Tab');
+    await settled();
+    await basic.locator('label.field', { hasText: '攻击方式' }).locator('select').selectOption('line');
+    await settled();
+    const stats = page.locator('section[data-section="stats"]');
+    for (const [label, value] of [[/^攻击力（/, '500'], [/^攻击间隔（秒）/, '0.5'], [/^普通攻击的倍率/, '200']]) {
+      const input = stats.locator('label.field', { hasText: label }).locator('input');
+      await input.fill(value);
+      await input.press('Tab');
+      await settled();
+    }
+    await page.getByRole('button', { name: '加一个技能' }).click();
+    const skill = page.locator('section[data-section="skill"]');
+    await skill.locator('label.field', { hasText: '名字' }).locator('input').waitFor();
+    const fields = [['名字', '打发'], ['每次攻击消耗的弹药', '5'], ['技能期间攻击力提升', '150'], ['技能期间的攻击间隔', '0.8'], ['技能攻击的倍率', '500']];
+    for (const [label, value] of fields) {
+      const input = skill.locator('label.field', { hasText: label }).locator('input');
+      await input.fill(value);
+      await input.press('Tab');
+      await settled();
+    }
+    await skill.locator('label.field', { hasText: '什么时候开启' }).locator('select').selectOption('members');
+    await settled();
+    await skill.locator('label.field', { hasText: '技能期间的攻击' }).locator('select').selectOption('pierce');
+    await settled();
+    const summons = await t.api('GET', 'list?kind=token');
+    const key = summons.rows[0].id.slice(4);
+    const saved = (await t.api('GET', `newsummon?key=${key}`)).summon;
+    assert.equal(saved.atkScale, 2);
+    assert.deepEqual(
+      { name: saved.skill.name, kind: saved.skill.kind, ammo: saved.skill.ammo, perAttack: saved.skill.perAttack, atkPct: saved.skill.atkPct, bat: saved.skill.bat, scale: saved.skill.scale, trigger: saved.skill.trigger, attack: saved.skill.attack },
+      { name: '打发', kind: 'ammo', ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, scale: 5, trigger: 'members', attack: 'pierce' },
+    );
+
+    // 官方盟约「拉特兰」：去掉 6 人档，加三条新效果
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '拉特兰' }).click();
+    const addon = page.locator('section[data-section="addon"]');
+    const six = addon.locator('.tier', { hasText: '6 人时' });
+    await six.getByText('官方效果：').waitFor();
+    // 单选框等保存完才变：用点击，再等页面变成「去掉」
+    await six.getByLabel('去掉（换成下面的新效果）').click();
+    await addon.locator('.official-tier.dropped').waitFor();
+    const addEffect = (label) => six.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label });
+    await addEffect('战斗开始时出现召唤物');
+    const spawnRow = six.locator('.effect-row').first();
+    await spawnRow.locator('select', { has: page.locator('option', { hasText: '最左边一列的中间几排' }) }).selectOption('left');
+    await settled();
+    const nums = spawnRow.locator('input[type=number]');
+    for (const [i, v] of [[0, '2'], [1, '2'], [2, '1']]) {
+      await nums.nth(i).fill(v);
+      await nums.nth(i).press('Tab');
+      await settled();
+    }
+    await addEffect('成员技能期间每消耗1发弹药：给召唤物填充弹药、回复技力');
+    await settled();
+    await addEffect('成员技能期间每消耗1发弹药：其他成员攻击力提升');
+    await settled();
+    const preview = addon.locator('pre.desc-preview');
+    await preview.getByText(/<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（最左边一列的中间几排），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1；/).waitFor();
+    await preview.getByText(/为「信仰和面机」填充5发弹药并回复1点技力；【拉特兰】干员技能期间每消耗1发弹药，其他【拉特兰】干员攻击力\+3%，持续至该干员技能结束/).waitFor();
+    assert.doesNotMatch(await preview.textContent(), /全体【拉特兰】干员攻击力\+4%|所有【拉特兰】干员攻击力提升/);
+    const view = await t.api('GET', 'bond-addon?bond=lateranoShip');
+    assert.deepEqual(view.addon.dropTiers, [2]);
+    assert.deepEqual(view.addon.effects.map((e) => e.kind), ['summon', 'ammoSummon', 'ammoAtk']);
+    assert.deepEqual(view.problems, []);
+    assert.deepEqual(view.warnings, []);
+
+    // 从效果跳到召唤物，再回到盟约
+    await spawnRow.getByRole('button', { name: '编辑召唤物' }).click();
+    await page.locator('section[data-section="usage"]').getByRole('button', { name: '拉特兰（官方）' }).waitFor();
+    await page.getByRole('button', { name: '返回盟约' }).click();
+    await page.locator('section[data-section="addon"] .chip', { hasText: '已修改' }).waitFor();
+
+    // 改动清单
+    await page.getByRole('button', { name: /改动清单\s*2/ }).click();
+    await page.locator('ul.changes li', { hasText: '官方盟约的新效果' }).getByText('3 个新效果 · 去掉官方 6 人效果').waitFor();
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
@@ -433,7 +547,7 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await t6.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '战斗开始时出现召唤物' });
     const pick = t6.locator('select', { has: page.locator('option', { hasText: '冰淇淋机' }) });
     if ((await pick.inputValue()) === '') await pick.selectOption({ label: '冰淇淋机' });
-    await page.getByText(/战斗开始时出现「冰淇淋机」/).first().waitFor();
+    await page.getByText(/场上出现「冰淇淋机」/).first().waitFor();
 
     await page.getByRole('button', { name: '导出到游戏' }).click();
     await page.getByText(/导出成功，原版检查通过|没有导出|原版检查没有通过/).first().waitFor({ timeout: 120_000 });

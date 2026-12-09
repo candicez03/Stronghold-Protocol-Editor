@@ -5,8 +5,8 @@
 // 或者用户自己的 key 直接调用）→ parseReply() 从回答里取出 JSON → checkReply() 逐条检查 → 待批准区 →
 // 用户接受时 applyProposal() 写进工程。AI 提的东西不会不经用户同意就生效。
 
-import { BOND_STATS, EFFECT_KINDS, COUNT_MODES, DIY_SLOTS, normalizeBond, checkBond, effectText, updateBond } from './bonds.js';
-import { ATTACK_STYLES, SUMMON_STATS, normalizeSummon, addSummon, summonDesc } from './summons.js';
+import { BOND_STATS, EFFECT_KINDS, COUNT_MODES, DIY_SLOTS, SUMMON_PLACES, normalizeBond, checkBond, effectText, updateBond } from './bonds.js';
+import { ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, normalizeSummon, addSummon, summonDesc } from './summons.js';
 
 /**
  * 常见的 OpenAI 兼容接口，只是帮用户填好地址。模型名由用户自己填（各家的模型更新很快，编辑器不写死）。
@@ -30,6 +30,11 @@ export function rulesDoc() {
     .join('\n');
   const styles = Object.entries(ATTACK_STYLES).map(([k, s]) => `    - \`${k}\`：${s.label}`).join('\n');
   const sstats = Object.entries(SUMMON_STATS).map(([k, s]) => `    - \`${k}\`：${s.label}，${s.min}–${s.max}，默认 ${s.value}`).join('\n');
+  const places = Object.entries(SUMMON_PLACES).map(([k, x]) => `\`${k}\`（${x.label}）`).join('、');
+  const sfields = Object.entries(SKILL_FIELDS)
+    .map(([k, f]) => `    - \`${k}\`：${f.label}，${f.pct ? `比例（1.5 表示 +150%），${f.min}–${f.max}` : `${f.min}–${f.max}`}，默认 ${f.value}`)
+    .join('\n');
+  const opts = (o) => Object.entries(o).map(([k, label]) => `\`${k}\`（${label}）`).join('、');
   return `# 卫戍协议编辑器：新盟约效果的规则
 
 你在帮「卫戍协议：盟约」（明日方舟自走棋的同人网页复刻）的一个插件作者。作者用自己的话写了一个新盟约每一档的效果，你要把它翻译成编辑器能做的效果，并写平衡说明。编辑器会逐条检查你的回答，作者确认后才会生效。
@@ -48,7 +53,9 @@ export function rulesDoc() {
 
 - \`stat\`：成员属性提升。战斗中这个盟约的成员（在场的）获得属性提升。字段 \`stat\`、\`value\`：
 ${stats}
-- \`summon\`：战斗开始时，达到这一档的玩家在自己半场、离自己干员最近的空位上得到召唤物。字段 \`summon\`（召唤物 id，见下面）、\`count\`（1–3）。
+- \`summon\`：战斗开始时，达到这一档的玩家在自己半场得到召唤物。字段 \`summon\`（召唤物 id，见下面）、\`count\`（1–3）、\`place\`（出现在哪里：${places}，默认 \`near\`）、\`atkPerLayer\`（盟约每有1层召唤物攻击力提升的比例，0–0.5，默认 0）、\`aspdPerLayer\`（每层攻击速度提升，0–20，默认 0）。
+- \`ammoSummon\`：成员技能期间每消耗1发弹药（只对弹药型技能的成员有用），给召唤物填充弹药、回复技力。字段 \`summon\`、\`ammo\`（0–99 整数）、\`sp\`（0–50）。召唤物要另外有 \`summon\` 效果让它出场，并且有技能（填充弹药只对弹药型技能有用）。
+- \`ammoAtk\`：成员技能期间每消耗1发弹药，其他成员攻击力提升，持续到这名成员的技能结束。字段 \`value\`（每发的比例，0–1，例如 0.03）、\`cap\`（最多提升多少，0–20，0 表示不封顶）。
 - \`coldWind\`：寒风。战斗中每隔 \`interval\` 秒（1–60），让全场敌人寒冷 \`duration\` 秒（大于 0，最多 30）；已经寒冷的敌人再次寒冷会冻结。
 - \`funds\`：每回合开始时获得资金，\`value\` 是 1–99 的整数。
 - \`income\`：每回合收入增加，\`value\` 是 1–99 的整数。
@@ -65,13 +72,20 @@ ${stats}
 ${styles}
 - \`stats\`：
 ${sstats}
+- \`atkScale\`：可选，普通攻击的倍率（2 表示「攻击造成攻击力200%的伤害」），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
+- \`skill\`：可选，一个技能（不写就没有技能，只普通攻击或阻挡；\`wall\` 不能有技能）：
+    - \`name\`：技能名，最多 24 字
+    - \`kind\`：\`ammo\`（弹药型：每次开启装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时结束；\`ammoSummon\` 填进来的弹药也算）或 \`duration\`（持续 \`duration\` 秒）
+    - \`trigger\`：技力满了以后什么时候开启：${opts(SKILL_TRIGGERS)}
+    - \`attack\`：技能期间的攻击：${opts(SKILL_ATTACKS)}
+${sfields}
 - \`desc\`：可选，一句说明
 
-新召唤物没有任何特殊技能，只会按攻击方式普通攻击或阻挡。
+召唤物的技能只有上面这些可调项，没有别的特殊能力。
 
 ## 做不到的
 
-上面没列的都做不到，例如：治疗、直接伤害、减速、眩晕、光环、技能、只在某些条件下生效（如「血量低于一半时」）、随机效果、改商店、影响非成员或别的盟约、召唤物的特殊能力。
+上面没列的都做不到，例如：治疗、直接伤害、减速、眩晕、光环、成员的技能、只在某些条件下生效（如「血量低于一半时」）、随机效果、改商店、影响非成员或别的盟约、召唤物在上面的技能之外的特殊能力。
 遇到做不到的部分：写进 \`unsupported\`，说清楚是作者原话的哪一部分；可以在 \`balance\` 里建议一个能做到的近似替代，但不要擅自把它放进 \`effects\`，除非作者的原话允许。
 
 ## 平衡说明（必须写）
@@ -206,9 +220,23 @@ export function checkReply(data, { bond, summons, checkCtx }) {
       const v = s.stats?.[k];
       if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物「${s.name ?? ref}」的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
     }
-    const norm = normalizeSummon({ key: 'tmp', name: s.name, desc: s.desc ?? '', style: s.style, stats: s.stats ?? {}, look: null });
+    if (s.atkScale !== undefined && !(Number(s.atkScale) >= ATK_SCALE.min && Number(s.atkScale) <= ATK_SCALE.max)) problems.push(`召唤物「${s.name ?? ref}」的普通攻击倍率 ${s.atkScale} 超出了 ${ATK_SCALE.min}–${ATK_SCALE.max}。`);
+    if (s.skill != null) {
+      if (typeof s.skill !== 'object') problems.push(`召唤物「${s.name ?? ref}」的技能要写成一个对象。`);
+      else {
+        for (const [k, def] of Object.entries(SKILL_FIELDS)) {
+          const v = s.skill[k];
+          if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物「${s.name ?? ref}」技能的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
+        }
+        if (s.skill.kind !== undefined && !['ammo', 'duration'].includes(s.skill.kind)) problems.push(`召唤物「${s.name ?? ref}」技能的类型「${s.skill.kind}」不认识。`);
+        if (s.skill.trigger !== undefined && !SKILL_TRIGGERS[s.skill.trigger]) problems.push(`召唤物「${s.name ?? ref}」技能的开启条件「${s.skill.trigger}」不认识。`);
+        if (s.skill.attack !== undefined && !SKILL_ATTACKS[s.skill.attack]) problems.push(`召唤物「${s.name ?? ref}」技能的攻击「${s.skill.attack}」不认识。`);
+      }
+    }
+    const norm = normalizeSummon({ key: 'tmp', name: s.name, desc: s.desc ?? '', style: s.style, stats: s.stats ?? {}, atkScale: s.atkScale, skill: s.skill, look: null });
     if (!norm.name.trim()) problems.push(`第 ${i + 1} 个新召唤物没有名字。`);
-    newSummons.push({ ref, name: norm.name, desc: norm.desc, style: norm.style, stats: norm.stats });
+    if (norm.skill && !norm.skill.name.trim()) norm.skill.name = '技能';
+    newSummons.push({ ref, name: norm.name, desc: norm.desc, style: norm.style, stats: norm.stats, atkScale: norm.atkScale, skill: norm.skill });
   }
   // 效果
   const rawEffects = Array.isArray(data.effects) ? data.effects : null;
@@ -228,7 +256,7 @@ export function checkReply(data, { bond, summons, checkCtx }) {
     const eff = { ...e, id: `e${i + 1}`, tier };
     delete eff.at;
     if (e.kind === 'stat' && !BOND_STATS[e.stat]) problems.push(`${where}的属性「${e.stat}」不认识。`);
-    if (e.kind === 'summon') {
+    if (e.kind === 'summon' || e.kind === 'ammoSummon') {
       const ref = String(e.summon ?? '');
       if (newSummons.some((s) => s.ref === ref)) eff.newSummon = ref;
       else if (!summons.some((s) => s.key === ref)) problems.push(`${where}用的召唤物「${ref}」不存在：既不是新建的，也不是工程里已有的。`);
@@ -242,7 +270,8 @@ export function checkReply(data, { bond, summons, checkCtx }) {
   // 把方案放到盟约的副本上，用和界面一样的检查再过一遍
   const temp = newSummons.map((s, i) => ({ ...s, key: `zz${i}` }));
   const candidate = normalizeBond({ ...bond, effects: effects.map((e) => (e.newSummon ? { ...e, summon: temp[newSummons.findIndex((s) => s.ref === e.newSummon)].key } : e)) });
-  const check = checkBond(candidate, { ...checkCtx, summons: [...summons, ...temp] });
+  const spawned = new Set([...(checkCtx.spawned ?? []), ...candidate.effects.filter((e) => e.kind === 'summon').map((e) => e.summon)]);
+  const check = checkBond(candidate, { ...checkCtx, summons: [...summons, ...temp], spawned });
   for (const p of check.problems) if (p.section === 'effects') problems.push(p.message);
   const normalized = candidate.effects.map((e, i) => (effects[i]?.newSummon ? { ...e, summon: '', newSummon: effects[i].newSummon } : e));
   return {
@@ -271,7 +300,7 @@ export function applyProposal(project, proposal) {
   let p = project;
   const keyOf = {};
   for (const s of proposal.summons) {
-    const out = addSummon(p, { name: s.name, desc: s.desc, style: s.style, stats: s.stats });
+    const out = addSummon(p, { name: s.name, desc: s.desc, style: s.style, stats: s.stats, atkScale: s.atkScale ?? 1, skill: s.skill ?? null });
     p = out.project;
     keyOf[s.ref] = out.summon.key;
   }

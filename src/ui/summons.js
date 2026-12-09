@@ -1,4 +1,4 @@
-// 新召唤物：名字、攻击方式、属性、外观。它自己不会出场，要在新盟约的效果里选「战斗开始时出现召唤物」。
+// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。它自己不会出场，要在盟约（新盟约或官方盟约）的效果里选「战斗开始时出现召唤物」。
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -14,7 +14,7 @@ export function resetSummonOptions() {
 
 /**
  * @param {{ summonKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
- *   openBond: (key: string) => void }} props
+ *   openBond: (target: { key: string, official: boolean }) => void }} props
  */
 export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, openBond }) {
   const [view, setView] = useState(null);
@@ -68,9 +68,10 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       <section data-section="usage">
         <h3>怎么出场</h3>
         ${view.usedBy.length
-          ? html`<p>由这些新盟约在战斗开始时放到场上：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b.key)}>${b.name}</button>`)}</p>`
-          : html`<p class="muted">还没有盟约用它。到新盟约的「效果」里加一条「战斗开始时出现召唤物」，选这个召唤物。</p>`}
-        <p class="muted small">召唤物会出现在这名玩家半场里、离他的干员最近的空位上，不需要玩家自己摆。</p>
+          ? html`<p>用到它的盟约：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`)}</p>`
+          : html`<p class="muted">还没有盟约用它。到新盟约的「效果」，或者官方盟约页面的「在插件里改这个盟约的效果」，加一条「战斗开始时出现召唤物」，选这个召唤物。</p>`}
+        ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药之类的效果）：再加一条「战斗开始时出现召唤物」。</p>`}
+        <p class="muted small">召唤物由盟约在战斗开始时放到这名玩家的半场里（离干员最近的空位，或者最左边一列的中间几排），不需要玩家自己摆。</p>
       </section>
       <section data-section="basic">
         <h3>基本</h3>
@@ -88,10 +89,9 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
           </label>
         </div>
         <label class="field">
-          <span>说明（玩家点开召唤物时看到；不写就按攻击方式生成）</span>
-          <textarea rows="2" maxlength="500" value=${s.desc} placeholder=${style?.label ?? ''} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
+          <span>说明（玩家点开召唤物时看到；不写就按攻击方式和技能生成）</span>
+          <textarea rows="3" maxlength="500" value=${s.desc} placeholder=${view.desc ?? style?.label ?? ''} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
         </label>
-        <p class="muted small">原版的召唤物技能是按召唤物逐个手写的，新召唤物没有特殊技能，按下面的属性和攻击方式正常战斗。</p>
       </section>
       <section data-section="stats">
         <h3>属性</h3>
@@ -102,8 +102,14 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
               disabled=${k === 'atk' && s.style === 'wall'}
               onChange=${(e) => save({ stats: { [k]: Number(e.currentTarget.value) } })} />
           </label>`)}
+          ${s.style !== 'wall' && html`<label class="field">
+            <span>${options.atkScale.label}<span class="muted small">（攻击力的百分之几，${options.atkScale.min * 100}%–${options.atkScale.max * 100}%）</span></span>
+            <span class="input-row"><input type="number" min=${options.atkScale.min * 100} max=${options.atkScale.max * 100} step="10" value=${Math.round(s.atkScale * 100)}
+              onChange=${(e) => save({ atkScale: Number(e.currentTarget.value) / 100 })} /> %</span>
+          </label>`}
         </div>
       </section>
+      <${SkillSection} s=${s} save=${save} options=${options} issues=${issues('skill')} />
       <${LookSection} s=${s} save=${save} options=${options} issues=${issues('look')} />
       <section class="danger-zone">
         <button class="ghost" onClick=${remove}>删除这个新召唤物</button>
@@ -116,6 +122,73 @@ function Issues({ list }) {
   return html`<ul class="inline-issues">
     ${list.map((p) => html`<li class=${p.level}><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</li>`)}
   </ul>`;
+}
+
+// ---- 技能：弹药型（装填几发、每次攻击消耗几发，打完结束）或持续型 ----
+
+function SkillSection({ s, save, options, issues }) {
+  if (s.style === 'wall') return null;
+  const k = s.skill;
+  if (!k) {
+    return html`<section data-section="skill">
+      <h3>技能</h3>
+      <p class="muted">没有技能：只做普通攻击。</p>
+      <button class="small" onClick=${() => save({ skill: {} })}>加一个技能</button>
+    </section>`;
+  }
+  const F = options.skillFields;
+  const set = (patch) => save({ skill: patch });
+  const num = (f, { pct = false, int = false } = {}) => {
+    const def = F[f];
+    const shown = pct ? Math.round(k[f] * 1000) / 10 : k[f];
+    return html`<label class="field">
+      <span>${def.label}<span class="muted small">（${pct ? `${def.min * 100}%–${def.max * 100}%` : `${def.min}–${def.max}`}）</span></span>
+      <span class="input-row"><input type="number" min=${pct ? def.min * 100 : def.min} max=${pct ? def.max * 100 : def.max} step=${pct ? 5 : def.step} value=${shown}
+        onChange=${(e) => { const v = Number(e.currentTarget.value); set({ [f]: pct ? v / 100 : int ? Math.trunc(v) : v }); }} />${pct ? ' %' : ''}</span>
+    </label>`;
+  };
+  return html`<section data-section="skill" class="skill-box">
+    <h3>技能</h3>
+    <${Issues} list=${issues} />
+    <div class="form-grid">
+      <label class="field">
+        <span>名字</span>
+        <input value=${k.name} maxlength="24" onChange=${(e) => set({ name: e.currentTarget.value.trim() })} />
+      </label>
+      <div class="field">
+        <span>类型</span>
+        <span class="input-row">
+          <label class="choice inline"><input type="radio" checked=${k.kind === 'ammo'} onChange=${() => set({ kind: 'ammo' })} />弹药型（打完弹药结束）</label>
+          <label class="choice inline"><input type="radio" checked=${k.kind === 'duration'} onChange=${() => set({ kind: 'duration' })} />持续一段时间</label>
+        </span>
+      </div>
+      <label class="field">
+        <span>什么时候开启（技力满了以后）</span>
+        <select value=${k.trigger} onChange=${(e) => set({ trigger: e.currentTarget.value })}>
+          ${options.skillTriggers.map((x) => html`<option value=${x.id}>${x.label}</option>`)}
+        </select>
+      </label>
+      <label class="field">
+        <span>技能期间的攻击</span>
+        <select value=${k.attack} onChange=${(e) => set({ attack: e.currentTarget.value })}>
+          ${options.skillAttacks.map((x) => html`<option value=${x.id}>${x.label}</option>`)}
+        </select>
+      </label>
+    </div>
+    <div class="form-grid">
+      ${num('spCost', { int: true })}
+      ${num('initSp', { int: true })}
+      ${num('spPerSec')}
+      ${k.kind === 'ammo' ? [num('ammo', { int: true }), num('perAttack', { int: true })] : num('duration', { int: true })}
+      ${num('atkPct', { pct: true })}
+      ${num('bat')}
+      ${num('scale', { pct: true })}
+    </div>
+    ${k.kind === 'ammo' &&
+    html`<p class="muted small">弹药型技能：每次开启装填「每次开启装填的弹药」发，每次攻击消耗「每次攻击消耗的弹药」发，不够一次攻击时结束。
+      盟约效果「成员每消耗1发弹药…给召唤物填充弹药」填进来的弹药也算：技能正在打时会多打几次，没在打时留到下一次开启。</p>`}
+    <button class="ghost small" onClick=${() => save({ skill: null })}>去掉技能</button>
+  </section>`;
 }
 
 function LookSection({ s, save, options, issues }) {

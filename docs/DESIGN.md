@@ -47,6 +47,11 @@
   - 召唤物卡只通过 `grantTokensFor(ownerPiece)` 发放，**没有 meta API 能发不属于任何干员的召唤物卡**。
   - `spawnToken` 支持 `opts.kit`；`ownerlessSummons` 已经存在。
   - b 的思路：用 grantItem 发一个陷阱类道具，战斗开始时变成我方单位（需要验证）。
+- 全干员（别的期才有的干员放进这一期的商店或自选）：
+  - 自选资料是 `backups.units[charId]`（每个练度一份形态，键 `phase/level/skillLevel/equipLevel`）加 `backups.diy.operators[charId]`。原版不让插件用官方 id 新建 units，所以导出时补的自选资料改用插件命名空间的 id（`char_x_<插件>_<原 id>`），工程里一直用官方 id（exporter.js 的 `diyAliases` / `aliasProject`）。
+  - 照抄别的期的形态；这一期自选格子要的练度那边没有时，用最接近的练度（先比有没有模组，再比精英阶段、等级、技能等级）。只有别的期的商店棋子时照着棋子做（精锐用不带模组加成的 `statsBase` 等）。会召唤东西的不补：自选的召唤物每个练度要一份 tokens 变体。
+  - 哪一期的商店里都没有、只有自选资料的干员，照着自选资料做一对商店棋子：练度按这一期同阶，技能用最后一个，没有特质（`garrisonIds` 空）。
+  - 插件 id 开头的干员挂特质（盟约效果、自定义特质）时，原版把 `char_x_` 开头的特质记录当成插件新干员，要一整份 op:1 记录。所以写一条最简的 `as: 'diy'` 记录带上特质（records.json，排在新盟约后面），再在 patch.json 里用 `set` 把补的资料整份换上（records.json 先读）。
 - 寒风：`server/sim/content/devices.js`（startColdWind / kjeragColdWind）。
 - 拉特兰：`server/sim/content/bonds/core.js` 里 `installLaterano`（约 L325）；BUFF_KEYS 在 L57–66。
 - 冰淇淋机：仓库数据和素材里都没有，只在第三期两种敌人的描述里出现过。可以试着从用户的客户端提取，提不到就用自定义图片。

@@ -1042,3 +1042,91 @@ test('打几个回合', async () => {
     }
   }
 });
+
+test('全干员：第三期里把只有别的期才有的干员放进自选（补自选资料）、把只有自选资料的干员加进商店，原版检查，对局里真的上场', { skip, timeout: 300_000 }, async () => {
+  const { shopSource, unitSource, diyAliases } = await import('../src/server/exporter.js');
+  const inst = await openInstall(GAME);
+  const version = inst.versions.map((v) => v.id).find((id) => inst.table(id, 'config').version?.family === 'regulation') ?? inst.versions.at(-1).id;
+  const chess = inst.table(version, 'chess');
+  const backups = inst.table(version, 'backups');
+  const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
+  const pool = new Set(backups.diy.ownedPool);
+  const sourceOf = shopSource(inst, version);
+  const unitOf = unitSource(inst, version);
+  const summons = (f) => (f?.tokens?.length ?? 0) > 0 || (f?.skills ?? []).some((s) => s.overrideTokenKey) || (f?.talents ?? []).some((t) => t?.tokenKey);
+  // 放进自选：这一期既不在商店、也没有自选资料，别的期商店里有、不召唤东西（例如隐现）
+  const toDiy = ['char_498_inside', ...inst.versions.flatMap((v) => Object.values(inst.table(v.id, 'chess')).filter(isShopRecord).map((r) => r.charId))]
+    .find((c) => !inShop(c) && !backups.units[c] && sourceOf(c) && !summons(sourceOf(c).normal) && !(sourceOf(c).normal.tokens ?? []).length);
+  // 加进商店：哪一期的商店里都没有，只有这一期的自选资料，不召唤东西
+  const toShop = [...pool].find((c) => !inShop(c) && !sourceOf(c) && Object.values(backups.units[c].forms).every((f) => !summons(f)));
+  assert.ok(toDiy && toShop, `找不到合适的干员：${toDiy} ${toShop}`);
+  let p = newProject({ id: 'it9', name: '全干员', pluginId: 'sp-editor-all', gameVersion: version });
+  p = setRoster(p, { diy: { [toDiy]: true }, shop: { [toShop]: true } }, { inShop, inPool: (c) => pool.has(c) });
+  // 自选的这名也进一个新盟约（导出时成员名单里换成插件里的 id）
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, { name: '全干员', thresholds: [1], diyMembers: [toDiy], effects: [{ tier: 1, kind: 'stat', stat: 'atk', value: 0.1 }] });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const alias = diyAliases(p, inst)[toDiy];
+  assert.match(alias, /^char_x_sp_editor_all_/);
+  const ops = JSON.parse(built.files['data/patch.json']).ops;
+  // 它在新盟约里，要挂盟约效果：先写一条最简的新干员记录（带特质），补的资料再整份换上
+  assert.ok(ops.some((o) => o.op === 'set' && o.path.join('.') === `units.${alias}` && o.value.charId === alias), '补的自选资料用插件里的 id');
+  assert.ok(JSON.parse(built.files['data/records.json']).entries.some((r) => r.op === 1 && r.charId === alias && r.as === 'diy'), '带特质的最简记录');
+  assert.ok(ops.some((o) => o.op === 'append' && o.path.join('.') === `diy.operators.${alias}.bonds`), '新盟约的自选成员用插件里的 id');
+  const ids = rosterChessIds(p.pluginId, toShop);
+  const bondId = 'bond_x_sp_editor_all_' + b.bond.key;
+  const name = sourceOf(toDiy).normal.name;
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, built.files);
+  const play = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const ALIAS = ${JSON.stringify(alias)};
+const NAME = ${JSON.stringify(name)};
+const SHOP = ${JSON.stringify(ids.normal)};
+const BOND = ${JSON.stringify(bondId)};
+test('自选和商店', async () => {
+  const { makeMatch, legalTileFor } = await import(HARNESS);
+  const h = makeMatch({ mode: 'solo', seed: 3, modeId: ${JSON.stringify(soloMode(inst, version))} }).start();
+  const m = h.m;
+  try {
+    h.toPrep(1, { band: m.gd.bandIds()[0] });
+    const ps = h.ps('p_0');
+    ps.funds = 9999;
+    for (let i = 0; i < 10; i++) ps.levelUp?.();
+    const slot = Object.keys(m.gd.raw.backups.diy.slots)[0];
+    assert.ok(m.gd.raw.backups.diy.ownedPool.includes(ALIAS), '自选池里有');
+    assert.equal(ps.setDiy({ [slot]: { charId: ALIAS, skillIndex: 0, uniEquipId: null } }, { kitted: [ALIAS] }), true);
+    ps.initDiyStock(new Set());
+    ps.recompute();
+    const rec = ps.gd.chess(slot);
+    assert.deepEqual([rec.charId, rec.name], [ALIAS, NAME]);
+    assert.ok(rec.bonds.includes(BOND), '自选的这名在新盟约里：' + rec.bonds);
+    const place = (id) => {
+      const p = ps.acquireChess(id, { source: 'buy' });
+      assert.ok(p, '拿不到 ' + id);
+      const t = legalTileFor(m, ps, p.id);
+      assert.ok(t, '没地方放 ' + id);
+      assert.deepEqual(m.handle(ps.playerId, { t: 'g.move', uid: p.uid, to: { area: 'board', row: t[0], col: t[1] } }), { ok: true });
+      return p;
+    };
+    place(slot);
+    // 这一局随机禁掉的盟约可能正好是它的核心盟约（原版规则），测试里不禁
+    m.chessExcluded = () => false;
+    place(SHOP);
+    assert.ok(ps.bonds[BOND]?.active, '新盟约激活了');
+    h.toPrep(2, { band: m.gd.bandIds()[0] });
+    assert.deepEqual(h.logs.error, [], '对局里有报错');
+    h.invariants();
+  } finally { m.dispose(); }
+});
+`;
+  try {
+    const result = await validatePlugin(inst.root, dir, { version });
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = runWithPlugin(inst.root, p.pluginId, play, version);
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

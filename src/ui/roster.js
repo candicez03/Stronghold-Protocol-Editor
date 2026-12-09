@@ -59,20 +59,20 @@ export function RosterEditor({ onChanged }) {
   };
   const dnd = usePointerDrag((d, zone) => {
     if (zone === d.side || canMove(d, zone)) return;
-    if (d.side === 'candidate') save({ shop: { [d.c]: true } });
+    if (d.side === 'candidate') save({ [zone]: { [d.c]: true } });
     else switchSide(d.c, zone);
   });
   /** 能不能拖到 zone；能就是 null，不能是原因 */
   const canMove = (d, zone) => {
     if (!view || zone === d.side) return null;
-    if (zone === 'diy') {
-      if (d.side === 'candidate') return '别的期的干员只能加进商店';
-      const o = view.diy.find((x) => x.charId === d.c);
-      return o?.hasData ? null : '这一期没有这名干员的完整资料，不能进自选';
+    if (d.side === 'candidate') {
+      const o = view.candidates.find((x) => x.charId === d.c);
+      if (zone === 'diy') return o?.canDiy ? null : '哪一期都没有这名干员的完整资料，不能进自选';
+      return o?.canShop ? null : '哪一期都没有这名干员的商店棋子和自选资料，不能放进商店';
     }
-    if (d.side === 'candidate') return null;
     const o = view.diy.find((x) => x.charId === d.c);
-    return o?.canShop ? null : '哪一期的商店里都没有这名干员，不能放进商店';
+    if (zone === 'diy') return o?.hasData ? null : '哪一期都没有这名干员的完整资料，不能进自选';
+    return o?.canShop ? null : '哪一期都没有这名干员的商店棋子和自选资料，不能放进商店';
   };
   const zoneClass = (zone) => {
     const d = dnd.item;
@@ -102,6 +102,7 @@ export function RosterEditor({ onChanged }) {
   ];
   // 一名干员不能同时在商店和自选里：加进一边，服务器会把它从另一边去掉
   const addToShop = (c) => save({ shop: { [c]: true } });
+  const addToDiy = (c) => save({ diy: { [c]: true } });
 
   return html`<article class="record roster">
     <header>
@@ -109,8 +110,8 @@ export function RosterEditor({ onChanged }) {
       <div class="muted">${view.versionLabel} · 改了会自动保存${saving ? ' · 正在保存…' : ''}</div>
     </header>
     <p class="muted small">
-      决定这一期的商店里卖哪些干员、自选编队能选哪些干员。别的期商店里才有的干员（比如第三期里只能自选的能天使），
-      可以照着那一期的棋子加进这一期的商店：练度按这一期同阶的干员，数值和技能照抄那一期，插件里会带上这些数据。
+      决定这一期的商店里卖哪些干员、自选编队能选哪些干员。哪一期有过的干员都能用：别的期才有的干员（比如第二期的隐现、
+      第三期里只能自选的能天使），可以照着那一期的资料加进这一期的商店或自选：练度按这一期的，数值和技能照抄那一期，插件里会带上这些数据。
     </p>
     ${error && html`<div class="error">${error}</div>`}
     <span class="input-row">
@@ -144,15 +145,16 @@ export function RosterEditor({ onChanged }) {
         ${shop.length === 0 && html`<p class="muted small">没有匹配的干员。</p>`}
       </div>
       <details open=${!!q || !!faction}>
-        <summary>把别的期商店里的干员加进来（${candidates.length}）</summary>
+        <summary>把别的期的干员加进来（${candidates.length}）</summary>
         <div class="roster-list">
           ${candidates.slice(0, 80).map(
-            (o) => html`<div class=${`roster-row${dnd.item?.c === o.charId ? ' dragging' : ''}`} title="拖到上面的商店里，加进商店"
+            (o) => html`<div class=${`roster-row${dnd.item?.c === o.charId ? ' dragging' : ''}`} title="拖到商店或自选里"
               ...${saving ? {} : dnd.handle({ c: o.charId, side: 'candidate' }, o.name)}>
               <span class="name">${o.name}</span>
-              <span class="muted small">${o.tier}阶 · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''} · 来自${o.from}</span>
+              <span class="muted small">${o.tier != null ? `${o.tier}阶` : `${o.rarity}★`} · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''} · 来自${o.from}</span>
               ${o.diy && html`<span class="chip tiny">这一期能自选</span>`}
-              <button class="small" disabled=${saving} onClick=${() => addToShop(o.charId)}>加进商店</button>
+              ${o.canShop && html`<button class="small" disabled=${saving} onClick=${() => addToShop(o.charId)}>加进商店</button>`}
+              ${o.canDiy && !o.diy && html`<button class="small" disabled=${saving} onClick=${() => addToDiy(o.charId)}>放进自选</button>`}
             </div>`,
           )}
           ${candidates.length > 80 && html`<p class="muted small">还有 ${candidates.length - 80} 名，搜索名字或选势力缩小范围。</p>`}
@@ -163,7 +165,7 @@ export function RosterEditor({ onChanged }) {
 
     <section data-section="diy" data-drop="diy" class=${`roster-zone${zoneClass('diy')}`}>
       <h3>自选 <span class="muted small">${view.diy.filter((o) => o.inPool).length} 名能选</span></h3>
-      <p class="muted small">只有这一期有完整资料（各练度的技能、模组）的干员能进自选。一名干员不能同时在商店和自选里：勾上自选会把它从商店撤下，加进商店会把它从自选里去掉。
+      <p class="muted small">这一期没有自选资料的干员，照着别的期补一份（练度对不上时数值用最接近的练度）。会召唤东西的干员还补不了。一名干员不能同时在商店和自选里：勾上自选会把它从商店撤下，加进商店会把它从自选里去掉。
         商店和自选之间可以直接拖动干员，盟约的成员名单会一起换。</p>
       <${Issues} list=${issues('diy')} />
       ${zoneWhy('diy') && html`<div class="small warn">${zoneWhy('diy')}</div>`}
@@ -177,6 +179,8 @@ export function RosterEditor({ onChanged }) {
               <span class="name">${o.name}</span>
             </label>
             <span class="muted small">${o.rarity}★${o.factions.length ? ` · ${o.factions.map(fname).join('、')}` : ''}${o.hasData ? '' : ' · 没有完整资料'}</span>
+            ${o.from && !o.failed && html`<span class="chip tiny" title="这一期没有它的自选资料">照搬${o.from}</span>`}
+            ${o.from && o.failed && html`<span class="chip tiny warn" title="看上面的问题">补不了自选资料</span>`}
             ${o.inShop && html`<span class="chip tiny" title="勾上自选会把它从商店撤下">在商店里</span>`}
             ${!o.inShop && o.canShop && html`<button class="small" disabled=${saving} onClick=${() => addToShop(o.charId)}>移到商店</button>`}
           </div>`,

@@ -122,6 +122,13 @@ function rosterGame(name) {
     }
     fs.writeFileSync(file, JSON.stringify(chess, null, 1));
   }
+  // 全干员：「戊」只在演示上半能自选（有自选资料），演示下半没有
+  const bfile = path.join(game, 'data/backups.json');
+  const b = JSON.parse(fs.readFileSync(bfile, 'utf8'));
+  b.diy.operators.char_e = { name: '戊', rarity: 4, profession: 'SNIPER', subProfessionId: 'fastshot', powers: ['rhodes'], obtainable: true, bonds: [] };
+  b.units.char_e = { charId: 'char_e', name: '戊', rarity: 4, profession: 'SNIPER', subProfessionId: 'fastshot', position: 'RANGED', nationId: 'rhodes', assets: {}, moduleNames: {}, standsIn: [],
+    forms: { '1/1/4/0': { status: status(false), stats: { atk: 100 }, rangeGrid: [], skills: [{ skillId: 'skill_e', index: 0 }], talents: [], modules: [], tokens: [] } } };
+  fs.writeFileSync(bfile, JSON.stringify(b, null, 1));
   return game;
 }
 
@@ -139,8 +146,8 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     await shop.locator('label.roster-row', { hasText: '乙' }).locator('input[type=checkbox]').click();
     await shop.locator('label.roster-row', { hasText: '乙' }).getByText('已撤下').waitFor();
     // 把演示上半的「丙」加进商店
-    await shop.locator('summary', { hasText: '把别的期商店里的干员加进来（1）' }).click();
-    await shop.locator('.roster-row', { hasText: '来自演示上半' }).getByRole('button', { name: '加进商店' }).click();
+    await shop.locator('summary', { hasText: '把别的期的干员加进来（2）' }).click();
+    await shop.locator('.roster-row', { hasText: '丙' }).getByRole('button', { name: '加进商店' }).click();
     await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
     // 一名干员不能同时在商店和自选里：「丙」勾上自选（有完整资料）就离开商店，「丁」没有资料不能选
     const diy = page.locator('section[data-section="diy"]');
@@ -165,6 +172,14 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     await page.getByText('「丙」换成了商店干员').waitFor();
     await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
     assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), false);
+    // 全干员：只在演示上半能自选的「戊」放进这一期的自选（照着那一期补自选资料），再取消
+    await shop.locator('.roster-row', { hasText: '戊' }).getByRole('button', { name: '放进自选' }).click();
+    const diyE = diy.locator('.roster-row', { hasText: '戊' });
+    await diyE.getByText('照搬演示上半').waitFor();
+    assert.equal(await diyE.locator('input[type=checkbox]').isChecked(), true);
+    await diyE.locator('input[type=checkbox]').click();
+    await diyE.waitFor({ state: 'detached' });
+    await shop.locator('.roster-row', { hasText: '戊' }).getByRole('button', { name: '放进自选' }).waitFor();
 
     const saved = await t.api('GET', 'roster');
     assert.deepEqual(saved.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['shop', 'char_c', true]]);

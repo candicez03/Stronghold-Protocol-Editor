@@ -1503,3 +1503,45 @@ body.bk-dragging .bk-gap { height: 10px; }
 .trial-line.is-ok span { color: var(--ok, #2e7d32); }
 .trial-line.is-same { color: var(--warn); }
 .trial-line.is-info { color: var(--muted); }
+
+/* 召唤物的攻击范围编辑器 */
+.range-grid {
+  display: grid;
+  gap: 2px;
+  margin: 8px 0;
+  width: max-content;
+  max-width: 100%;
+  overflow-x: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.range-cell,
+.range-far {
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.range-cell.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+.range-cell.self {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+.range-far {
+  color: var(--muted, #888);
+}
+.range-far.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: bold;
+}

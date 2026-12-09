@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addSummon, updateSummon, removeSummon, normalizeSummon, buildSummons, summonRecordId, ATTACK_STYLES } from '../src/core/summons.js';
+import { addSummon, updateSummon, removeSummon, normalizeSummon, buildSummons, summonRecordId, ATTACK_STYLES, rangeGrid, checkSummon, RANGE_PRESETS, RANGE_FAR } from '../src/core/summons.js';
 import { addBond, updateBond, buildBonds } from '../src/core/bonds.js';
 import { simScript } from '../src/core/script.js';
 import { newProject } from '../src/core/project.js';
@@ -22,6 +22,28 @@ test('normalizeSummon：属性夹在范围里，不攻击的召唤物攻击力�
   assert.equal(s.stats.bat, 0.2);
   assert.equal(s.stats.res, 0);
   assert.equal(normalizeSummon({ key: 's1', style: 'nope' }).style, 'melee');
+});
+
+test('攻击范围：自己画的格子去重排序、编辑器外的去掉；往右延伸的行一直到地图尽头；没画用攻击方式的默认范围', () => {
+  const s = normalizeSummon({ key: 's1', name: 'x', style: 'ranged', range: { cells: [[0, 1], [0, 1], [-9, 0], [1, 2], [0, 'x']], far: [0, 0, 99] } });
+  assert.deepEqual(s.range, { cells: [[0, 1], [1, 2]], far: [0] });
+  const g = rangeGrid(s);
+  assert.deepEqual(g.slice(0, 2), [[0, 1], [1, 2]]);
+  assert.deepEqual(g.at(-1), [0, RANGE_FAR]);
+  assert.equal(g.length, 2 + RANGE_FAR - 9);
+  assert.deepEqual(rangeGrid(normalizeSummon({ key: 's1', name: 'x', style: 'ranged' })), ATTACK_STYLES.ranged.record.rangeGrid);
+  // 不攻击的召唤物没有范围
+  assert.equal(normalizeSummon({ key: 's1', name: 'x', style: 'wall', range: { cells: [[0, 1]], far: [] } }).range, null);
+  // 空范围提醒
+  const empty = normalizeSummon({ key: 's1', name: 'x', style: 'melee', range: { cells: [], far: [] }, look: { ref: 'a' } });
+  assert.match(checkSummon(empty, { looks: { a: 1 } }).warnings.map((w) => w.message).join(), /攻击范围是空的/);
+  // 记录里写的就是这个范围
+  const p = updateSummon(addSummon({ pluginId: 'p' }, { name: '机枪' }).project, 's1', { style: 'ranged', range: RANGE_PRESETS.find((x) => x.id === 'row').range });
+  const out = buildSummons(p, { looks: {} });
+  assert.deepEqual(out.entries[0].value.rangeGrid, rangeGrid(p.summons[0]));
+  assert.equal(out.entries[0].value.rangeGrid.length, RANGE_FAR + 1);
+  // 恢复默认
+  assert.equal(updateSummon(p, 's1', { range: null }).summons[0].range, null);
 });
 
 test('buildSummons：完整的召唤物记录，借用官方外观只写引用，上传的图片进插件', () => {

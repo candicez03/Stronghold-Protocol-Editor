@@ -86,7 +86,7 @@ test('addonTexts：留下的官方档位照抄原文（含层数参数），去�
     const lines = out[f].split('\n');
     assert.equal(lines.length, 2, f);
     assert.equal(lines[0], LATERANO[f].split('\n')[0], `${f}：3 人档照抄`);
-    assert.match(lines[1], /^<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（最左边一列的中间几排），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1；/);
+    assert.match(lines[1], /^<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1；/);
     assert.match(lines[1], /为「信仰和面机」填充5发弹药并回复1点技力/);
     assert.match(lines[1], /其他【拉特兰】干员攻击力\+3%，持续至该干员技能结束$/);
     assert.doesNotMatch(lines[1], /至多/);

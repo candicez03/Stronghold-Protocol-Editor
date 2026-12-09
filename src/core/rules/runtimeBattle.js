@@ -325,8 +325,10 @@ export function installRules(battle, RULES, hooks) {
         const at = subject && a.place === 'around' ? subject : null;
         let left = a.count;
         const R = battle.rect;
-        const tiles = [];
-        for (let r = R.r0; r <= R.r1; r++) {
+        // 最左边：地图外侧（玩家棋盘最左格再往左、不挡敌人路的格子），不占部署格；敌人打不到它
+        const edge = a.place === 'left';
+        const tiles = edge ? edgeTiles(battle, ps) : [];
+        if (!edge) for (let r = R.r0; r <= R.r1; r++) {
           for (let c = R.c0; c <= R.c1; c++) {
             if (!battle.onOwnBoard(ps, r, c) && !at) continue;
             if (!battle.grid.canStand(r, c, {}) || (battle.isReservedTile && battle.isReservedTile(r, c))) continue;
@@ -334,11 +336,11 @@ export function installRules(battle, RULES, hooks) {
             tiles.push([r, c, (r - ref.tileR) * (r - ref.tileR) + (c - ref.tileC) * (c - ref.tileC)]);
           }
         }
-        tiles.sort((x, y) => x[2] - y[2] || x[0] - y[0] || x[1] - y[1]);
+        if (!edge) tiles.sort((x, y) => x[2] - y[2] || x[0] - y[0] || x[1] - y[1]);
         for (const t of tiles) {
           if (left <= 0) break;
           const extra = h.spawn ? h.spawn(ps, a, rule) : null;
-          const u = battle.spawnToken(ps.playerId, a.token, t[0], t[1], Object.assign({ dir: ps.dir }, extra && extra.opts));
+          const u = battle.spawnToken(ps.playerId, a.token, t[0], t[1], Object.assign({ dir: ps.dir }, t[3] === true ? { untargetable: true } : null, extra && extra.opts));
           if (!u) continue;
           left--;
           tokenLinks.push(u);
@@ -503,4 +505,48 @@ export function installRules(battle, RULES, hooks) {
     });
   }
   if (by.elementBurst) battle.on('elementBurst', ({ source, target }) => fire(by.elementBurst, target, { ally: source && source.side === 'ally' ? source : null }));
+}
+
+/**
+ * 召唤物「出现在最左边」的格子：地图的最左侧，像在地图外面一样。
+ * 每一行从玩家自己棋盘的最左格（镜像的玩家是最右格）再往外找第一个不是敌人道路的格子（禁区、终点外面），
+ * 不占部署格、不挡敌人的路，攻击范围从这里往前覆盖整行；从中间的行往外排。
+ * 每项是 [行, 列, 离中间几行, 是否在地图外]。外面没有格子（比如两名玩家合用的战场，外面是别人的棋盘）时，
+ * 后面接上自己棋盘里每行最靠边、能站的格子。
+ * 原版的 spawnToken 只要求格子在战场范围内、没有人站，不看能不能部署。
+ * 和 installRules 一样会原样放进生成的沙箱脚本，只能用参数。
+ */
+export function edgeTiles(battle, ps) {
+  const R = battle.rect;
+  const rows = [];
+  for (let r = R.r0; r <= R.r1; r++) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let c = R.c0; c <= R.c1; c++) {
+      if (!battle.onOwnBoard(ps, r, c)) continue;
+      if (c < lo) lo = c;
+      if (c > hi) hi = c;
+    }
+    if (lo <= hi) rows.push([r, lo, hi]);
+  }
+  if (!rows.length) return [];
+  const mid = (rows[0][0] + rows[rows.length - 1][0]) / 2;
+  const step = ps.mirror ? 1 : -1;
+  const outside = [];
+  const inside = [];
+  for (const [r, lo, hi] of rows) {
+    for (let c = ps.mirror ? hi + 1 : lo - 1; c >= R.c0 && c <= R.c1; c += step) {
+      if (battle.onFieldBoard && battle.onFieldBoard(r, c)) break;
+      if (battle.grid.walkable(r, c)) continue;
+      outside.push([r, c, Math.abs(r - mid), true]);
+      break;
+    }
+    for (let c = ps.mirror ? hi : lo; ps.mirror ? c >= lo : c <= hi; c -= step) {
+      if (!battle.onOwnBoard(ps, r, c) || !battle.grid.canStand(r, c, {})) continue;
+      inside.push([r, c, Math.abs(r - mid), false]);
+      break;
+    }
+  }
+  const order = (x, y) => x[2] - y[2] || x[0] - y[0];
+  return outside.sort(order).concat(inside.sort(order));
 }

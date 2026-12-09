@@ -1,6 +1,6 @@
 // 原版的数据和 DSL 做不到的战斗效果，用一段很小的脚本（原版的「脚本（沙箱）」插件）实现：
 //   - 战斗开始时，盟约达到某一档的玩家，在自己的半场放召唤物（每个玩家各放各的，不是每个成员放一个）；
-//     可以放在离干员最近的空位，或者最左边一列的中间几排；属性可以随盟约层数提升
+//     可以放在离干员最近的空位，或者地图的最左侧（地图外面、不占部署格，见 runtimeBattle.js edgeTiles）；属性可以随盟约层数提升
 //   - 召唤物的普通攻击倍率和技能：出场时把 kit（SkillSpec）交给原版引擎（battle.spawnToken 的 kit 选项）
 //   - 寒风：每隔几秒，场上所有敌人进入寒冷（再次寒冷会冻结，和官方谢拉格的寒风一样，用官方的寒风特效）
 //   - 成员技能期间每消耗1发弹药（原版的 ammoUsed）：给召唤物填充弹药、回复技力；其他成员攻击力提升到这名成员的技能结束
@@ -13,7 +13,7 @@
 //   - 技能的开启条件用引擎自己每帧检查的触发范围（addTriggerRange），不用计时器轮询
 
 import { PIERCE_GRID } from './summons.js';
-import { installRules } from './rules/runtimeBattle.js';
+import { installRules, edgeTiles } from './rules/runtimeBattle.js';
 import { prepHandler } from './rules/runtimePrep.js';
 
 /**
@@ -95,12 +95,14 @@ export default function setup(sp) {
           for (const rule of RULES.summons) {
             if (tierOf(ps, rule.bond) < rule.tier) continue;
             let left = rule.count;
-            const tiles = rule.place === 'left' ? leftTiles(battle, ps, rule.ranged) : tilesFor(battle, ps, rule.ranged);
+            const tiles = rule.place === 'left' ? edgeTiles(battle, ps) : tilesFor(battle, ps, rule.ranged);
             for (const tile of tiles) {
               if (left <= 0) break;
               const cfg = RULES.kits[rule.token] || null;
               const st = { unit: null, ps, token: rule.token, skill: cfg && cfg.skill, pool: 0 };
               const opts = { dir: ps.dir };
+              // 地图外侧的召唤物敌人打不到
+              if (tile[3] === true) opts.untargetable = true;
               if (cfg) opts.kit = kitFor(cfg, st);
               const u = battle.spawnToken(ps.playerId, rule.token, tile[0], tile[1], opts);
               if (!u) continue;
@@ -332,35 +334,8 @@ function tilesFor(battle, ps, ranged) {
   return out.slice(0, 64);
 }
 
-/**
- * 最左边一列的中间几排：玩家自己看到的左边（镜像的玩家是战场的右边），从中间的行往外；
- * 先用玩家自己能部署的格子，没有能站的再用半场里的其他格子。
- */
-function leftTiles(battle, ps, ranged) {
-  const R = battle.rect;
-  const [c0, c1] = halfCols(battle, ps);
-  const cols = [];
-  for (let c = c0; c <= c1; c++) cols.push(c);
-  if (ps.mirror) cols.reverse();
-  const own = [];
-  const rest = [];
-  // 「中间几排」按玩家自己的棋盘算（Boss 场的战场还有手牌行）
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (let r = R.r0; r <= R.r1; r++) {
-    for (const c of cols) {
-      const mine = battle.onOwnBoard(ps, r, c);
-      if (mine) {
-        lo = Math.min(lo, r);
-        hi = Math.max(hi, r);
-      }
-      if (battle.grid.canStand(r, c, { ranged })) (mine ? own : rest).push([r, c]);
-    }
-  }
-  const mid = lo <= hi ? (lo + hi) / 2 : (R.r0 + R.r1) / 2;
-  const order = (a, b) => cols.indexOf(a[1]) - cols.indexOf(b[1]) || Math.abs(a[0] - mid) - Math.abs(b[0] - mid) || a[0] - b[0];
-  return own.sort(order).concat(rest.sort(order)).slice(0, 64);
-}
+
+${edgeTiles.toString()}
 ${generic.length ? '\n' + installRules.toString() + '\n' : ''}`;
 }
 

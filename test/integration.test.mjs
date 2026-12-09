@@ -221,6 +221,8 @@ test('官方盟约的新效果：拉特兰 6 人档换成两架「信仰和面�
   p = updateSummon(s.project, s.summon.key, {
     name: '信仰和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2,
     skill: { name: '打发', kind: 'ammo', spCost: 50, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, attack: 'pierce', scale: 5, trigger: 'members' },
+    // 自己画的范围：前方整行，一直到地图尽头
+    range: { cells: Array.from({ length: 10 }, (_, c) => [0, c]), far: [0] },
   });
   p = setAddon(p, 'lateranoShip', {
     dropTiers: [2],
@@ -280,8 +282,16 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
   });
   h.run(0.2);
   const toks = h.b.allyUnits.filter((u) => u.defId === TOKEN);
-  // 两架，最左边一列（col 2）的中间两排
-  assert.deepEqual(toks.map((u) => [u.tileR, u.tileC]).sort(), [[10, 2], [11, 2]]);
+  // 两架，在地图最左侧（棋盘最左格 col 2 再往左一格）的中间两排：不在棋盘上、不挡路、敌人打不到
+  assert.deepEqual(toks.map((u) => [u.tileR, u.tileC]).sort(), [[10, 1], [11, 1]]);
+  const ps = h.b.players[0];
+  for (const u of toks) {
+    assert.equal(h.b.onOwnBoard(ps, u.tileR, u.tileC), false, '不占部署格');
+    assert.equal(h.b.grid.walkable(u.tileR, u.tileC), false, '不在敌人的路上');
+    assert.ok((u.buffs ?? []).some((b) => b.key === 'trait:untargetable'), '敌人打不到');
+    const grid = u.def.rangeGrid.map((x) => x.join(','));
+    assert.ok(grid.includes('0,20') && grid.includes('0,1') && !grid.includes('1,1'), '前方整行一直到地图尽头：' + grid.join(' '));
+  }
   const L = h.b.effectiveBondLayers('p1', 'lateranoShip');
   assert.ok(L >= 10);
   for (const u of toks) {
@@ -844,7 +854,7 @@ test('第三期的拉特兰', async () => {
   assert.equal(on.b.allyUnits.filter((u) => u.defId === TOKEN).length, 0, '3 人档没有召唤物');
   const six = battle(2);
   six.run(0.2);
-  assert.deepEqual(six.b.allyUnits.filter((u) => u.defId === TOKEN).map((u) => [u.tileR, u.tileC]).sort(), [[10, 2], [11, 2]]);
+  assert.deepEqual(six.b.allyUnits.filter((u) => u.defId === TOKEN).map((u) => [u.tileR, u.tileC]).sort(), [[10, 1], [11, 1]]);
   six.run(60);
   six.invariants();
 });
@@ -887,6 +897,7 @@ test('打几个回合', async () => {
     h.toPrep(1, { band: m.gd.bandIds()[0] });
     const ps = h.ps('p_0');
     const gd = m.gd;
+    const fullLp = ps.lp;
     ps.bandId = null; // 策略也会加层、改弹药：关掉，只看插件的效果
     ps.deployCapMin = 9;
     // 每场真的战斗：记下召唤物、开弹药型技能前后的弹药
@@ -924,6 +935,8 @@ test('打几个回合', async () => {
       assert.notEqual(r?.ok, false, '放不上场：' + JSON.stringify(r));
     };
     const toBattle = (round) => {
+      // 只看插件的效果，不看输赢：每回合把生命值补满（召唤物在地图外，不再替干员挡敌人，单人局可能几回合就输光）
+      ps.lp = Math.max(ps.lp, fullLp);
       h.toPrep(round + 1, { band: m.gd.bandIds()[0] });
       ps.bandId = null;
       for (const b of battles) b.done();

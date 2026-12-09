@@ -153,7 +153,7 @@ export const DURATIONS = Object.freeze({
 });
 
 /** 召唤物出现在哪。 */
-export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '最左边一列的中间几排', around: '触发者周围' });
+export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '地图最左侧（地图外，不占部署格，敌人打不到）', around: '触发者周围' });
 
 /** 盟约层数加给谁（备战）。 */
 export const LAYER_BONDS = Object.freeze({

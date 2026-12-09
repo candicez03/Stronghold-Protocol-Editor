@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
-import { buildPlugin, writePlugin, ExportError } from './exporter.js';
+import { buildPlugin, writePlugin, ExportError, traitContext } from './exporter.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
@@ -21,11 +21,12 @@ import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
-import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors } from '../core/project.js';
+import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors, changeCount } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
 import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
-import { addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES } from '../core/bonds.js';
+import { addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS } from '../core/bonds.js';
+import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, ATTACK_STYLES, SUMMON_STATS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -346,6 +347,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         .sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0)),
       icons: Object.keys(icons).map((key) => ({ key, name: officialBonds[key]?.name ?? null, url: `/api/bond-icon?key=${encodeURIComponent(key)}` })),
       countModes: COUNT_MODES.map(({ id, label }) => ({ id, label })),
+      // 特质效果里可以选的盟约：官方的和工程里的新盟约
+      bonds: [
+        ...Object.entries(officialBonds).map(([id, r]) => ({ id, name: r.name ?? id, thresholds: r.thresholds ?? [], isNew: false })),
+        ...(project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
+      ],
     };
   }
 
@@ -363,6 +369,103 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       generatedDesc: describeBond(b, itemName, summonName),
       summons: summons.map((x) => ({ key: x.key, name: x.name })),
       ...check,
+    };
+  }
+
+  // ---- 干员特质、加入官方盟约 ----
+
+  function traitCtx(project) {
+    return traitContext(project, (f) => install.table(project.gameVersion, f));
+  }
+
+  /** 干员在这个工程里属于哪些盟约：官方的、插件里加入的官方盟约、新盟约。 */
+  function operatorBonds(project, ctx, op) {
+    const out = op.bonds.map((id) => ({ id, name: ctx.bonds[id]?.name ?? id, how: 'official' }));
+    for (const j of project.joins ?? []) {
+      if ((op.diy ? j.diyMembers : j.members).includes(op.charId) && !op.bonds.includes(j.bond)) out.push({ id: j.bond, name: ctx.bonds[j.bond]?.name ?? j.bond, how: 'joined' });
+    }
+    for (const b of project.bonds ?? []) {
+      if ((op.diy ? b.diyMembers : b.members).includes(op.charId)) out.push({ id: bondRecordId(project.pluginId, b.key), key: b.key, name: b.name || b.key, how: 'new' });
+    }
+    return out;
+  }
+
+  /** 侧栏的「干员」：商店干员按费用，自选干员在后面。 */
+  function operatorRows(project, q) {
+    const ctx = traitCtx(project);
+    const traits = new Map((project.traits ?? []).map((t) => [t.charId, t]));
+    const ids = [...new Set(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId).map((r) => r.charId)), ...Object.keys(ctx.diy)];
+    const rows = ids.map((c) => {
+      const op = operatorOf(c, ctx);
+      const bonds = operatorBonds(project, ctx, op).map((b) => b.name);
+      const t = traits.get(c);
+      return {
+        id: c,
+        name: op.name,
+        sub: `${op.diy ? '自选' : `商店 · ${op.tier}费`}${bonds.length ? ` · ${bonds.join('、')}` : ''}`,
+        changes: t ? Math.max(1, t.effects.length) : 0,
+        order: op.diy ? 99 : op.tier ?? 0,
+      };
+    });
+    const needle = String(q ?? '').trim().toLowerCase();
+    return rows
+      .filter((r) => !needle || `${r.name} ${r.id} ${r.sub}`.toLowerCase().includes(needle))
+      .sort((a, b) => a.order - b.order || String(a.name).localeCompare(String(b.name), 'zh'))
+      .map(({ order: _order, ...r }) => r);
+  }
+
+  function operatorView(project, charId) {
+    const ctx = traitCtx(project);
+    const op = operatorOf(charId, ctx);
+    if (!op) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+    const saved = (project.traits ?? []).find((t) => t.charId === charId);
+    const trait = saved ?? normalizeTrait({ charId, effects: [] });
+    const names = { bondName: (id) => ctx.bonds[id]?.name ?? ctx.newBonds.get(id) ?? id, itemName: (id) => ctx.items[id]?.name ?? id };
+    const formOf = (golden) => op.pieces.find((r) => !!r.isGolden === golden);
+    const official = op.diy
+      ? []
+      : [false, true].map((golden) => ({
+          which: golden ? 'elite' : 'normal',
+          lines: (formOf(golden)?.garrisonIds ?? []).map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
+        }));
+    const preview = ['normal', 'elite'].map((which) => ({
+      which,
+      lines: trait.effects.map((e) => ({ id: e.id, official: !!TRAIT_KINDS[e.kind].official, ...traitEffectText(e, which, names) })),
+    }));
+    return {
+      charId,
+      name: op.name,
+      diy: op.diy,
+      tier: op.tier,
+      hasUnit: op.diy ? op.hasUnit : true,
+      bonds: operatorBonds(project, ctx, op),
+      official,
+      trait,
+      saved: !!saved,
+      preview,
+      newBonds: (project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
+      ...checkTrait(trait, ctx),
+    };
+  }
+
+  /** 官方盟约的成员和插件里加进去的干员。 */
+  function joinView(project, bondId) {
+    const ctx = traitCtx(project);
+    const b = ctx.bonds[bondId];
+    if (!b) throw new HttpError(404, `这个游戏版本没有盟约「${bondId}」。`);
+    const join = (project.joins ?? []).find((j) => j.bond === bondId) ?? normalizeJoin({ bond: bondId });
+    const shop = [...new Map(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId && !r.isGolden && (r.bonds ?? []).includes(bondId)).map((r) => [r.charId, { charId: r.charId, name: r.name ?? r.charId, tier: r.tier }])).values()];
+    const diy = Object.entries(ctx.diy).filter(([, d]) => (d.bonds ?? []).includes(bondId)).map(([c, d]) => ({ charId: c, name: d.name ?? c }));
+    const addedShop = join.members.filter((c) => !shop.some((o) => o.charId === c));
+    const addedDiy = join.diyMembers.filter((c) => !diy.some((o) => o.charId === c));
+    const reach = shop.length + addedShop.length + Math.min(DIY_SLOTS, diy.length + addedDiy.length);
+    return {
+      bond: { id: bondId, name: b.name ?? bondId, thresholds: b.thresholds ?? [], countMode: b.countMode ?? 'BOARD' },
+      official: { members: shop.sort((x, y) => (x.tier ?? 0) - (y.tier ?? 0)), diyMembers: diy },
+      join,
+      reach,
+      traits: (project.traits ?? []).map((t) => t.charId),
+      ...checkJoin(join, ctx),
     };
   }
 
@@ -615,7 +718,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       editorVersion: EDITOR_VERSION,
       install: install ? { ...install.summary(), missing: !fs.existsSync(path.join(install.root, 'package.json')) } : null,
       installError,
-      kinds: KIND_ORDER.map((k) => ({ kind: k, label: KINDS[k].label })),
+      // 「干员」不是一张官方数据表：列出商店和自选干员，用来编辑特质
+      kinds: KIND_ORDER.flatMap((k) => [{ kind: k, label: KINDS[k].label }, ...(k === 'bond' ? [{ kind: 'operator', label: '干员' }] : [])]),
       ...(() => {
         const { projects, broken } = store.scan();
         return { projects, brokenProjects: broken.length ? { dir: store.dir, files: broken } : null };
@@ -630,7 +734,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             ...pluginMeta(project),
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
-            changes: project.changes.length + (project.bonds?.length ?? 0) + (project.summons?.length ?? 0),
+            changes: changeCount(project),
             pending: (project.proposals ?? []).filter((x) => x.status === 'pending').length,
           }
         : null,
@@ -721,6 +825,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/list': (_body, url) => {
       const p = requireProject();
       const kind = url.searchParams.get('kind') ?? 'bond';
+      if (kind === 'operator') return { kind, rows: operatorRows(p, url.searchParams.get('q')) };
       if (!KINDS[kind]) throw new HttpError(400, `不认识的类型：${kind}`);
       const counts = new Map();
       for (const c of p.changes) if (c.file === KINDS[kind].table) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
@@ -899,7 +1004,26 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         label: `生命 ${s.stats.maxHp} · 攻击 ${s.stats.atk} · ${ATTACK_STYLES[s.style].label.split('：')[0]}`,
         isNew: true,
       }));
-      return { rows: [...added, ...summons, ...changeList(p)] };
+      const ctx = (p.traits ?? []).length || (p.joins ?? []).length ? traitCtx(p) : null;
+      const traits = (p.traits ?? []).map((t) => ({
+        key: `trait|${t.charId}`,
+        kind: 'operator',
+        kindLabel: '干员特质',
+        id: t.charId,
+        name: operatorOf(t.charId, ctx)?.name ?? t.charId,
+        label: `${t.effects.length} 个特质效果${t.keepOfficial ? '' : ' · 去掉官方特质'}`,
+        isNew: true,
+      }));
+      const joins = (p.joins ?? []).map((j) => ({
+        key: `join|${j.bond}`,
+        kind: 'bond',
+        kindLabel: '加入官方盟约',
+        id: j.bond,
+        name: ctx.bonds[j.bond]?.name ?? j.bond,
+        label: `加入 ${[...j.members, ...j.diyMembers].map((c) => operatorOf(c, ctx)?.name ?? c).join('、')}`,
+        isNew: true,
+      }));
+      return { rows: [...added, ...summons, ...joins, ...traits, ...changeList(p)] };
     },
     'GET /api/newsummon/options': () => summonOptions(requireProject()),
     'GET /api/newsummon': (_body, url) => summonView(requireProject(), String(url.searchParams.get('key'))),
@@ -939,6 +1063,29 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
       res.end(fs.readFileSync(file));
       return SENT;
+    },
+    'GET /api/operator': (_body, url) => operatorView(requireProject(), String(url.searchParams.get('id'))),
+    'POST /api/operator/update': (body) => {
+      const p = requireProject();
+      const charId = String(body.charId);
+      if (!operatorOf(charId, traitCtx(p))) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+      const project = setTrait(p, charId, body.patch ?? {});
+      store.save(project);
+      return { state: state(), view: operatorView(project, charId) };
+    },
+    'POST /api/operator/remove': (body) => {
+      const project = removeTrait(requireProject(), String(body.charId));
+      store.save(project);
+      return { state: state(), view: operatorView(project, String(body.charId)) };
+    },
+    'GET /api/join': (_body, url) => joinView(requireProject(), String(url.searchParams.get('bond'))),
+    'POST /api/join/update': (body) => {
+      const p = requireProject();
+      const bond = String(body.bond);
+      if (!traitCtx(p).bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
+      const project = setJoin(p, bond, { members: body.members, diyMembers: body.diyMembers });
+      store.save(project);
+      return { state: state(), view: joinView(project, bond) };
     },
     'GET /api/newbond/options': () => bondOptions(requireProject()),
     'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),
@@ -1116,9 +1263,9 @@ function editorIssue(x, level) {
   if (x.key.startsWith('settings|')) {
     return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点顶栏的「工程设置」填写。', detail: '' };
   }
-  const m = /^(newbond|newsummon)\|([^|]+)\|(.+)$/.exec(x.key);
+  const m = /^(newbond|newsummon|trait|join)\|([^|]+)\|(.+)$/.exec(x.key);
   return {
-    code: m ? (m[1] === 'newbond' ? 'EDITOR_BOND' : 'EDITOR_SUMMON') : 'EDITOR_CHANGE',
+    code: m ? { newbond: 'EDITOR_BOND', newsummon: 'EDITOR_SUMMON', trait: 'EDITOR_TRAIT', join: 'EDITOR_JOIN' }[m[1]] : 'EDITOR_CHANGE',
     level,
     where: m ? `${m[1]}.${m[2]}.${m[3]}` : x.key,
     message: x.message,

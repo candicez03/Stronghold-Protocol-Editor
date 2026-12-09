@@ -1,0 +1,591 @@
+// 干员特质和「加入官方盟约」：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
+//
+// 特质（游戏里叫「特质」，原版数据叫 garrison）有两种做法：
+//   1. 照着官方特质做（只给商店干员）：用原版的 records 克隆一条官方特质（base + set），换掉数值、盟约和描述，
+//      再用 patch 把它挂到这名干员的普通、精锐棋子上（追加，或者替换掉原有特质）。原版按 effectKey 找处理器，
+//      所以「休整期结束时」这类官方时机都能用。注意：原版从描述文字里读「需不需要盟约已激活」
+//      （server/sim/content/garrisons/meta.js requireActiveOf：「无需激活」→ 不需要；「已激活」「激活且」→ 需要），
+//      所以描述必须沿用官方的写法，这里按模板生成，不让作者手写。
+//   2. 自定义效果（商店和自选干员都能用）：原版的干员特质 DSL（docs/PLUGIN-DSL.md §10），
+//      时机是获得、部署、回合开始、合成、调度中心升级、战斗结束，动作是资金、盟约层数、装备。
+//      自选干员只能用这一种：自选位的棋子记录是共用的，挂不上单个干员的官方特质。
+//
+// 加入官方盟约：商店干员给普通、精锐棋子的 bonds 追加盟约 id；自选干员改 backups.diy.operators[charId].bonds；
+// 再把普通棋子追加到盟约的 members / visibleMembers（原版的图鉴和盟约面板读这两个列表，组合时不会替官方盟约重算）。
+
+/**
+ * @typedef {{ id: string, kind: string, normal: Record<string, number>, elite: Record<string, number>,
+ *   bonds: string[], item: string, dir: 'front' | 'behind', cond: { bond: string, tier: number } | null }} TraitEffect
+ * @typedef {{ charId: string, keepOfficial: boolean, effects: TraitEffect[] }} OperatorTrait
+ * @typedef {{ bond: string, members: string[], diyMembers: string[] }} BondJoin
+ */
+
+export const TRAIT_LIMITS = Object.freeze({ effects: 8, bonds: 4 });
+
+/** 时机。official：官方特质有这个时机（只给商店干员）；dsl：自定义效果有这个时机。 */
+export const TRAIT_WHEN = Object.freeze([
+  { id: 'gain', label: '获得时', tag: '<获得时>', official: true, dsl: 'gain' },
+  { id: 'prepStart', label: '进入休整期时', tag: '<进入休整期时>', official: true },
+  { id: 'prepEnd', label: '休整期结束时', tag: '<休整期结束时>', official: true },
+  { id: 'sold', label: '售出时', tag: '<售出时>', official: true },
+  { id: 'deploy', label: '从手里放上场时', tag: '<部署时>', dsl: 'deploy' },
+  { id: 'roundStart', label: '每回合开始时', tag: '<回合开始时>', dsl: 'roundStart' },
+  { id: 'merge', label: '玩家每次合成精锐时', tag: '<合成精锐时>', dsl: 'merge' },
+  { id: 'levelUp', label: '调度中心升级时', tag: '<调度中心升级时>', dsl: 'levelUp' },
+  { id: 'battleResult', label: '每场战斗结束后', tag: '<战斗结束后>', dsl: 'battleResult' },
+]);
+
+const INBOARD = 'character_target_inboard';
+
+/** 数值：普通 / 精锐的默认值和范围。 */
+const num = (label, normal, elite, max, min = 1) => ({ label, normal, elite, min, max });
+
+/**
+ * 效果种类。键是「时机.做什么」。
+ * official：{ event, effectKey, bbStr(作者选的东西) }，克隆一条同类官方特质；dsl：自定义效果的动作。
+ * text(值, 名字) 返回描述的几段：字符串原样，{ n } 是要高亮的数字（原版 descRaw 的 <@ba.vup>…</>）。
+ * bonds：要选盟约（'many' 可以多个，'one' 一个）；item：要选装备；dir：身前 / 身后；dupOf：商店干员用这一条官方特质代替。
+ */
+export const TRAIT_KINDS = Object.freeze({
+  // ---- 获得时（官方）----
+  'gain.bond': {
+    label: '指定盟约层数增加（不用激活）',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_ADD_BOND', bbStr: (e) => ({ bond: e.bonds.join(',') }) },
+    nums: { count: num('层数', 2, 4, 99) },
+    bonds: 'many',
+    text: (v, n) => [n.bondTags, '层数', { n: `+${v.count}` }, '（无需激活盟约）'],
+  },
+  'gain.ownBonds': {
+    label: '自身所属盟约层数增加（不用激活）',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_ADD_BOND_CHESS_ALL', bbStr: () => ({}) },
+    nums: { count: num('层数', 2, 4, 99) },
+    text: (v) => ['自身所属盟约层数', { n: `+${v.count}` }, '（无需激活盟约）'],
+  },
+  'gain.topBond': {
+    label: '层数最多的已激活盟约层数增加',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_ADD_BOND_ACTIVATED_MOST_LAYER', bbStr: () => ({}) },
+    nums: { count: num('层数', 3, 6, 99) },
+    text: (v) => ['当前激活且层数最多的盟约层数', { n: `+${v.count}` }],
+  },
+  'gain.nextFunds': {
+    label: '下个休整期额外获得资金',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_ONCE_GOLD', bbStr: () => ({}) },
+    nums: { count: num('资金', 1, 2, 20) },
+    text: (v) => ['使下个休整期额外获得', { n: v.count }, '资金'],
+  },
+  'gain.item': {
+    label: '获得装备',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_GAIN_EQUIP', bbStr: (e) => ({ chess: e.item }) },
+    nums: { count: num('件数', 1, 2, 10) },
+    item: true,
+    text: (v, n) => ['获得', v.count, '件“', n.item, '”'],
+  },
+  'gain.refresh': {
+    label: '获得免费刷新',
+    official: { event: 'SERVER_GAIN', effectKey: 'SERVER_GAIN_FREE_REFRESH_COUNT', bbStr: () => ({}) },
+    nums: { count: num('次数', 1, 2, 10) },
+    text: (v) => ['获得', v.count, '次免费刷新'],
+  },
+  // ---- 进入休整期时（官方；在整备区里不生效）----
+  'prepStart.bond': {
+    label: '使已激活的指定盟约层数增加',
+    official: { event: 'SERVER_PREP_START', effectKey: 'SERVER_ADD_BOND', bbStr: (e) => ({ bond: e.bonds.join(','), conditionkey: INBOARD }) },
+    nums: { count: num('层数', 4, 8, 99) },
+    bonds: 'many',
+    text: (v, n) => ['使已激活的', n.bondTags, '层数', { n: `+${v.count}` }],
+  },
+  'prepStart.ownBonds': {
+    label: '自身已激活的盟约层数增加',
+    official: { event: 'SERVER_PREP_START', effectKey: 'SERVER_ADD_BOND_CHESS_ALL', bbStr: () => ({ conditionkey: INBOARD }) },
+    nums: { count: num('层数', 2, 4, 99) },
+    text: (v) => ['使自身已激活的盟约层数', { n: `+${v.count}` }],
+  },
+  'prepStart.neighbor': {
+    label: '自身和相邻一格干员的已激活盟约层数增加',
+    official: { event: 'SERVER_PREP_START', effectKey: 'SERVER_ADD_BOND_POSITION', bbStr: (e) => ({ dir: e.dir, conditionkey: INBOARD }) },
+    nums: { count: num('层数', 3, 6, 99) },
+    dir: true,
+    text: (v, n) => [`使自身及${n.dir}一格干员的已激活盟约分别各层数`, { n: `+${v.count}` }],
+  },
+  'prepStart.refresh': {
+    label: '获得免费刷新',
+    official: { event: 'SERVER_PREP_START', effectKey: 'SERVER_GAIN_FREE_REFRESH_COUNT', bbStr: () => ({ conditionkey: INBOARD }) },
+    nums: { count: num('次数', 1, 2, 10) },
+    text: (v) => ['获得', v.count, '次免费刷新'],
+  },
+  // ---- 休整期结束时（官方）----
+  'prepEnd.bond': {
+    label: '使已激活的指定盟约层数增加',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND', bbStr: (e) => ({ bond: e.bonds.join(','), conditionkey: INBOARD }) },
+    nums: { count: num('层数', 4, 8, 99) },
+    bonds: 'many',
+    text: (v, n) => ['使已激活的', n.bondTags, '层数', { n: `+${v.count}` }],
+  },
+  'prepEnd.ownBonds': {
+    label: '自身已激活的盟约层数增加',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND_CHESS_ALL', bbStr: () => ({ conditionkey: INBOARD }) },
+    nums: { count: num('层数', 5, 10, 99) },
+    text: (v) => ['使自身已激活的盟约层数', { n: `+${v.count}` }],
+  },
+  'prepEnd.topBond': {
+    label: '层数最多的已激活盟约层数增加（在整备区也有效）',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND_ACTIVATED_MOST_LAYER', bbStr: () => ({}) },
+    nums: { count: num('层数', 2, 4, 99) },
+    text: (v) => ['当前激活且层数最多的盟约层数', { n: `+${v.count}` }, '，此干员在整备区时也有效'],
+  },
+  'prepEnd.perGain': {
+    label: '本回合每获得一名干员，指定盟约层数增加',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND_METHOD', bbStr: (e) => ({ add_method: 'round_gain_char', bond: e.bonds.join(','), conditionkey: INBOARD }) },
+    nums: { multi: num('每名干员加几层', 1, 2, 20) },
+    bonds: 'many',
+    text: (v, n) => ['本回合每获得过1名干员，使已激活的', n.bondTags, '层数', { n: `+${v.multi}` }],
+  },
+  'prepEnd.perSpend': {
+    label: '本回合每花一定资金，指定盟约层数增加',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND_ROUND_COIN_COST', bbStr: (e) => ({ bond: e.bonds.join(','), conditionkey: INBOARD }) },
+    nums: { count: num('每花多少资金', 3, 3, 20), layer: num('加几层', 2, 4, 99) },
+    bonds: 'many',
+    text: (v, n) => ['本回合每花费', { n: v.count }, '资金，使已激活的', n.bondTags, '层数', { n: `+${v.layer}` }],
+  },
+  'prepEnd.neighbor': {
+    label: '自身和相邻一格干员的已激活盟约层数增加',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND_POSITION', bbStr: (e) => ({ dir: e.dir, conditionkey: INBOARD }) },
+    nums: { count: num('层数', 3, 6, 99) },
+    dir: true,
+    text: (v, n) => [`使自身及${n.dir}一格干员的已激活盟约分别各层数`, { n: `+${v.count}` }],
+  },
+  'prepEnd.nextFunds': {
+    label: '下个休整期额外获得资金（盟约激活时在整备区也有效）',
+    official: { event: 'SERVER_PREP_FIN', effectKey: 'SERVER_ONCE_GOLD_WITH_BOND_CONDITION', bbStr: (e) => ({ bond: e.bonds.join(',') }) },
+    nums: { count: num('资金', 1, 2, 20) },
+    bonds: 'many',
+    text: (v, n) => ['使下个休整期额外获得', { n: v.count }, `资金（若已激活${n.bondSlash}此特质在整备区也有效）`],
+  },
+  // ---- 售出时（官方）----
+  'sold.nextFunds': {
+    label: '下个休整期额外获得资金',
+    official: { event: 'SERVER_CHESS_SOLD', effectKey: 'SERVER_ONCE_GOLD', bbStr: () => ({}) },
+    nums: { count: num('资金', 2, 4, 20) },
+    text: (v) => ['进入下个休整期额外获得', v.count, '资金'],
+  },
+  'sold.refresh': {
+    label: '获得免费刷新',
+    official: { event: 'SERVER_CHESS_SOLD', effectKey: 'SERVER_GAIN_FREE_REFRESH_COUNT', bbStr: () => ({}) },
+    nums: { count: num('次数', 1, 2, 10) },
+    text: (v) => ['获得', v.count, '次免费刷新'],
+  },
+  // ---- 自定义效果（DSL，商店和自选干员都能用）----
+  ...Object.fromEntries(
+    TRAIT_WHEN.filter((w) => w.dsl).flatMap((w) => [
+      [
+        `${w.id}.funds`,
+        { label: '立即获得资金', dsl: 'funds', nums: { amount: num('资金', 1, 2, 20) }, cond: true, text: (v) => ['获得', { n: v.amount }, '资金'] },
+      ],
+      [
+        `${w.id}.layers`,
+        {
+          label: '指定盟约层数增加（不用激活）',
+          dsl: 'layers',
+          nums: { amount: num('层数', 2, 4, 99) },
+          bonds: 'many',
+          cond: true,
+          ...(w.id === 'gain' ? { dupOf: 'gain.bond' } : {}),
+          text: (v, n) => [n.bondTags, '层数', { n: `+${v.amount}` }, '（无需激活盟约）'],
+        },
+      ],
+      [
+        `${w.id}.gainItem`,
+        {
+          label: '获得装备',
+          dsl: 'gainItem',
+          nums: { count: num('件数', 1, 2, 10) },
+          item: true,
+          cond: true,
+          ...(w.id === 'gain' ? { dupOf: 'gain.item' } : {}),
+          text: (v, n) => ['获得', v.count, '件“', n.item, '”'],
+        },
+      ],
+    ]),
+  ),
+});
+
+export const whenOf = (kind) => TRAIT_WHEN.find((w) => w.id === String(kind).split('.')[0]);
+
+/**
+ * 一名干员能用的效果种类，按时机分组。
+ * @param {{ diy: boolean }} who 自选干员只能用自定义效果
+ */
+export function kindsFor({ diy }) {
+  return TRAIT_WHEN.map((w) => ({
+    when: w,
+    kinds: Object.entries(TRAIT_KINDS)
+      .filter(([k, d]) => k.startsWith(`${w.id}.`) && (d.official ? !diy : !(d.dupOf && !diy)))
+      .map(([k, d]) => ({ kind: k, label: d.label, official: !!d.official })),
+  })).filter((g) => g.kinds.length);
+}
+
+const ID_RE = /^[a-z0-9]{1,8}$/;
+
+/** 一个新效果（默认值照着官方同类特质）。 */
+export function newTraitEffect(kind, existing = [], defaults = {}) {
+  const d = TRAIT_KINDS[kind];
+  if (!d) throw new Error(`不认识的效果种类：${kind}`);
+  let n = existing.length + 1;
+  const taken = new Set(existing.map((e) => e.id));
+  while (taken.has(`e${n}`)) n++;
+  return normalizeEffect({
+    id: `e${n}`,
+    kind,
+    normal: Object.fromEntries(Object.entries(d.nums).map(([k, v]) => [k, v.normal])),
+    elite: Object.fromEntries(Object.entries(d.nums).map(([k, v]) => [k, v.elite])),
+    bonds: d.bonds && defaults.bond ? [defaults.bond] : [],
+    item: d.item ? defaults.item ?? '' : '',
+    dir: 'behind',
+    cond: null,
+  });
+}
+
+function normalizeEffect(e) {
+  const d = TRAIT_KINDS[e.kind];
+  const vals = (src, which) =>
+    Object.fromEntries(
+      Object.entries(d.nums).map(([k, spec]) => {
+        const v = Number(src?.[k]);
+        return [k, Number.isFinite(v) ? Math.trunc(v) : spec[which]];
+      }),
+    );
+  const cond = d.cond && e.cond && typeof e.cond.bond === 'string' && e.cond.bond ? { bond: e.cond.bond, tier: Math.max(1, Math.trunc(Number(e.cond.tier) || 1)) } : null;
+  return {
+    id: ID_RE.test(String(e.id)) ? String(e.id) : 'e1',
+    kind: e.kind,
+    normal: vals(e.normal, 'normal'),
+    elite: vals(e.elite, 'elite'),
+    bonds: d.bonds ? [...new Set((Array.isArray(e.bonds) ? e.bonds : []).map(String))].slice(0, d.bonds === 'one' ? 1 : TRAIT_LIMITS.bonds) : [],
+    item: d.item ? String(e.item ?? '') : '',
+    dir: e.dir === 'front' ? 'front' : 'behind',
+    cond,
+  };
+}
+
+/** 把界面传来的干员特质整理成规整的形状（去掉不认识的效果种类），不做业务校验。 */
+export function normalizeTrait(t) {
+  const seen = new Set();
+  const effects = [];
+  for (const e of Array.isArray(t.effects) ? t.effects : []) {
+    if (!e || !TRAIT_KINDS[e.kind]) continue;
+    const ne = normalizeEffect(e);
+    if (seen.has(ne.id)) continue;
+    seen.add(ne.id);
+    effects.push(ne);
+  }
+  return { charId: String(t.charId), keepOfficial: t.keepOfficial !== false, effects };
+}
+
+export function normalizeJoin(j) {
+  const uniq = (list) => [...new Set((Array.isArray(list) ? list : []).map(String))];
+  return { bond: String(j.bond), members: uniq(j.members), diyMembers: uniq(j.diyMembers) };
+}
+
+// ---- 描述 ----
+
+/**
+ * 效果的描述：游戏里显示的文字（desc）和带高亮的原文（descRaw）。
+ * @param {TraitEffect} e
+ * @param {'normal' | 'elite'} which
+ * @param {{ bondName: (id: string) => string, itemName: (id: string) => string }} names
+ */
+export function traitEffectText(e, which, names) {
+  const d = TRAIT_KINDS[e.kind];
+  const w = whenOf(e.kind);
+  const bondNames = e.bonds.map((b) => names.bondName(b));
+  const n = {
+    bondTags: bondNames.map((x) => `【${x}】`).join('') || '【？】',
+    bondSlash: bondNames.map((x) => `【${x}】`).join('/') || '【？】',
+    item: e.item ? names.itemName(e.item) : '？',
+    dir: e.dir === 'front' ? '身前' : '身后',
+  };
+  const parts = d.text(e[which], n);
+  let desc = w.tag;
+  let raw = w.tag;
+  for (const p of parts) {
+    if (p && typeof p === 'object') {
+      desc += String(p.n);
+      raw += `<@ba.vup>${p.n}</>`;
+    } else {
+      desc += String(p);
+      raw += String(p);
+    }
+  }
+  if (d.dsl && e.cond) {
+    const extra = `（需要【${names.bondName(e.cond.bond)}】${e.cond.tier > 1 ? `达到第${e.cond.tier}档` : '已激活'}）`;
+    desc += extra;
+    raw += extra;
+  }
+  return { desc, raw };
+}
+
+// ---- 记录 id ----
+
+/** 32 位 FNV-1a，8 位十六进制。原版的记录 id 最长 64 个字符，干员 id 太长，用它的摘要。 */
+function shortHash(s) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(16).padStart(8, '0');
+}
+
+/** 插件里这条特质的记录 id（普通 _a，精锐 _b，和官方 garrison_N_a / _b 一样）。 */
+export function traitGarrisonId(pluginId, charId, effectId, which) {
+  return `garrison_x_${String(pluginId).replace(/-/g, '_')}_${shortHash(charId)}_${effectId}_${which === 'elite' ? 'b' : 'a'}`;
+}
+
+/** 克隆哪一条官方特质：同时机、同 effectKey，并且它的 bb / bbStr 字段都在我们要写的字段里（深合并不会留下多余的字段）。 */
+export function officialSample(kind, garrisons, wanted) {
+  const d = TRAIT_KINDS[kind];
+  if (!d?.official) return null;
+  const bbKeys = new Set(Object.keys(d.nums));
+  const strKeys = new Set(Object.keys(wanted));
+  let best = null;
+  for (const g of Object.values(garrisons)) {
+    if (!g || g.operatorTrait || g.eventType !== d.official.event || g.effectKey !== d.official.effectKey) continue;
+    if (!Object.keys(g.bb ?? {}).every((k) => bbKeys.has(k)) || !Object.keys(g.bbStr ?? {}).every((k) => strKeys.has(k))) continue;
+    if (!best || (String(g.garrisonId).endsWith('_a') && !String(best.garrisonId).endsWith('_a'))) best = g;
+  }
+  return best?.garrisonId ?? null;
+}
+
+// ---- 检查 ----
+
+/**
+ * @typedef {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>,
+ *   bonds: Record<string, any>, garrisons: Record<string, any>, newBonds: Map<string, string> }} TraitCtx
+ *   newBonds：工程里新盟约的记录 id → 名字
+ */
+
+/** 这名干员在这份数据里是谁：商店干员（普通、精锐棋子）还是自选干员。 */
+export function operatorOf(charId, ctx) {
+  const pieces = Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId === charId);
+  if (pieces.length) {
+    const normal = pieces.find((r) => !r.isGolden) ?? pieces[0];
+    return { charId, diy: false, name: normal.name ?? charId, tier: normal.tier, pieces, bonds: normal.bonds ?? [] };
+  }
+  const d = ctx.diy[charId];
+  if (d) return { charId, diy: true, name: d.name ?? charId, tier: null, pieces: [], bonds: d.bonds ?? [], hasUnit: !!ctx.units[charId] };
+  return null;
+}
+
+const bondExists = (id, ctx) => !!ctx.bonds[id] || ctx.newBonds.has(id);
+
+/**
+ * 检查一名干员的特质。problems 会导致不能导出；warnings 只是提醒。
+ * @param {OperatorTrait} t
+ * @param {TraitCtx} ctx
+ */
+export function checkTrait(t, ctx) {
+  const problems = [];
+  const warnings = [];
+  const at = (section, message) => ({ charId: t.charId, section, message });
+  const op = operatorOf(t.charId, ctx);
+  if (!op) {
+    problems.push(at('effects', `这个游戏版本里没有干员「${t.charId}」。请删掉这名干员的特质。`));
+    return { problems, warnings };
+  }
+  if (op.diy && !op.hasUnit) problems.push(at('effects', `自选干员「${op.name}」没有完整资料，原版不允许给它加特质。`));
+  if (t.effects.length > TRAIT_LIMITS.effects) problems.push(at('effects', `一名干员最多 ${TRAIT_LIMITS.effects} 个特质效果。`));
+  for (const e of t.effects) {
+    const d = TRAIT_KINDS[e.kind];
+    const w = whenOf(e.kind);
+    const label = `「${w.label}·${d.label}」`;
+    if (d.official && op.diy) {
+      problems.push(at('effects', `${label}是照着官方特质做的，只能给商店干员用。自选干员请改用自定义效果。`));
+      continue;
+    }
+    if (d.official) {
+      const wanted = d.official.bbStr(e);
+      if (!officialSample(e.kind, ctx.garrisons, wanted)) problems.push(at('effects', `这个游戏版本没有${label}这种官方特质，用不了。`));
+    }
+    for (const [k, spec] of Object.entries(d.nums)) {
+      for (const which of ['normal', 'elite']) {
+        const v = e[which][k];
+        if (!Number.isInteger(v) || v < spec.min || v > spec.max) {
+          problems.push(at('effects', `${label}的${spec.label}（${which === 'elite' ? '精锐' : '普通'}）要是 ${spec.min} 到 ${spec.max} 的整数。`));
+        }
+      }
+    }
+    if (d.bonds) {
+      if (!e.bonds.length) problems.push(at('effects', `${label}还没有选盟约。`));
+      const gone = e.bonds.filter((b) => !bondExists(b, ctx));
+      if (gone.length) problems.push(at('effects', `${label}选的盟约不存在了：${gone.join('、')}。`));
+    }
+    if (d.item && !ctx.items[e.item]) problems.push(at('effects', `${label}还没有选装备，或者这个游戏版本里没有这件装备。`));
+    if (e.cond && !bondExists(e.cond.bond, ctx)) problems.push(at('effects', `${label}的条件盟约不存在了：${e.cond.bond}。`));
+  }
+  if (!t.effects.length && t.keepOfficial) warnings.push(at('effects', `「${op.name}」还没有特质效果，导出时会跳过。`));
+  if (!t.keepOfficial && !op.diy && !t.effects.length) warnings.push(at('effects', `「${op.name}」的官方特质会被去掉，而且没有新的特质效果。`));
+  return { problems, warnings };
+}
+
+/**
+ * 检查「加入官方盟约」。
+ * @param {BondJoin} j
+ * @param {TraitCtx} ctx
+ */
+export function checkJoin(j, ctx) {
+  const problems = [];
+  const warnings = [];
+  const at = (message) => ({ bond: j.bond, section: 'join', message });
+  const b = ctx.bonds[j.bond];
+  if (!b) {
+    problems.push(at(`这个游戏版本没有盟约「${j.bond}」。请删掉加进去的干员。`));
+    return { problems, warnings };
+  }
+  for (const c of j.members) {
+    const op = operatorOf(c, ctx);
+    if (!op || op.diy) problems.push(at(`这个游戏版本的商店里没有干员「${c}」。`));
+    else if (op.pieces.every((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`「${op.name}」本来就是【${b.name}】成员。`));
+  }
+  for (const c of j.diyMembers) {
+    const d = ctx.diy[c];
+    if (!d) problems.push(at(`这个游戏版本的自选里没有干员「${c}」。`));
+    else if ((d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员「${d.name ?? c}」本来就是【${b.name}】成员。`));
+  }
+  return { problems, warnings };
+}
+
+// ---- 导出 ----
+
+/**
+ * 工程里的干员特质和加入官方盟约 → 插件的几部分。
+ * @param {{ pluginId: string, traits?: OperatorTrait[], joins?: BondJoin[], bonds?: any[] }} project
+ * @param {TraitCtx} ctx
+ * @param {{ op: 1, charId: string, trait: { desc: string, dsl: any } }[]} bondTraits buildBonds 给成员加的特性（同一名干员要合成一条记录）
+ */
+export function buildTraits(project, ctx, bondTraits = []) {
+  const entries = [];
+  const ops = [];
+  const problems = [];
+  const warnings = [];
+  const names = { bondName: (id) => ctx.bonds[id]?.name ?? ctx.newBonds.get(id) ?? id, itemName: (id) => ctx.items[id]?.name ?? id };
+
+  // 加入官方盟约
+  for (const j of project.joins ?? []) {
+    if (!j.members.length && !j.diyMembers.length) continue;
+    const check = checkJoin(j, ctx);
+    problems.push(...check.problems);
+    warnings.push(...check.warnings);
+    if (check.problems.length) continue;
+    const newNormals = [];
+    for (const c of j.members) {
+      for (const r of operatorOf(c, ctx).pieces) {
+        if ((r.bonds ?? []).includes(j.bond)) continue;
+        ops.push({ op: 'append', file: 'chess', id: r.chessId, path: ['bonds'], value: [j.bond] });
+        if (!r.isGolden) newNormals.push(r);
+      }
+    }
+    for (const c of j.diyMembers) {
+      if ((ctx.diy[c].bonds ?? []).includes(j.bond)) continue;
+      ops.push({ op: 'append', file: 'backups', path: ['diy', 'operators', c, 'bonds'], value: [j.bond] });
+    }
+    const b = ctx.bonds[j.bond];
+    const members = newNormals.map((r) => r.chessId).filter((id) => !(b.members ?? []).includes(id));
+    const visible = newNormals.filter((r) => r.visible).map((r) => r.chessId).filter((id) => !(b.visibleMembers ?? []).includes(id));
+    if (members.length && Array.isArray(b.members)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['members'], value: members });
+    if (visible.length && Array.isArray(b.visibleMembers)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['visibleMembers'], value: visible });
+  }
+
+  // 干员特质
+  /** @type {Map<string, { normal: { talents: any[], on: any[], lines: string[] }, elite: { talents: any[], on: any[], lines: string[] } }>} */
+  const dsl = new Map();
+  const formsOf = (charId) => {
+    if (!dsl.has(charId)) dsl.set(charId, { normal: { talents: [], on: [], lines: [] }, elite: { talents: [], on: [], lines: [] } });
+    return dsl.get(charId);
+  };
+  for (const r of bondTraits) {
+    const f = formsOf(r.charId);
+    for (const which of ['normal', 'elite']) {
+      f[which].talents.push(...r.trait.dsl.talents);
+      f[which].lines.push(r.trait.desc);
+    }
+  }
+  for (const t of project.traits ?? []) {
+    const check = checkTrait(t, ctx);
+    problems.push(...check.problems);
+    warnings.push(...check.warnings);
+    if (check.problems.length) continue;
+    const op = operatorOf(t.charId, ctx);
+    if (!t.effects.length && t.keepOfficial) continue;
+    const added = { normal: [], elite: [] };
+    for (const e of t.effects) {
+      const d = TRAIT_KINDS[e.kind];
+      for (const which of ['normal', 'elite']) {
+        const text = traitEffectText(e, which, names);
+        if (d.official) {
+          const id = traitGarrisonId(project.pluginId, t.charId, e.id, which);
+          const bbStr = d.official.bbStr(e);
+          const owners = op.pieces.filter((r) => !!r.isGolden === (which === 'elite')).map((r) => r.chessId);
+          entries.push({
+            file: 'garrisons',
+            id,
+            base: officialSample(e.kind, ctx.garrisons, bbStr),
+            set: { desc: text.desc, descRaw: text.raw, bb: { ...e[which] }, bbStr, owners },
+          });
+          added[which].push(id);
+        } else {
+          const v = e[which];
+          const w = whenOf(e.kind);
+          let actions;
+          if (d.dsl === 'funds') actions = [{ funds: { amount: v.amount } }];
+          else if (d.dsl === 'layers') actions = e.bonds.map((bond) => ({ layers: { bond, amount: v.amount } }));
+          else actions = [{ gainItem: { item: e.item, count: v.count } }];
+          const rule = { when: w.dsl, ...(e.cond ? { if: { bondActive: { id: e.cond.bond, tier: e.cond.tier } } } : {}), do: actions };
+          const f = formsOf(t.charId)[which];
+          f.on.push(rule);
+          f.lines.push(text.desc);
+        }
+      }
+    }
+    if (op.diy) continue;
+    for (const r of op.pieces) {
+      const ids = r.isGolden ? added.elite : added.normal;
+      if (t.keepOfficial) {
+        if (ids.length) ops.push({ op: 'append', file: 'chess', id: r.chessId, path: ['garrisonIds'], value: ids });
+      } else {
+        ops.push({ op: 'set', file: 'chess', id: r.chessId, path: ['garrisonIds'], value: ids });
+      }
+    }
+  }
+  const operators = [];
+  for (const [charId, f] of dsl) {
+    const same = JSON.stringify(f.normal) === JSON.stringify(f.elite);
+    const trait = (x) => ({
+      desc: x.lines.join('\n'),
+      dsl: { dsl: 1, talents: x.talents, ...(x.on.length ? { meta: { on: x.on } } : {}) },
+    });
+    if (same) operators.push({ op: 1, charId, trait: trait(f.normal) });
+    else operators.push({ op: 1, charId, forms: { normal: { trait: trait(f.normal) }, elite: { trait: trait(f.elite) } } });
+  }
+  return { entries, ops, operators, problems, warnings };
+}
+
+// ---- 在工程里修改（返回新的工程对象）----
+
+export function setTrait(project, charId, patch) {
+  const list = project.traits ?? [];
+  const i = list.findIndex((t) => t.charId === charId);
+  const next = normalizeTrait({ ...(i >= 0 ? list[i] : { charId, keepOfficial: true, effects: [] }), ...patch, charId });
+  const traits = i >= 0 ? list.map((t, j) => (j === i ? next : t)) : [...list, next];
+  return { ...project, traits, updatedAt: new Date().toISOString() };
+}
+export function removeTrait(project, charId) {
+  return { ...project, traits: (project.traits ?? []).filter((t) => t.charId !== charId), updatedAt: new Date().toISOString() };
+}
+export function setJoin(project, bond, patch) {
+  const list = project.joins ?? [];
+  const i = list.findIndex((j) => j.bond === bond);
+  const next = normalizeJoin({ ...(i >= 0 ? list[i] : { bond, members: [], diyMembers: [] }), ...patch, bond });
+  const empty = !next.members.length && !next.diyMembers.length;
+  const joins = empty ? list.filter((j) => j.bond !== bond) : i >= 0 ? list.map((j, k) => (k === i ? next : j)) : [...list, next];
+  return { ...project, joins, updatedAt: new Date().toISOString() };
+}

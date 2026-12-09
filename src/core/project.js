@@ -23,6 +23,17 @@ export const HOMEPAGE_RE = /^https?:\/\/\S+$/;
  *   createdAt: string, updatedAt: string, changes: Change[] }} Project
  */
 
+/** 改动清单上的条数：数值和文字的修改、新盟约、新召唤物、干员特质、加入官方盟约。 */
+export function changeCount(project) {
+  return (
+    (project.changes?.length ?? 0) +
+    (project.bonds?.length ?? 0) +
+    (project.summons?.length ?? 0) +
+    (project.traits?.length ?? 0) +
+    (project.joins?.length ?? 0)
+  );
+}
+
 /**
  * 作者、许可证、反馈地址：写进导出插件的清单和 README，告诉拿到插件的人找谁、能怎么用。
  * 旧工程没有这几项，按默认值处理。

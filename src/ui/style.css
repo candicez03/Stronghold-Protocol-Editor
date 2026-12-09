@@ -759,7 +759,7 @@ button.tiny {
   gap: 8px 12px;
   padding: 4px 0;
 }
-.effect-row .muted {
+.effect-row > .muted {
   flex: 1;
   min-width: 160px;
 }
@@ -793,6 +793,15 @@ button.tiny {
 .inline-issues li.warning .tag {
   background: var(--warn-soft);
   color: var(--warn);
+}
+
+/* ---- 干员特质 ---- */
+.trait-effect h4 .chip {
+  font-weight: normal;
+  vertical-align: middle;
+}
+.trait-effect .input-row {
+  gap: 6px;
 }
 
 /* ---- 新召唤物 ---- */

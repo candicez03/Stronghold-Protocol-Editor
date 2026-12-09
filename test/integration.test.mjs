@@ -485,7 +485,12 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
     ],
   });
   // 这名干员的特质也用积木写：造成伤害时使目标减速（和盟约无关，盟约没激活也有）
-  p = setTrait(p, member.charId, { rules: [{ id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] }] });
+  // 还有一条随几个盟约层数的属性：只算已激活的盟约，层数加在一起（和官方「【A】【B】每叠加3层」一样）
+  const otherBond = Object.keys(inst.table(version, 'bonds'))[0];
+  p = setTrait(p, member.charId, { rules: [
+    { id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] },
+    { id: 't2', when: { t: 'always' }, do: [{ t: 'buff', who: 'self', stat: 'hpFlat', value: { n: 0, layer: { add: 10, every: 3, bond: ['bond_x_sp_editor_rules_b1', otherBond] } } }] },
+  ] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
@@ -502,7 +507,7 @@ test('积木的战斗效果', run, async () => {
   const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
   const out = {};
   for (const tier of [1, 0]) {
-    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: tier > 0, tier } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
+    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: tier > 0, tier, layers: 9 }, ${JSON.stringify(otherBond)}: { active: false, tier: 0, layers: 30 } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
     let cold = 0;
     let slow = 0;
     h.b.on('statusApplied', ({ status }) => { if (status === 'cold') cold++; if (status === 'slow') slow++; });
@@ -510,14 +515,16 @@ test('积木的战斗效果', run, async () => {
     h.run(1);
     const op = h.b.allyUnits.find((u) => u.kind === 'op');
     const atk = op.s.atk;
+    const hp = op.s.maxHp;
     h.run(20);
-    out[tier] = { atk, cold, slow, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
+    out[tier] = { atk, hp, cold, slow, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
   }
   assert.equal(Math.round(out[1].atk - out[0].atk), 100, '攻击力 +100：' + JSON.stringify(out));
   assert.ok(out[1].cold > 0 && out[0].cold === 0, '造成伤害时寒冷：' + JSON.stringify(out));
   assert.ok(out[1].kills > 0, JSON.stringify(out));
   assert.ok(out[1].dp - out[0].dp >= 2 * out[1].kills - 1, '击倒敌人 +2 费用：' + JSON.stringify(out));
   assert.ok(out[0].slow > 0 && out[1].slow > 0, '特质：造成伤害时减速（盟约没激活也有）：' + JSON.stringify(out));
+  assert.equal(Math.round(out[1].hp - out[0].hp), 30, '特质：已激活盟约 9 层 / 3 × 10，没激活的 30 层不算：' + JSON.stringify(out));
 });
 test('积木的备战效果', run, async () => {
   const { makeMatch, give, legalTileFor } = await import('../../../test/match/harness.js');

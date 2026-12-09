@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// 官方说明解析成积木的覆盖率：读电脑上的原版（所有游戏版本），每一行说明试着用 rules/parse.js 解析，
+// 按特质、盟约、策略分别数认出来的行，并列出认不出来的例子。只在本机跑，输出不进仓库（里面是游戏文字）。
+//
+//   node scripts/rule-coverage.mjs --game <原版目录> [--show 20]
+import { openInstall } from '../src/server/install.js';
+import { parseLine, cleanText } from '../src/core/rules/parse.js';
+
+const args = process.argv.slice(2);
+const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
+const game = opt('--game', process.env.SP_GAME_DIR);
+if (!game) {
+  console.error('用法：node scripts/rule-coverage.mjs --game <原版目录>');
+  process.exit(2);
+}
+const show = Number(opt('--show', 15));
+const inst = await openInstall(game);
+
+/** 类别 → Map(行 → 认出来没有) */
+const seen = { 特质: new Map(), 盟约: new Map(), 策略: new Map() };
+for (const v of inst.versions) {
+  const bonds = inst.table(v.id, 'bonds');
+  const items = inst.table(v.id, 'items');
+  const byName = new Map(Object.entries(bonds).map(([id, r]) => [r.name, id]));
+  const itemByName = new Map(Object.entries(items).map(([id, r]) => [r.name, id]));
+  const base = { bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null };
+  const add = (cat, line, ctx) => {
+    const key = cleanText(line);
+    if (!key || seen[cat].get(key)) return;
+    const got = parseLine(line, ctx);
+    // [] 是「不是效果」的行（策略名、提示），不算
+    if (Array.isArray(got) && !got.length) return;
+    seen[cat].set(key, !!got);
+  };
+  for (const r of Object.values(inst.table(v.id, 'garrisons'))) {
+    if (r.operatorTrait) continue;
+    for (const line of String(r.desc ?? '').split('\n')) add('特质', line, { ...base, attach: 'trait' });
+  }
+  for (const r of Object.values(bonds)) {
+    const th = r.thresholds ?? [];
+    const ctx = { ...base, attach: 'addon', thisBond: r.name, tierOf: (n) => (th.indexOf(n) >= 0 ? th.indexOf(n) + 1 : null) };
+    for (const line of String(r.effectDesc ?? r.desc ?? '').split('\n')) add('盟约', line, ctx);
+  }
+  for (const r of Object.values(inst.table(v.id, 'bands'))) {
+    for (const line of String(r.desc ?? '').split('\n')) add('策略', line, { ...base, attach: 'band' });
+  }
+}
+let all = 0;
+let ok = 0;
+for (const [cat, m] of Object.entries(seen)) {
+  const n = m.size;
+  const k = [...m.values()].filter(Boolean).length;
+  all += n;
+  ok += k;
+  console.log(`${cat}：${k} / ${n} 行认出来（${n ? Math.round((k / n) * 100) : 0}%）`);
+  const miss = [...m].filter(([, v]) => !v).map(([l]) => l);
+  for (const l of miss.slice(0, show)) console.log(`  认不出来：${l}`);
+  if (miss.length > show) console.log(`  ……还有 ${miss.length - show} 行`);
+}
+console.log(`合计：${ok} / ${all}（${all ? Math.round((ok / all) * 100) : 0}%）`);

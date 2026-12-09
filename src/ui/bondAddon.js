@@ -3,7 +3,7 @@ import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { EffectsEditor, Issues, useBondOptions } from './bonds.js';
+import { RuleBlocks, Issues, useBondOptions } from './bonds.js';
 
 const html = htm.bind(h);
 
@@ -73,7 +73,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
         : tier > 1 && html`<span class="muted small">这一档的官方效果不能整档去掉，新效果会和它一起生效。</span>`}
     </div>`;
   };
-  const used = a.effects.length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
+  const used = (a.rules ?? a.effects).length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
   const desc = draft ?? (a.desc || view.generatedDesc);
   return html`<section data-section="addon" class="addon">
     <h3>在插件里改这个盟约的效果 ${used && html`<span class="chip">已修改</span>`}</h3>
@@ -84,8 +84,12 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
     </p>
     ${error && html`<div class="error">${error}</div>`}
     <${Issues} list=${issues('effects')} />
-    <${EffectsEditor} thresholds=${view.bond.thresholds} effects=${a.effects} setEffects=${(effects) => save({ effects })} bondName=${view.bond.name}
-      options=${options} summons=${view.summons} places=${view.places} createSummon=${createSummon} openSummon=${openSummon} tierTop=${tierTop} />
+    <div class="official-tiers">
+      ${view.bond.thresholds.map((n, i) => html`<div class="tier"><h4>${n} 人时</h4>${tierTop(i + 1, n)}</div>`)}
+    </div>
+    <h4>新效果</h4>
+    <${RuleBlocks} attach="addon" rules=${a.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${view.bond.thresholds}
+      thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <div data-section="addon-desc">
       <h4>盟约说明（玩家在游戏里看到的文字）</h4>
       <${Issues} list=${issues('desc')} />

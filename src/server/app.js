@@ -910,7 +910,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       kinds: KIND_ORDER.flatMap((k) => [{ kind: k, label: KINDS[k].label }, ...(k === 'bond' ? [{ kind: 'operator', label: '干员' }] : [])]),
       ...(() => {
         const { projects, broken } = store.scan();
-        return { projects, brokenProjects: broken.length ? { dir: store.dir, files: broken } : null };
+        return {
+          projects,
+          brokenProjects: broken.length ? { dir: store.dir, files: broken } : null,
+          retiredProjects: store.retired.length ? { dir: path.join(store.dir, '_old'), names: store.retired } : null,
+        };
       })(),
       project: project
         ? {
@@ -1181,7 +1185,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         kindLabel: '新盟约',
         id: `new:${b.key}`,
         name: b.name || '（没有名字）',
-        label: `${b.thresholds.join(' / ')} 人 · ${b.members.length + b.diyMembers.length} 名成员 · ${b.effects.length} 个效果`,
+        label: `${b.thresholds.join(' / ')} 人 · ${b.members.length + b.diyMembers.length} 名成员 · ${(b.rules ?? b.effects).length} 个效果`,
         isNew: true,
       }));
       const summons = (p.summons ?? []).map((s) => ({
@@ -1220,7 +1224,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         id: a.bond,
         name: officialBonds[a.bond]?.name ?? a.bond,
         label: [
-          a.effects.length ? `${a.effects.length} 个新效果` : '',
+          (a.rules ?? a.effects).length ? `${(a.rules ?? a.effects).length} 个新效果` : '',
           a.dropTiers.length ? `去掉官方 ${a.dropTiers.map((t) => `${officialBonds[a.bond]?.thresholds?.[t - 1] ?? '?'} 人`).join('、')}效果` : '',
           a.autoDesc ? '' : '自己写的说明',
         ].filter(Boolean).join(' · '),
@@ -1357,7 +1361,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const bond = String(body.bond);
       if (!install.table(p.gameVersion, 'bonds')[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
-      const project = setAddon(p, bond, body.reset ? { effects: [], dropTiers: [], autoDesc: true, desc: '' } : body.patch ?? {});
+      const project = setAddon(p, bond, body.reset ? { effects: [], rules: [], dropTiers: [], autoDesc: true, desc: '' } : body.patch ?? {});
       store.save(project);
       return { state: state(), view: addonView(project, bond) };
     },

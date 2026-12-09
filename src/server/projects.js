@@ -8,6 +8,8 @@ export class ProjectStore {
   /** @param {string} dataDir */
   constructor(dataDir) {
     this.dir = path.join(dataDir, 'projects');
+    /** 这次打开编辑器时挪走的旧工程（名字），首页提示一次 */
+    this.retired = [];
     fs.mkdirSync(this.dir, { recursive: true });
   }
 
@@ -24,15 +26,27 @@ export class ProjectStore {
 
   /**
    * 工程摘要，以及读不了的工程文件（被改坏、格式更新等）。读不了的文件不删，留给用户自己处理。
-   * @returns {{ projects: any[], broken: { file: string, reason: string }[] }}
+   * 比这个版本旧的工程（1.0.0 以前的写法）不迁移：挪到 projects/_old/，记在 retired 里告诉用户。
+   * @returns {{ projects: any[], broken: { file: string, reason: string }[], retired: string[] }}
    */
   scan() {
     const projects = [];
     const broken = [];
+    const retired = [];
     for (const name of fs.readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
       try {
         const p = JSON.parse(fs.readFileSync(path.join(this.dir, name), 'utf8'));
+        if (Number.isInteger(p.format) && p.format < PROJECT_FORMAT) {
+          const old = path.join(this.dir, '_old');
+          fs.mkdirSync(old, { recursive: true });
+          let dest = path.join(old, name);
+          for (let i = 2; fs.existsSync(dest); i++) dest = path.join(old, name.replace(/\.json$/, `-${i}.json`));
+          fs.renameSync(path.join(this.dir, name), dest);
+          retired.push(String(p.name || name));
+          this.retired.push(String(p.name || name));
+          continue;
+        }
         if (p.format !== PROJECT_FORMAT) {
           broken.push({ file: name, reason: `工程格式 ${p.format} 不是这个版本的编辑器认识的（${PROJECT_FORMAT}），可能是更新或更旧的编辑器做的` });
           continue;
@@ -44,7 +58,7 @@ export class ProjectStore {
       }
     }
     projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
-    return { projects, broken };
+    return { projects, broken, retired };
   }
 
   /** @param {string} id @returns {import('../core/project.js').Project} */

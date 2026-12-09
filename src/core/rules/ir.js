@@ -177,7 +177,8 @@ function fill(text, p, names) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
     const v = p[k];
     switch (k) {
-      case 'who': return WHO[v]?.label ?? '';
+      // 对象是召唤物时写出是哪一种
+      case 'who': return v === 'summons' && p.token ? `「${names.token(p.token)}」` : WHO[v]?.label ?? '';
       case 'status': return STATUSES[v] ?? v;
       case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
       case 'sec': return typeof v === 'object' ? valueText(v) : `${round(v)}`;

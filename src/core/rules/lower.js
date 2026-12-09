@@ -15,6 +15,9 @@ const GENERIC = {
   prep: new Set(['funds', 'nextFunds', 'setIncome', 'layers', 'item', 'randomItem', 'chess', 'randomChess', 'freeRefresh', 'price', 'sellPrice', 'deployCap', 'extraCount', 'promote', 'triggerGain']),
 };
 
+/** 备战的通用解释器接得住的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子里没有「放上场」）。 */
+const GENERIC_PREP_TRIGGERS = new Set(['roundStart', 'income', 'prepStart', 'prepEnd', 'gain', 'sold', 'buy', 'refresh', 'levelUp', 'merge', 'spend', 'battleEnd', 'layersEvery', 'layersReach']);
+
 const flatId = (f, i) => (i ? `${f.id}.${i}` : f.id);
 
 /**
@@ -113,6 +116,10 @@ export function lowerBandRules(rules, owner) {
 function generic(f, owner, i, problems) {
   const side = TRIGGERS[f.when.t].side;
   const def = ACTIONS[f.act.t];
+  if (side === 'prep' && !GENERIC_PREP_TRIGGERS.has(f.when.t)) {
+    problems.push(`「${triggerText(f.when)}」只能接一个简单的「获得资金 / 指定盟约层数 / 获得装备」（写在干员特质里，不带别的条件），「${actionText(f.act)}」这样组合原版还跑不了。`);
+    return null;
+  }
   if (!GENERIC[side].has(f.act.t)) {
     const why = def?.run.length === 1 && def.run[0] === 'official' ? '只能照搬官方效果' : `不能接在「${triggerText(f.when)}」后面`;
     problems.push(`「${actionText(f.act)}」${why}。`);

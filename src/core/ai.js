@@ -7,6 +7,8 @@
 
 import { BOND_STATS, EFFECT_KINDS, COUNT_MODES, DIY_SLOTS, SUMMON_PLACES, normalizeBond, checkBond, effectText, updateBond } from './bonds.js';
 import { ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, normalizeSummon, addSummon, summonDesc } from './summons.js';
+import { ruleText } from './rules/ir.js';
+import { bondEffectToRule } from './rules/presets.js';
 
 /**
  * 常见的 OpenAI 兼容接口，只是帮用户填好地址。模型名由用户自己填（各家的模型更新很快，编辑器不写死）。
@@ -147,7 +149,9 @@ export function bondTask({ bond, text, shop, diy, summons, items, officialBonds,
     ...(summons.length ? summons.map((s) => `- \`${s.key}\` ${s.name}：${summonDesc(s)}，生命 ${s.stats.maxHp}、攻击 ${s.stats.atk}、防御 ${s.stats.def}、法抗 ${s.stats.res}、阻挡 ${s.stats.blockCnt}`) : ['- 没有']),
     '',
     '现在的效果（会被你的方案整个替换）：',
-    ...(bond.effects.length ? bond.effects.map((e) => `- ${bond.thresholds[e.tier - 1] ?? '?'} 人：${effectText(e, itemName, summonName)}`) : ['- 没有']),
+    ...(bond.rules
+      ? bond.rules.length ? bond.rules.map((r) => `- ${bond.thresholds[(r.tier ?? 1) - 1] ?? '?'} 人：${ruleText(r, { thisBond: bond.name || '本盟约', item: itemName, token: summonName })}`) : ['- 没有']
+      : bond.effects.length ? bond.effects.map((e) => `- ${bond.thresholds[e.tier - 1] ?? '?'} 人：${effectText(e, itemName, summonName)}`) : ['- 没有']),
     '',
     '可以用的装备（id：名字）：',
     items.length ? items.map((i) => `${i.id}：${i.name}${i.tier ? `（${i.tier} 阶）` : ''}`).join('；') : '没有',
@@ -270,7 +274,8 @@ export function checkReply(data, { bond, summons, checkCtx }) {
 
   // 把方案放到盟约的副本上，用和界面一样的检查再过一遍
   const temp = newSummons.map((s, i) => ({ ...s, key: `zz${i}` }));
-  const candidate = normalizeBond({ ...bond, effects: effects.map((e) => (e.newSummon ? { ...e, summon: temp[newSummons.findIndex((s) => s.ref === e.newSummon)].key } : e)) });
+  // rules 去掉：检查只看方案里的 effects（接受时再变成积木）
+  const candidate = normalizeBond({ ...bond, rules: undefined, effects: effects.map((e) => (e.newSummon ? { ...e, summon: temp[newSummons.findIndex((s) => s.ref === e.newSummon)].key } : e)) });
   const spawned = new Set([...(checkCtx.spawned ?? []), ...candidate.effects.filter((e) => e.kind === 'summon').map((e) => e.summon)]);
   const check = checkBond(candidate, { ...checkCtx, summons: [...summons, ...temp], spawned });
   for (const p of check.problems) if (p.section === 'effects') problems.push(p.message);
@@ -306,7 +311,8 @@ export function applyProposal(project, proposal) {
     keyOf[s.ref] = out.summon.key;
   }
   const effects = proposal.effects.map(({ newSummon, ...e }) => (newSummon ? { ...e, summon: keyOf[newSummon] } : e));
-  return updateBond(p, proposal.bondKey, { effects });
+  // 编辑界面是积木：方案变成积木存下（effects 留空，导出只看积木）
+  return updateBond(p, proposal.bondKey, { effects: [], rules: effects.map(bondEffectToRule).filter(Boolean) });
 }
 
 /** 提案里每条效果的白话（界面和待批准区用）。 */

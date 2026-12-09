@@ -16,7 +16,7 @@ import { toPatchOps, pluginMeta } from '../core/project.js';
 import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
 import { buildBands } from '../core/bands.js';
-import { buildSummons } from '../core/summons.js';
+import { buildSummons, summonRecordId } from '../core/summons.js';
 import { simScript, metaScript } from '../core/script.js';
 import { applyRoster, isShopRecord, rosterUsed } from '../core/roster.js';
 
@@ -167,14 +167,14 @@ export function buildPlugin(project, install) {
   }
   // 特质里交给战斗解释器的规则和盟约的放在同一个脚本里
   const script = (bonds.script || traits.battle?.length || bands.battle.length) ? { summons: [], winds: [], ammo: [], generic: [], ...(bonds.script ?? {}) } : null;
-  if (script) script.generic = [...(script.generic ?? []), ...(traits.battle ?? []), ...bands.battle];
+  if (script) script.generic = resolveTokens([...(script.generic ?? []), ...(traits.battle ?? []), ...bands.battle], project);
   if (script) {
     manifest.class = 'script';
     manifest.entry = { ...manifest.entry, sim: 'sim/index.js' };
     permissions.add('sim.code');
     files['sim/index.js'] = simScript({ ...script, kits: summons.kits });
   }
-  const prep = [...(bonds.prep ?? []), ...(traits.prep ?? []), ...bands.prep];
+  const prep = resolveTokens([...(bonds.prep ?? []), ...(traits.prep ?? []), ...bands.prep], project);
   if (prep.length) {
     manifest.class = 'script';
     manifest.entry = { ...manifest.entry, meta: 'meta/index.js' };
@@ -185,6 +185,22 @@ export function buildPlugin(project, install) {
   files['plugin.json'] = json(manifest);
   files['README.md'] = pluginReadme(project, meta, label);
   return { manifest, files, ops, problems, warnings, script: !!script || prep.length > 0 };
+}
+
+/**
+ * 积木里的召唤物写的是工程里的 key（「召唤物」对象、「场上出现召唤物」）；交给原版的通用解释器前换成导出的记录 id，
+ * 不然原版找不到这个召唤物，什么也不出。
+ * @param {any[]} rules @param {{ pluginId: string, summons?: { key: string }[] }} project
+ */
+export function resolveTokens(rules, project) {
+  const keys = new Set((project.summons ?? []).map((s) => s.key));
+  if (!keys.size) return rules;
+  const fix = (o) => {
+    if (Array.isArray(o)) return o.map(fix);
+    if (!o || typeof o !== 'object') return o;
+    return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, k === 'token' && typeof v === 'string' && keys.has(v) ? summonRecordId(project.pluginId, v) : fix(v)]));
+  };
+  return rules.map(fix);
 }
 
 /**

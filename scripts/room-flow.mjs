@@ -3,7 +3,8 @@
 // 开始 → 测试面板拿钱拿干员 → 拖上场（第 1 回合 3 名开第一档，第 2 回合升级调度中心、再上 3 名真干员开第二档）→ 打几回合，
 // 每回合看盟约条、召唤物、弹药、层数、资金。
 //
-//   node scripts/room-flow.mjs --game <原版目录> [v3|v2|all] [回合数]
+//   node scripts/room-flow.mjs --game <原版目录> [v3|v2|all] [回合数|full]
+//   （full：一直打到这局结束，结算画面出来为止）
 //   （也可以用环境变量 SP_GAME_DIR 指定原版目录；要有 Chrome，原版装过开发依赖）
 //
 // 结果写到 <系统临时目录>/sp-room-flow/（report.txt、截图、game.log）。跑完删掉导出的测试插件，不改原版的其他东西。
@@ -33,12 +34,16 @@ const { buildPlugin, writePlugin } = await imp(`${EDITOR}/src/server/exporter.js
 const { validatePlugin } = await imp(`${EDITOR}/src/server/validate.js`);
 const { GameServer } = await imp(`${EDITOR}/src/server/gameServer.js`);
 const { lateranoCase } = await imp(`${EDITOR}/test/laterano-case.mjs`);
+const { setBandAddon } = await imp(`${EDITOR}/src/core/bands.js`);
+const { setTrait } = await imp(`${EDITOR}/src/core/traits.js`);
+const { projectTables } = await imp(`${EDITOR}/src/server/exporter.js`);
 const E2E = await imp(`${GAME}/test/e2e/client.mjs`);
 const puppeteer = createRequire(`${GAME}/package.json`)('puppeteer-core');
 const { Client, sleep, freePort } = E2E;
 
 const which = args[0] || 'all';
-const ROUNDS = Number(args[1]) || 5;
+const FULL = args[1] === 'full';
+const ROUNDS = FULL ? 99 : Number(args[1]) || 5;
 const VERSIONS = { v3: 'act3autochess@V3_1_1', v2: 'act2autochess@V2_1' };
 const report = [];
 const log = (...a) => { const s = a.join(' '); console.log(s); report.push(s); };
@@ -52,6 +57,14 @@ for (const [k, v] of Object.entries(VERSIONS)) {
   const pluginId = `sp-editor-roomflow-${k}`;
   const c = lateranoCase(inst, ver.id, pluginId);
   c.project.id = pluginId;
+  // 积木写的新效果：每个官方策略「战斗开始时场上多 1 台冰淇淋机」（只在选了这个策略时生效）；
+  // 第三名拉特兰干员的特质换成积木「获得时 +5 资金」（不留官方特质，好算账）
+  const iceKey = c.project.summons.find((s) => s.name === '冰淇淋机').key;
+  for (const band of Object.keys(inst.table(ver.id, 'bands'))) {
+    c.project = setBandAddon(c.project, band, { rules: [{ id: 'ice', when: { t: 'battleStart' }, if: [], do: [{ t: 'summon', token: iceKey, count: 1, place: 'near' }] }] });
+  }
+  c.blockTrait = projectTables(c.project, inst).tableOf('chess')[c.pieces[2]].charId;
+  c.project = setTrait(c.project, c.blockTrait, { keepOfficial: false, effects: [], rules: [{ id: 'g', when: { t: 'gain', who: 'self' }, if: [], do: [{ t: 'funds', value: { n: 5 } }] }] });
   const built = buildPlugin(c.project, inst);
   if (built.problems?.length) throw new Error(JSON.stringify(built.problems));
   const dir = writePlugin(c.project, inst, built);
@@ -209,9 +222,10 @@ async function gotoPrep(cl, k, round, shot, c = null) {
   let stuckAt = 0;
   let drafted = false;
   let shotInfo = false;
-  while (Date.now() - t0 < (c ? 600000 : 180000)) {
+  while (Date.now() - t0 < (c ? 600000 : 300000)) {
     const s = await cl.st();
     if (s.phase === 'PREP' && s.round === round && !s.ready) return s;
+    if (s.result || s.phase === 'RESULT') return s;
     if (s.phase === 'INFO_CHECK' && c) {
       // 这局随机禁用的盟约、干员：挡住了测试用例就换核心盟约组，还不行就「重刷本局」（单人马上生效，30 秒冷却）
       const pub = await cl.page.evaluate(() => { const p = globalThis.__SP__.store.get().match.public; return { off: p.disabledBonds || [], banned: p.bannedChess || [], choice: p.bondChoice || null, rev: p.setupRevision, vote: !!p.rerollVote }; });
@@ -254,7 +268,7 @@ async function gotoPrep(cl, k, round, shot, c = null) {
       }
     } else if (s.phase === 'CUSTOM_CHECK') {
       await cl.click('.brief__foot button', '确认编队', { optional: true, timeout: 3000 });
-    } else if (s.phase && !['PREP', 'COMBAT', 'UNITE', 'FINAL_ASSAULT', 'INFO_CHECK', 'BAND_DRAFT', 'CUSTOM_CHECK', 'SP_DRAFT'].includes(s.phase)) {
+    } else if (s.phase && !['PREP', 'COMBAT', 'UNITE', 'FINAL_ASSAULT', 'HIDDEN_CORE', 'RESULT', 'INFO_CHECK', 'BAND_DRAFT', 'CUSTOM_CHECK', 'SP_DRAFT'].includes(s.phase)) {
       // 关了计时，回合结算（SETTLE）这类阶段会停住：测试面板「继续被暂停的阶段」
       if (stuckPhase !== s.phase) { stuckPhase = s.phase; stuckAt = Date.now(); }
       else if (Date.now() - stuckAt > 4000) {
@@ -384,6 +398,33 @@ async function battleLook(cl, c) {
   }, { tokenIds: Object.values(c.tokens), loadoutPick: c.loadoutPick || null });
 }
 
+/** 这名玩家选的策略。 */
+async function myBand(cl) {
+  return cl.page.evaluate(() => { const s = globalThis.__SP__.store.get(); return s.match.public?.players?.find((p) => p.playerId === s.me.playerId)?.bandId ?? null; }).catch(() => null);
+}
+
+/** 第 3 回合起：资金补满、升级调度中心、拿两份拉特兰干员合成精锐，手里的都放上场；生命太低时用测试面板补回（会记下来）。 */
+async function strengthen(cl, k, c, round, lp0, lpTopUps) {
+  const P = c.pieces;
+  const st0 = await cl.st();
+  if (st0.lp != null && lp0 && st0.lp <= lp0 * 0.4) {
+    await testCmd(cl, 'lp', [lp0]);
+    lpTopUps.push(`第 ${round} 回合 ${st0.lp} → ${(await cl.st()).lp}`);
+  }
+  await testCmd(cl, 'funds', [200]);
+  if (st0.deployCap < 8) await testCmd(cl, 'level', []);
+  // 依次把场上还是普通的拉特兰干员合成精锐（同名 3 份合成）；都成精锐以后不再拿，免得手里堆满、进了临时整备区就准备不了
+  const onBoard = await cl.page.evaluate(() => (globalThis.__SP__.store.get().match.private.board || []).map((p) => p && p.id)).catch(() => []);
+  const id = P.slice(0, 6).find((x) => onBoard.includes(x)) ?? null;
+  const f = (await cl.st()).funds;
+  if (id) for (let i = 0; i < 2; i++) await testCmd(cl, 'chess', [id]);
+  const got = (await cl.st()).funds - f;
+  await closeConsole(cl);
+  const n = await deploy(cl, 8);
+  const elites = await cl.page.evaluate(() => (globalThis.__SP__.store.get().match.private.board || []).filter((p) => p && (p.golden || p.isGolden || p.elite)).length).catch(() => '?');
+  log(`[${k}] 第 ${round} 回合整备：${id ? `再拿 2 份 ${id}（资金变化 ${got}）` : '六名都是精锐了，不再拿'}，放上场 ${n} 名，场上精锐 ${elites} 名，可上场 ${(await cl.st()).deployCap}`);
+}
+
 async function playRounds(cl, k, c, shot) {
   const ice = c.tokens.ice;
   const mixer = c.tokens.mixer;
@@ -412,7 +453,9 @@ async function playRounds(cl, k, c, shot) {
   log(`[${k}] 盟约条（拿第二名之后）：${JSON.stringify(b1)?.slice(0, 300)}`);
   const L = (b) => Number(b?.layers ?? b?.layer ?? 0);
   want('获得时 +3 层', L(b1) - L(b0) === 3, `${L(b0)} → ${L(b1)}`);
+  const f2 = (await cl.st()).funds;
   log(`[${k}] 给干员 ${P[2]}：` + await testCmd(cl, 'chess', [P[2]]));
+  want('积木写的特质：获得时 +5 资金', (await cl.st()).funds - f2 === 5, `${f2} → ${(await cl.st()).funds}`);
   await closeConsole(cl);
   const placed = await deploy(cl, 2) + 1;
   log(`[${k}] 拖上场 ${placed} 名`);
@@ -421,9 +464,13 @@ async function playRounds(cl, k, c, shot) {
   want('三名上场：第一档激活', !!b2 && (b2.active || b2.tier >= 1), JSON.stringify(b2)?.slice(0, 200));
   await shot('r1-prep');
 
+  const lp0 = (await cl.st()).lp;
+  const lpTopUps = [];
+  let lastRound = 0;
   for (let round = 1; round <= ROUNDS; round++) {
     if (round > 1) {
-      await gotoPrep(cl, k, round);
+      const at = await gotoPrep(cl, k, round);
+      if (at.result || at.phase === 'RESULT') break;
       await sleep(5000);
       const lb = await bondState(cl, c.bondId);
       log(`[${k}] 第 ${round} 回合休整期：盟约条 ${JSON.stringify(lb)?.slice(0, 200)}`);
@@ -442,21 +489,33 @@ async function playRounds(cl, k, c, shot) {
         want('六名拉特兰干员上场：第二档激活', !!b6 && Number(b6.tier) >= 2 && Number(b6.count) >= 6 && onBoard >= 6, `场上 ${onBoard} 名，盟约条 ${JSON.stringify(b6)?.slice(0, 200)}`);
         await shot('r2-prep');
       }
+      if (round >= 3) await strengthen(cl, k, c, round, lp0, lpTopUps);
     }
-    await cl.click('.readybtn');
+    lastRound = round;
+    if (!(await cl.click('.readybtn', null, { optional: true, timeout: 8000 }))) {
+      await shot(`r${round}-noready`);
+      const why = await cl.page.$eval('.readybtn', (b) => b.title || b.parentElement?.innerText || '').catch(() => '');
+      throw new Error(`第 ${round} 回合点不了「准备就绪」：${why} ${JSON.stringify(await cl.st())}`);
+    }
     await cl.waitFor((x) => x.ready || x.phase !== 'PREP', 'ready', 10000);
-    await cl.waitFor((x) => x.phase === 'COMBAT' || x.phase === 'UNITE' || x.phase === 'FINAL_ASSAULT', `第 ${round} 回合作战`, 60000);
+    const fight = await cl.waitFor((x) => ['COMBAT', 'UNITE', 'FINAL_ASSAULT', 'HIDDEN_CORE'].includes(x.phase) || x.result, `第 ${round} 回合作战`, 60000);
+    const lpBefore = (await cl.st()).lp;
     let look = null;
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 600; i++) {
       look = await battleLook(cl, c).catch(() => look);
       if (i === 12) await shot(`r${round}-combat`);
       const s = await cl.st();
-      if (s.phase === 'PREP' || s.phase === 'SP_DRAFT' || (look && look.finished)) break;
+      if (s.result || s.phase === 'PREP' || s.phase === 'SP_DRAFT' || s.phase === 'RESULT' || (look && look.finished)) break;
       await sleep(500);
     }
-    log(`[${k}] 第 ${round} 回合战斗：${JSON.stringify(look)}`);
+    const band = await myBand(cl);
+    const after = await cl.st();
+    log(`[${k}] 第 ${round} 回合（${fight.phase}）战斗：${JSON.stringify(look)}`);
+    log(`[${k}] 第 ${round} 回合：生命 ${lpBefore} → ${after.lp}，策略 ${band || '（没有）'}`);
     if (look) {
       want(`第 ${round} 回合：冰淇淋机出场`, (look.maxTok[ice] || 0) >= 1, JSON.stringify(look.maxTok));
+      // 盟约第一档 1 台 + 策略的积木新效果 1 台
+      if (band) want(`第 ${round} 回合：策略的新效果（多一台冰淇淋机）`, (look.maxTok[ice] || 0) >= 2, JSON.stringify(look.maxTok));
       if (round >= 2) {
         want(`第 ${round} 回合：两架信仰和面机`, (look.maxTok[mixer] || 0) === 2, JSON.stringify(look.maxTok));
       }
@@ -470,7 +529,15 @@ async function playRounds(cl, k, c, shot) {
   const series = ammoOps.map((id) => [id, allAmmo.map((a) => a[id] ?? null)]).filter(([, l]) => l.filter((x) => x != null).length >= 2);
   if (series.length) want('开技能的弹药量随层数提升', series.some(([, l]) => { const v = l.filter((x) => x != null); return v[v.length - 1] > v[0]; }), JSON.stringify(series));
   else log(`[${k}] （弹药：没有干员在两个回合都开了弹药技能，跳过：${JSON.stringify(allAmmo)}）`);
+  await sleep(3000);
   const s = await cl.st();
+  if (FULL) {
+    want('一直打到这局结束（结算画面）', s.result || s.phase === 'RESULT', `第 ${s.round} 回合，阶段 ${s.phase}`);
+    if (s.result) await shot('result');
+    const res = await cl.page.evaluate(() => { const r = globalThis.__SP__.store.get().match.result; return r ? JSON.parse(JSON.stringify(r)) : null; }).catch(() => null);
+    log(`[${k}] 结算：${JSON.stringify(res)?.slice(0, 600)}`);
+    log(`[${k}] 打了 ${lastRound} 个回合；${lpTopUps.length ? '测试面板补过生命：' + lpTopUps.join('、') : '没有补过生命'}`);
+  }
   want('打完没有页面报错', cl.problems.length === 0, cl.problems.slice(0, 3).join(' | '));
   log(`[${k}] 结束：第 ${s.round} 回合，阶段 ${s.phase}，生命 ${s.lp}`);
   if (fails.length) throw new Error('没通过：' + fails.join('、'));

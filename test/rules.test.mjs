@@ -343,3 +343,31 @@ test('普通和精锐两种写法合成一条：只差数字时精锐数写进 e
   assert.equal(p.do[0].value.per.eliteEvery, 2);
   assert.equal(mergeElite(one('<休整期结束时>使已激活的【炎】层数+4'), one('<获得时>获得1次免费刷新')), null);
 });
+
+test('AI 兜底：说明由词表生成；回答逐条规整检查，词表外的积木和找不到的盟约都标出来', async () => {
+  const { blocksDoc, blocksTask, checkBlocksReply } = await import('../src/core/rules/aiBlocks.js');
+  const { TRIGGERS, CONDITIONS, ACTIONS } = await import('../src/core/rules/vocab.js');
+  const doc = blocksDoc();
+  for (const k of [...Object.keys(TRIGGERS), ...Object.keys(CONDITIONS), ...Object.keys(ACTIONS).filter((x) => x !== 'official')]) assert.ok(doc.includes(`\`${k}\``), k);
+  const task = blocksTask({ attach: 'trait', lines: ['甲行', '', '乙行'], bonds: [{ id: 'yan', name: '炎' }] });
+  assert.match(task, /1\. 甲行\n2\. 乙行/);
+  assert.match(task, /`yan` 炎/);
+  const out = checkBlocksReply({
+    rules: [
+      { line: 1, when: { t: 'kill', who: 'self' }, do: [{ t: 'dp', value: 1 }], tier: 2 },
+      { line: 2, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'pick', bond: ['nope'], value: 2 }] },
+      { line: 9, when: { t: 'kill' }, do: [{ t: 'official', text: 'x' }] },
+      { when: { t: 'teleport' }, do: [] },
+    ],
+    unsupported: ['乙行', 3],
+  }, { attach: 'trait', lines: ['甲行', '乙行'], bonds: (id) => id === 'yan' });
+  assert.equal(out.rules[0].problems.length, 0);
+  assert.equal(out.rules[0].rule.tier, undefined);
+  assert.equal(out.rules[0].line, 1);
+  assert.match(out.rules[1].problems.join(), /找不到盟约「nope」/);
+  assert.equal(out.rules[2].line, null);
+  assert.match(out.rules[2].problems.join(), /只能照搬官方/);
+  assert.equal(out.rules[3].rule, null);
+  assert.deepEqual(out.unsupported, ['乙行']);
+  assert.match(checkBlocksReply({}, { attach: 'band', lines: [] }).problems[0], /没有 rules/);
+});

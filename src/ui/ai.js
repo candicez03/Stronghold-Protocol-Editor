@@ -10,7 +10,7 @@ const html = htm.bind(h);
 const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '朋友的建议' };
 
 /** 复制文字；剪贴板不能用时选中文本框让用户自己复制。 */
-async function copyText(text, area) {
+export async function copyText(text, area) {
   try {
     await navigator.clipboard.writeText(text);
     return true;
@@ -228,7 +228,7 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
 }
 
 /** AI 设置：OpenAI 兼容接口的地址、模型、key。 */
-function AiSettings({ settings, onSaved }) {
+export function AiSettings({ settings, onSaved }) {
   const [form, setForm] = useState({ baseUrl: settings.baseUrl, model: settings.model, apiKey: '' });
   // 改完一项就存；key 存好以后清空输入框（不在页面上留着）
   const s = useAutoSave(async (next) => {

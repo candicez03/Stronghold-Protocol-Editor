@@ -1,0 +1,186 @@
+// 积木编辑器的「从说明文字读」：粘贴官方说明（或自己的话），先按规则拆成积木，认不出的行可以交给 AI；
+// 读出来的效果先列出来让作者勾选，点「放上画布」才加进去。
+import { h } from 'preact';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import htm from 'htm';
+import { api } from './api.js';
+import { copyText, AiSettings } from './ai.js';
+import { parseText, mergeElite } from './core/rules/parse.js';
+import { ruleText, checkRule } from './core/rules/ir.js';
+
+const html = htm.bind(h);
+
+/** 普通和精锐两段说明：一行对一行合成一条（只差数字时），合不上的按普通的数并提醒。 */
+function readBoth(normal, elite, ctx) {
+  const a = parseText(normal, ctx);
+  if (!elite.trim()) return { rules: a.rules.map((rule) => ({ rule, from: 'parse' })), rest: a.rest, notes: [] };
+  const rows = (text) => text.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  const nl = rows(normal);
+  const el = rows(elite);
+  const notes = [];
+  if (nl.length !== el.length) {
+    notes.push(`普通 ${nl.length} 行、精锐 ${el.length} 行，对不上：只读了普通的，精锐的数请在积木的「⋯」里填。`);
+    return { rules: a.rules.map((rule) => ({ rule, from: 'parse' })), rest: a.rest, notes };
+  }
+  const rules = [];
+  const rest = [];
+  nl.forEach((line, i) => {
+    const n = parseText(line, ctx);
+    const e = parseText(el[i], ctx);
+    if (n.rest.length) return rest.push(...n.rest);
+    n.rules.forEach((rule, j) => {
+      const m = e.rules.length === n.rules.length ? mergeElite(rule, e.rules[j]) : null;
+      if (!m) notes.push(`「${line}」和精锐那行除了数字还有别的不一样，按普通的数读了。`);
+      rules.push({ rule: m ?? rule, from: 'parse' });
+    });
+  });
+  return { rules, rest, notes };
+}
+
+/**
+ * @param {{ attach: string, seed?: { normal: string, elite?: string, adopt?: string }, ctx: any, check: any,
+ *   aiInput: any, onAdd: (rules: any[]) => string|null, onClose: () => void }} props
+ *   ctx：解析和显示用（names、bondByName…）；check：checkRule 的资料；aiInput：交给 AI 的名字清单；
+ *   onAdd 返回 null 表示放上了，否则是放不上的原因
+ */
+export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) {
+  const [normal, setNormal] = useState(seed?.normal ?? '');
+  const [elite, setElite] = useState(seed?.elite ?? '');
+  const [found, setFound] = useState(null); // { rows: [{ rule, from, on, problems, warnings }], rest, unsupported, notes }
+  const [busy, setBusy] = useState(null);
+  const [elapsed, setElapsed] = useState(0);
+  const [error, setError] = useState(null);
+  const [settings, setSettings] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [pkg, setPkg] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [reply, setReply] = useState('');
+  const [bad, setBad] = useState(null); // AI 回答没法用时：{ text, reply }
+  const box = useRef(null);
+  useEffect(() => { api.aiSettings().then(setSettings).catch(() => {}); }, []);
+  useEffect(() => {
+    if (busy !== 'run') return undefined;
+    setElapsed(0);
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+  const ready = settings && settings.baseUrl && settings.model;
+  const hasElite = attach === 'trait' && (seed?.elite != null);
+
+  const judge = (rule) => checkRule(rule, check);
+  const read = () => {
+    setError(null);
+    setBad(null);
+    setPkg(null);
+    const got = readBoth(normal, hasElite ? elite : '', ctx);
+    const rows = got.rules.map(({ rule, from }) => {
+      const c = judge(rule);
+      return { rule, from, on: !c.problems.length, ...c };
+    });
+    setFound({ rows, rest: got.rest, unsupported: [], notes: got.notes });
+  };
+
+  const input = () => ({ ...aiInput, attach, lines: found?.rest ?? [] });
+  const takeAi = (out) => {
+    if (!out.ok) {
+      setBad({ text: out.error, reply: out.reply });
+      return;
+    }
+    const rows = out.rules.filter((r) => r.rule).map((r) => {
+      const c = judge(r.rule);
+      const problems = [...new Set([...r.problems, ...c.problems])];
+      return { rule: r.rule, from: 'ai', on: !problems.length, problems, warnings: c.warnings };
+    });
+    const broken = out.rules.filter((r) => !r.rule).flatMap((r) => r.problems);
+    const done = new Set(out.rules.filter((r) => r.rule && r.line).map((r) => r.line - 1));
+    const left = (found.rest ?? []).filter((_, i) => !done.has(i));
+    setFound({ ...found, rows: [...found.rows, ...rows], rest: left, unsupported: out.unsupported, notes: [...found.notes, ...out.problems, ...broken] });
+    setPkg(null);
+    setReply('');
+  };
+  const run = async (kind, fn) => {
+    setBusy(kind);
+    setError(null);
+    setBad(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const askAi = () => run('run', async () => takeAi(await api.aiBlocksRun(input())));
+  const makePkg = () => run('task', async () => {
+    const out = await api.aiBlocksTask(input());
+    setPkg(out.package);
+    setTimeout(async () => setCopied(await copyText(out.package, box.current?.querySelector('textarea.ai-package'))), 0);
+  });
+  const checkPasted = () => run('check', async () => takeAi(await api.aiBlocksReply(input(), reply)));
+
+  const picked = found?.rows.filter((r) => r.on) ?? [];
+  const add = () => {
+    const why = onAdd(picked.map((r) => r.rule));
+    if (why) setError(why);
+  };
+  const toggle = (i) => setFound({ ...found, rows: found.rows.map((r, j) => (j === i ? { ...r, on: !r.on } : r)) });
+  const waitText = elapsed < 20 ? '一般要十几秒到一分钟' : elapsed < 90 ? '还在想，AI 慢的时候要一两分钟' : '比平时久，可以再等等，或者关掉改用「复制给 AI 的话」';
+
+  return html`<div class="bk-fromtext" ref=${box}>
+    <div class="bk-fromtext-head">
+      <strong>从说明文字读积木</strong>
+      <button class="ghost small" onClick=${onClose} aria-label="关掉">关掉</button>
+    </div>
+    <p class="muted small">一行一条效果，照官方说明的写法认得最准（例如「&lt;休整期结束时&gt;使已激活的【炎】层数+4」）。认出来的先列在下面，勾上的才放上画布；认不出来的行可以交给 AI。</p>
+    ${hasElite
+      ? html`<div class="bk-fromtext-two">
+          <label>普通<textarea rows="4" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)}></textarea></label>
+          <label>精锐<textarea rows="4" value=${elite} onInput=${(e) => setElite(e.currentTarget.value)}></textarea></label>
+        </div>`
+      : html`<textarea rows="4" aria-label="说明文字" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)} placeholder="把说明粘贴到这里，一行一条"></textarea>`}
+    <div class="actions"><button class="primary" onClick=${read} disabled=${!normal.trim() || !!busy}>读成积木</button></div>
+    ${error && html`<div class="error-box small">${error}</div>`}
+    ${found && html`
+      <div class="bk-found">
+        <p class="small">${found.rows.length ? `读出 ${found.rows.length} 条效果${found.rows.some((r) => r.from === 'ai') ? '（标「AI」的是 AI 翻译的，放上去以前看一眼）' : ''}：` : '一条也没认出来。'}</p>
+        <ul class="bk-found-list">${found.rows.map((r, i) => html`<li>
+          <label class="choice">
+            <input type="checkbox" checked=${r.on} onChange=${() => toggle(i)} disabled=${r.problems.length > 0} />
+            ${r.from === 'ai' && html`<span class="chip">AI</span>`}
+            <span>${ruleText(r.rule, ctx.names)}</span>
+          </label>
+          ${r.problems.map((p) => html`<div class="bk-problem small">${p}</div>`)}
+          ${r.warnings.map((p) => html`<div class="bk-warning small">${p}</div>`)}
+        </li>`)}</ul>
+        ${found.notes.map((n) => html`<p class="bk-warning small">${n}</p>`)}
+        ${found.unsupported.length > 0 && html`<div class="small"><p>AI 说这些做不到（编辑器没有对应的积木）：</p><ul>${found.unsupported.map((l) => html`<li class="muted">${l}</li>`)}</ul></div>`}
+        ${found.rest.length > 0 && html`<div class="bk-rest">
+          <p class="small">还有 ${found.rest.length} 行没认出来：</p>
+          <ul class="small">${found.rest.map((l) => html`<li class="muted">${l}</li>`)}</ul>
+          <div class="actions">
+            <button class=${ready ? 'primary' : ''} onClick=${askAi} disabled=${!!busy || !ready} title=${ready ? `用 ${settings.model} 翻译` : '先在「AI 设置」里填接口'}>
+              ${busy === 'run' ? `正在问 AI…${elapsed} 秒` : `让 AI 试这 ${found.rest.length} 行`}
+            </button>
+            <button onClick=${makePkg} disabled=${!!busy} title="不需要 key：复制到任意聊天 AI，再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制给 AI 的话'}</button>
+            <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>
+          </div>
+          ${busy === 'run' && html`<p class="muted small" role="status">已经把 ${found.rest.length} 行和积木的说明发给 ${settings.model}，${waitText}。</p>`}
+          ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
+          ${pkg && html`<div class="ai-paste">
+            <p class="small">${copied ? '已经复制好了。' : '把下面这段复制下来。'}粘贴到任意聊天 AI，把它的整段回答粘贴到下面：</p>
+            <details class="small"><summary>看要复制的话（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg}</textarea></details>
+            <textarea rows="5" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
+            <div class="actions"><button class="primary" onClick=${checkPasted} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '读 AI 的回答'}</button></div>
+          </div>`}
+          ${bad && html`<div class="error-box small">
+            <strong>AI 的回答用不了：</strong>${bad.text}
+            ${bad.reply && html`<details><summary>AI 的原话</summary><pre class="log">${bad.reply}</pre></details>`}
+          </div>`}
+        </div>`}
+        <div class="actions">
+          <button class="primary" onClick=${add} disabled=${!picked.length || !!busy}>${picked.length ? `把勾上的 ${picked.length} 条放上画布` : '没有勾上的效果'}</button>
+          ${seed?.adopt && picked.length > 0 && html`<span class="muted small">${seed.adopt}</span>`}
+        </div>
+      </div>`}
+  </div>`;
+}

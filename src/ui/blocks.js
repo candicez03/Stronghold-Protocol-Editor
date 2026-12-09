@@ -7,7 +7,8 @@ import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER } from './core/rules/vocab.js';
-import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS } from './core/rules/ir.js';
+import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId } from './core/rules/ir.js';
+import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
 
 const html = htm.bind(h);
@@ -414,7 +415,10 @@ export function BlockEditor(props) {
   const [auto, setAuto] = useState({});
   const [height, setHeight] = useState(360);
   const [note, setNote] = useState(null);
+  const [textOpen, setTextOpen] = useState(false);
   const canvasRef = useRef(null);
+  // 外面（例如特质的「照着官方特质改」）带着文字打开「从说明文字读」
+  useEffect(() => { if (props.seed) setTextOpen(true); }, [props.seed?.key]);
   // 服务器传回来的（规整过的）为准，但还有没存完的改动时不用：先发出去的那次保存的结果会盖掉后来的改动
   const pending = useRef(0);
   const incoming = JSON.stringify(props.rules ?? []);
@@ -553,20 +557,55 @@ export function BlockEditor(props) {
       token: props.names?.token ?? ((k) => props.summons?.find((s) => s.key === k)?.name ?? k) },
   };
   const tokens = new Set((props.summons ?? []).map((s) => s.key));
+  const checkCtx = { attach, tiers: thresholds.length || undefined, tokens, diy: props.diy };
+  const byName = (rows) => {
+    const m = new Map((rows ?? []).map((x) => [String(x.name).replace(/（.*）$/, ''), x.id]));
+    return (n) => m.get(n) ?? null;
+  };
+  const parseCtx = {
+    attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items),
+    tierOf: (n) => (thresholds.indexOf(n) >= 0 ? thresholds.indexOf(n) + 1 : null),
+  };
+  const aiInput = {
+    thisBond: props.names?.thisBond ?? '', thresholds, diy: !!props.diy,
+    bonds: (props.bonds ?? []).map((b) => ({ id: b.id, name: b.name })), items: (props.items ?? []).map((i) => ({ id: i.id, name: i.name })),
+    chess: (props.chess ?? []).map((c) => ({ id: c.id, name: c.name })), summons: (props.summons ?? []).map((x) => ({ key: x.key, name: x.name })),
+  };
+  // 从说明读出来的效果：换上不重复的 id，排在画布下面
+  const addRead = (list) => {
+    if (rules.length + list.length > RULE_LIMITS.rules) return `放不下了：一处最多 ${RULE_LIMITS.rules} 条效果，现在有 ${rules.length} 条。少勾几条，或者先删掉一些。`;
+    let next = rules;
+    for (const r of list) {
+      const { at, official, ...rest } = r;
+      const one = { ...rest, id: newRuleId(next) };
+      if (ATTACH_TIERED.has(attach)) one.tier = r.tier ?? 1;
+      else delete one.tier;
+      next = [...next, one];
+    }
+    // 先告诉外面（特质要顺带改成「不要官方特质」，和这次保存一起发出去）
+    props.seed?.onAdopt?.();
+    commit(next);
+    setTextOpen(false);
+    setNote(`放上了 ${list.length} 条效果，排在画布下面，可以接着改。`);
+    return null;
+  };
   return html`<div class="bk-editor">
     <${Palette} attach=${attach} onPick=${pick} onTrash=${trash} />
     <div class="bk-main">
       <div class="bk-toolbar">
         <span class="muted small">${rules.length ? `${rules.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}</span>
         ${note && html`<span class="bk-note">${note}</span>`}
+        <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen}>从说明文字读</button>
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
       </div>
+      ${textOpen && html`<${FromText} key=${props.seed?.key ?? 'plain'} attach=${attach} seed=${props.seed} ctx=${parseCtx} check=${checkCtx}
+        aiInput=${aiInput} onAdd=${addRead} onClose=${() => setTextOpen(false)} />`}
       <div class="bk-canvas" ref=${canvasRef} style=${`height:${height}px`}
         onDragOver=${(ev) => { if (drag) ev.preventDefault(); }} onDrop=${dropCanvas}
         onPointerDown=${(ev) => { if (ev.target === ev.currentTarget) setSelected(null); }}>
         ${rules.map((r) => {
           const ctx = { ...ctxBase, side: TRIGGERS[r.when.t].side };
-          const check = checkRule(r, { attach, tiers: thresholds.length || undefined, tokens, diy: props.diy });
+          const check = checkRule(r, checkCtx);
           return html`<${Stack} key=${r.id} rule=${r} pos=${r.at ?? auto[r.id] ?? { x: 16, y: 16 }} ops=${ops} ctx=${ctx}
             selected=${selected === r.id} onSelect=${setSelected} check=${check} />`;
         })}

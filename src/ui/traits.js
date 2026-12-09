@@ -1,6 +1,6 @@
 // 干员特质（获得时、休整期结束时……）和「加入官方盟约」。每次修改立刻保存到工程里。
 import { h } from 'preact';
-import { useState, useEffect, useMemo } from 'preact/hooks';
+import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { useBondOptions, resetBondOptions, RuleBlocks } from './bonds.js';
@@ -31,8 +31,11 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const options = useBondOptions();
+  const [seed, setSeed] = useState(null);
+  const adopt = useRef(false);
   useEffect(() => {
     api.operator(charId).then(setView).catch((e) => setError(e.message));
+    setSeed(null);
   }, [charId]);
 
   const save = async (patch) => {
@@ -61,6 +64,24 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     } finally {
       setSaving(false);
     }
+  };
+  // 照着官方特质改：普通、精锐两段说明交给积木编辑器的「从说明文字读」，放上画布时顺带去掉官方特质（不然算两遍）
+  const copyOfficial = () => {
+    const lines = (which) => view.official.find((f) => f.which === which)?.lines.join('\n') ?? '';
+    setSeed({
+      key: Date.now(), normal: lines('normal'), elite: lines('elite'),
+      adopt: '放上画布时会改成「去掉官方特质，只用下面的效果」，免得算两遍。',
+      onAdopt: () => { adopt.current = true; setSeed(null); },
+    });
+    setTimeout(() => document.querySelector('[data-section="effects"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  };
+  const saveRules = (rules) => {
+    const patch = { rules, effects: [] };
+    if (adopt.current) {
+      adopt.current = false;
+      patch.keepOfficial = false;
+    }
+    return save(patch);
   };
   const reset = async () => {
     if (!confirm(`去掉「${view.name}」的所有特质修改，恢复官方？`)) return;
@@ -101,6 +122,10 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
                 <div class="muted small">${f.which === 'elite' ? '精锐' : '普通'}</div>
                 ${f.lines.length ? f.lines.map((l) => html`<div>${l}</div>`) : html`<div class="muted small">无</div>`}
               </div>`)}
+              ${view.official.some((f) => f.lines.length) && html`<div class="actions">
+                <button class="small" onClick=${copyOfficial}>照着官方特质改</button>
+                <span class="muted small">把官方特质读成积木放进下面的「特质效果」，改完代替官方特质。</span>
+              </div>`}
               <span class="input-row">
                 <label class="choice inline"><input type="radio" name="keep" checked=${t.keepOfficial} onChange=${() => save({ keepOfficial: true })} />保留官方特质，再加上下面的效果</label>
                 <label class="choice inline"><input type="radio" name="keep" checked=${!t.keepOfficial} onChange=${() => save({ keepOfficial: false })} />去掉官方特质，只用下面的效果</label>
@@ -116,8 +141,8 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
           数值旁边的「⋯」可以填精锐时的数（官方一般是精锐翻倍）。
         </p>
         <${Issues} list=${issuesOf(view, 'effects')} />
-        <${RuleBlocks} attach="trait" rules=${t.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${[]}
-          thisBond="本盟约" options=${options} summons=${view.summons ?? []} diy=${view.diy} />
+        <${RuleBlocks} attach="trait" rules=${t.rules ?? []} setRules=${saveRules} thresholds=${[]}
+          thisBond="本盟约" options=${options} summons=${view.summons ?? []} diy=${view.diy} seed=${seed} />
       </section>
       <section data-section="preview">
         <h3>游戏里显示的特质</h3>

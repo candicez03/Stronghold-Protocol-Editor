@@ -261,3 +261,30 @@ export function applyRoster(project, official, sourceOf) {
   }
   return { chess, backups, tokens, ops, problems, warnings, added };
 }
+
+/**
+ * 把一名干员在工程里所有盟约的成员名单里换到另一边（商店 ⇄ 自选）：新盟约的 members / diyMembers，
+ * 官方盟约里插件加进去的成员同理。干员是商店还是自选是整个工程的事，所以每个盟约一起换。
+ * @param {any} project @param {string} charId @param {'shop' | 'diy'} to
+ * @returns {{ project: any, moved: { bond: string, isNew: boolean }[] }} moved：换了的盟约（新盟约的 key，官方盟约的 id）
+ */
+export function moveMemberSide(project, charId, to) {
+  const [from, into] = to === 'diy' ? ['members', 'diyMembers'] : ['diyMembers', 'members'];
+  const moved = [];
+  const swap = (x) => {
+    if (!(x[from] ?? []).includes(charId)) return x;
+    return { ...x, [from]: x[from].filter((c) => c !== charId), [into]: [...new Set([...(x[into] ?? []), charId])] };
+  };
+  const bonds = (project.bonds ?? []).map((b) => {
+    const next = swap(b);
+    if (next !== b) moved.push({ bond: b.key, isNew: true });
+    return next;
+  });
+  const joins = (project.joins ?? []).map((j) => {
+    const next = swap(j);
+    if (next !== j) moved.push({ bond: j.bond, isNew: false });
+    return next;
+  });
+  if (!moved.length) return { project, moved };
+  return { project: { ...project, ...(project.bonds ? { bonds } : {}), ...(project.joins ? { joins } : {}), updatedAt: new Date().toISOString() }, moved };
+}

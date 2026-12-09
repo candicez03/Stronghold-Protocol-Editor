@@ -106,9 +106,9 @@ test('改数值：输入、校验、改动清单、恢复官方值', { skip }, a
   }
 });
 
-test('商店和自选：撤下商店干员、加入别的期的干员、打开自选、恢复官方', { skip }, async () => {
-  // 测试数据：「丙」只在演示上半的商店里卖，演示下半（默认）只能自选
-  const game = path.join(tmp, 'game-roster');
+/** 测试数据：「丙」只在演示上半的商店里卖，演示下半（默认）只能自选 */
+function rosterGame(name) {
+  const game = path.join(tmp, name);
   fs.cpSync(FIXTURE, game, { recursive: true });
   // 每个棋子带上练度（新棋子的练度照这一期同阶的干员）
   const status = (golden) => (golden ? { phase: 1, level: 50, skillLevel: 7, equipLevel: 0 } : { phase: 1, level: 1, skillLevel: 4, equipLevel: 0 });
@@ -122,7 +122,11 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     }
     fs.writeFileSync(file, JSON.stringify(chess, null, 1));
   }
-  const t = await open('roster', { gameDir: game });
+  return game;
+}
+
+test('商店和自选：撤下商店干员、加入别的期的干员、打开自选、恢复官方', { skip }, async () => {
+  const t = await open('roster', { gameDir: rosterGame('game-roster') });
   const { page } = t;
   try {
     await newProject(page, '商店测试');
@@ -175,6 +179,51 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
 
     await page.getByRole('button', { name: '全部恢复成官方' }).click();
     await page.getByRole('button', { name: /改动清单\s*0/ }).waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('新盟约的成员在商店和自选两行之间拖动：这名干员在整个工程里换边，不能换的说明原因', { skip }, async () => {
+  const t = await open('member-drag', { gameDir: rosterGame('game-drag') });
+  const { page } = t;
+  try {
+    await newProject(page, '拖动成员');
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    const members = page.locator('section[data-section="members"]');
+    await members.waitFor();
+    const search = members.getByPlaceholder('搜索干员名字…');
+    const shopRow = members.locator('[data-zone="shop"]');
+    const diyRow = members.locator('[data-zone="diy"]');
+    for (const [n, row] of [['甲', shopRow], ['丙', diyRow]]) {
+      await search.fill(n);
+      await members.locator('.pick-list label', { hasText: n }).first().locator('input').click();
+      await row.locator('.chip', { hasText: n }).waitFor();
+    }
+    await search.fill('');
+    await shopRow.locator('.chip', { hasText: '甲' }).waitFor();
+    await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
+
+    // 「甲」没有自选资料：按钮是灰的，拖过去会写原因
+    assert.equal(await shopRow.locator('.chip', { hasText: '甲' }).getByRole('button', { name: /换成自选干员/ }).isDisabled(), true);
+
+    // 把「丙」从自选拖到商店那一行
+    await diyRow.locator('.chip', { hasText: '丙' }).dragTo(shopRow);
+    await shopRow.locator('.chip', { hasText: '丙' }).waitFor();
+    await members.getByText('「丙」换成了商店干员').waitFor();
+    assert.equal(await diyRow.locator('.chip', { hasText: '丙' }).count(), 0);
+    let roster = await t.api('GET', 'roster');
+    assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_c', true]]);
+    assert.deepEqual(roster.problems, []);
+
+    // 用按钮换回自选
+    await shopRow.locator('.chip', { hasText: '丙' }).getByRole('button', { name: /换成自选干员/ }).click();
+    await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
+    await members.getByText('「丙」换成了自选干员').waitFor();
+    roster = await t.api('GET', 'roster');
+    assert.equal(roster.changes.some((c) => c.side === 'shop' && c.on), false);
+    assert.equal(roster.diy.find((o) => o.charId === 'char_c')?.inPool, true);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();

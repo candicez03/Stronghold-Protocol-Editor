@@ -1,7 +1,7 @@
 // 商店和自选（roster.js）、「开启技能时弹药量提升」效果、官方盟约数值按档位分组。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord } from '../src/core/roster.js';
+import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord, moveMemberSide } from '../src/core/roster.js';
 import { normalizeBond, effectText, checkEffects, buildBonds, tierNumberKeys, EFFECT_KINDS } from '../src/core/bonds.js';
 import { simScript } from '../src/core/script.js';
 
@@ -143,6 +143,24 @@ test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的�
   // 不在商店里的干员：设置用不上
   out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_other: 2 } }) }, t, source);
   assert.match(out.warnings[0].message, /不在这一期的商店里/);
+});
+
+test('成员换边：每个新盟约和官方盟约里插件加的名单一起换，没有这名干员的不动', () => {
+  const p = {
+    pluginId: 'p',
+    bonds: [{ key: 'a', members: ['c1', 'c2'], diyMembers: [] }, { key: 'b', members: [], diyMembers: ['c9'] }],
+    joins: [{ bond: 'lateranoShip', members: ['c1'], diyMembers: [] }],
+  };
+  const { project, moved } = moveMemberSide(p, 'c1', 'diy');
+  assert.deepEqual(moved, [{ bond: 'a', isNew: true }, { bond: 'lateranoShip', isNew: false }]);
+  assert.deepEqual(project.bonds[0], { key: 'a', members: ['c2'], diyMembers: ['c1'] });
+  assert.equal(project.bonds[1], p.bonds[1], '没有这名干员的盟约不动');
+  assert.deepEqual(project.joins[0], { bond: 'lateranoShip', members: [], diyMembers: ['c1'] });
+  // 换回商店；已经在那一边的不重复
+  const back = moveMemberSide({ ...project, bonds: [{ key: 'a', members: ['c1'], diyMembers: ['c1'] }] }, 'c1', 'shop');
+  assert.deepEqual(back.project.bonds[0], { key: 'a', members: ['c1'], diyMembers: [] });
+  // 哪里都没有：原样返回
+  assert.equal(moveMemberSide(p, 'nobody', 'shop').project, p);
 });
 
 test('加不进去的情况会说明原因', () => {

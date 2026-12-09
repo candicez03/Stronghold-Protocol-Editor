@@ -217,3 +217,60 @@ test('备战解释器：花费、层数里程碑、售价、购买价格', () =>
   h.onPrice(ctx, { kind: 'chess', id: 'c2', price: 3 });
   assert.deepEqual(ctx.log, [['price', -1]], '只有本盟约干员便宜');
 });
+
+test('积木编辑：挪动作（同一层前后、进出「如果」块）、条件、拆块、套太深时不放', async () => {
+  const E = await import('../src/core/rules/edit.js');
+  const { normalizeRules } = await import('../src/core/rules/ir.js');
+  let rules = [E.makeRule([], { when: 'always', step: E.makeStep('heal') })];
+  const id = rules[0].id;
+  rules = E.putStep(rules, { rule: id, parent: [], index: 1 }, E.makeStep('sp'));
+  rules = E.putStep(rules, { rule: id, parent: [], index: 2 }, E.makeStep('if'));
+  const ts = () => rules[0].do.map((s) => s.t);
+  assert.deepEqual(ts(), ['heal', 'sp', 'if']);
+  // 同一层从前往后：拿掉以后位置往前挪
+  rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [], index: 2 });
+  assert.deepEqual(ts(), ['sp', 'heal', 'if']);
+  // 放进「如果」块（它在后面，拿掉前面的以后它的位置变了）
+  rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [2], index: 0 });
+  assert.deepEqual(ts(), ['heal', 'if']);
+  assert.deepEqual(rules[0].do[1].do.map((s) => s.t), ['sp']);
+  // 「如果」块不能放进它自己
+  assert.equal(E.moveStep(rules, { rule: id, path: [1] }, { rule: id, parent: [1], index: 0 }), rules);
+  // 条件：加到开头，再挪进「如果」块（换掉它原来的条件）
+  rules = E.putCond(rules, { rule: id, path: null }, { t: 'chance', p: 0.3 });
+  rules = E.moveCond(rules, { rule: id, path: null, i: 0 }, { rule: id, path: [1] });
+  assert.equal(rules[0].if.length, 0);
+  assert.equal(rules[0].do[1].cond.p, 0.3);
+  // 拿掉「如果」块的条件：块拆掉，里面的动作留在原地
+  rules = E.removeCond(rules, { rule: id, path: [1] });
+  assert.deepEqual(ts(), ['heal', 'sp']);
+  // 套三层可以，四层不放
+  let deep = E.makeStep('if');
+  deep.do.push(E.makeStep('if'));
+  deep.do[0].do.push(E.makeStep('if'));
+  const before = rules;
+  rules = E.putStep(rules, { rule: id, parent: [], index: 0 }, deep);
+  assert.notEqual(rules, before);
+  assert.equal(E.putStep(rules, { rule: id, parent: [0, 0, 0], index: 0 }, E.makeStep('if')), rules);
+  // 改完的结果规整以后不变（编辑器写出来的就是合法的）
+  assert.deepEqual(normalizeRules(rules), rules);
+  // 拖出来单独成一条：换触发时能留的对象留下
+  rules = E.addRule(rules, E.makeRule(rules, { when: 'kill', at: { x: 10.4, y: -3 } }));
+  assert.deepEqual(rules[1].at, { x: 10, y: 0 });
+  rules = E.patchTrigger(rules, rules[1].id, { who: 'allies' });
+  rules = E.setTrigger(rules, rules[1].id, 'skillStart');
+  assert.deepEqual(rules[1].when, { t: 'skillStart', who: 'allies' });
+});
+
+test('导出：通用解释器接不住的触发（放上场时）报问题，不悄悄丢掉', async () => {
+  const { lowerBondRules, lowerTraitRules } = await import('../src/core/rules/lower.js');
+  const { normalizeRules } = await import('../src/core/rules/ir.js');
+  const rules = normalizeRules([{ id: 'r1', tier: 1, when: { t: 'place', who: 'members' }, do: [{ t: 'funds', value: 2 }] }]);
+  const out = lowerBondRules(rules, { bond: 'x', core: false });
+  assert.equal(out.prep.length, 0);
+  assert.match(out.problems.join(), /放上场时/);
+  // 特质里简单的那种走原版 DSL，可以
+  const t = lowerTraitRules(normalizeRules([{ id: 'r1', when: { t: 'place', who: 'self' }, do: [{ t: 'funds', value: 2 }] }]), { char: 'c', shop: true });
+  assert.deepEqual(t.problems, []);
+  assert.equal(t.dsl.length, 1);
+});

@@ -14,7 +14,7 @@
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
 import { stripRich, replaceLiteral, literalMentions } from './desc.js';
 import { isShopRecord } from './roster.js';
-import { normalizeRules, ruleText, checkRule } from './rules/ir.js';
+import { normalizeRules, ruleText, checkRule, flatten, sideOf } from './rules/ir.js';
 import { bondEffectToRule } from './rules/presets.js';
 import { lowerBondRules } from './rules/lower.js';
 
@@ -308,7 +308,7 @@ export function checkBond(b, ctx) {
   const fx = b.rules ? checkBondRules(b.rules, b.thresholds, ctx, at) : checkEffects(b.effects, b.thresholds, ctx, at, b.name);
   problems.push(...fx.problems);
   warnings.push(...fx.warnings);
-  const battle = b.effects.some((e) => e.kind === 'stat');
+  const battle = rulesOf(b).some((r) => sideOf(r) === 'battle');
   const noTrait = b.diyMembers.filter((c) => ctx.diy[c] && !ctx.units[c]);
   if (battle && noTrait.length) {
     warnings.push(at('members', `自选干员 ${noTrait.map((c) => ctx.diy[c].name ?? c).join('、')} 会计入人数，但拿不到战斗里的属性提升（原版只允许给有完整资料的干员加特性）。`));
@@ -537,14 +537,19 @@ export function setAddon(project, bond, patch) {
   return { ...project, bondAddons, updatedAt: new Date().toISOString() };
 }
 
+/** 盟约的效果写成积木（以前的写法临时换算）。 */
+export const rulesOf = (b) => b.rules ?? (b.effects ?? []).map(bondEffectToRule).filter(Boolean);
+/** 盟约里所有的动作（「如果」块里的也算）。 */
+const actsOf = (b) => rulesOf(b).flatMap((r) => flatten(r).map((f) => f.act));
+
 /** 工程里有盟约（新盟约或官方盟约的新效果）让它出场的召唤物。 */
 export function spawnedSummons(project) {
-  return new Set([...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap((b) => b.effects.filter((e) => e.kind === 'summon').map((e) => e.summon)));
+  return new Set([...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap((b) => actsOf(b).filter((a) => a.t === 'summon').map((a) => a.token)));
 }
 
 /** 召唤物被哪些盟约用到（新盟约和官方盟约）。 */
 export function summonUsers(project, key, officialName = (id) => id) {
-  const uses = (b) => b.effects.some((e) => (e.kind === 'summon' || e.kind === 'ammoSummon') && e.summon === key);
+  const uses = (b) => actsOf(b).some((a) => a.token === key);
   return [
     ...(project.bonds ?? []).filter(uses).map((b) => ({ key: b.key, name: b.name || b.key, official: false })),
     ...(project.bondAddons ?? []).filter(uses).map((a) => ({ key: a.bond, name: officialName(a.bond), official: true })),

@@ -4,7 +4,8 @@ import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { AiSection } from './ai.js';
-import { BOND_STATS, EFFECT_KINDS, FACTIONS, effectText } from './core/bonds.js';
+import { FACTIONS } from './core/bonds.js';
+import { BlockEditor } from './blocks.js';
 import { ImageEditor } from './imageEditor.js';
 import { ArtImage } from './art.js';
 
@@ -123,12 +124,13 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
         onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <section data-section="effects">
         <h3>效果</h3>
-        <p class="muted small">「成员属性提升」在战斗里对盟约成员生效（官方技能和特性都保留）；资金、收入、层数、装备在备战阶段生效。
-          召唤物、寒风和弹药效果要用原版的「脚本（沙箱）」插件实现：编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。</p>
+        <p class="muted small">从左边拖「当…时」「如果…」「做什么」拼成效果，每条效果下面写着它读起来是什么意思。
+          战斗里的效果对盟约成员生效（官方技能和特性都保留）；资金、层数、装备这类在备战阶段生效。
+          官方做不到的组合由插件自带的脚本执行，编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。</p>
         <${Issues} list=${issues('effects')} />
         ${b.thresholds.length === 0 && html`<p class="muted">先在上面添加人数档位。</p>`}
-        <${EffectsEditor} thresholds=${b.thresholds} effects=${b.effects} setEffects=${(effects) => save({ effects })} bondName=${b.name || '本盟约'}
-          options=${options} summons=${view.summons} places=${view.places} createSummon=${createSummon} openSummon=${openSummon} />
+        <${RuleBlocks} attach="bond" rules=${b.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${b.thresholds}
+          thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
       </section>
       <${DescSection} b=${b} view=${view} save=${save} />
       <section class="danger-zone">
@@ -367,147 +369,17 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
 
 // ---- 效果：每一档达到时发生什么 ----
 
-const KIND_ORDER = ['stat', 'summon', 'ammoGain', 'ammoSummon', 'ammoAtk', 'coldWind', 'funds', 'income', 'layers', 'item'];
-
 /**
- * 每一档的效果（新盟约和官方盟约共用）。
- * @param {{ thresholds: number[], effects: any[], setEffects: (effects: any[]) => void, bondName: string, options: any,
- *   summons: { key: string, name: string, skill: string | null }[], places: { id: string, label: string }[],
- *   createSummon: () => Promise<string>, openSummon: (key: string) => void, tierTop?: (tier: number, need: number) => any }} props
- *   tierTop：每一档开头额外显示的内容（官方盟约：这一档的官方效果）
+ * 盟约用的积木编辑器（新盟约和官方盟约共用）：把选项整理成积木要的样子。
  */
-export function EffectsEditor({ thresholds, effects, setEffects, bondName, options, summons, places, createSummon, openSummon, tierTop }) {
-  const add = (tier, kind) => {
-    const id = `e${Date.now().toString(36)}`;
-    const e = { id, tier, kind };
-    // 填充弹药默认选这一档出场的召唤物，没有时选一个有弹药型技能的
-    const spawnedHere = effects.find((x) => x.tier === tier && x.kind === 'summon')?.summon;
-    if (kind === 'stat') Object.assign(e, { stat: 'atkPct', value: 0.1 });
-    else if (kind === 'summon') Object.assign(e, { summon: summons[0]?.key ?? '', count: 1, place: 'near', atkPerLayer: 0, aspdPerLayer: 0 });
-    else if (kind === 'ammoSummon') Object.assign(e, { summon: spawnedHere ?? summons.find((x) => x.skill === 'ammo')?.key ?? summons[0]?.key ?? '', ammo: 5, sp: 1 });
-    else if (kind === 'ammoAtk') Object.assign(e, { value: 0.03, cap: 0 });
-    else if (kind === 'ammoGain') Object.assign(e, { base: 0.05, perLayer: 0.015 });
-    else if (kind === 'coldWind') Object.assign(e, { interval: 10, duration: 3 });
-    else if (kind === 'item') Object.assign(e, { item: options?.items[0]?.id ?? '', round: 1 });
-    else e.value = 1;
-    setEffects([...effects, e]);
-  };
-  const change = (id, patch) => setEffects(effects.map((e) => (e.id === id ? { ...e, ...patch } : e)));
-  const remove = (id) => setEffects(effects.filter((e) => e.id !== id));
-  return thresholds.map((n, i) => {
-    const tier = i + 1;
-    const list = effects.filter((e) => e.tier === tier);
-    return html`<div class="tier">
-      <h4>${n} 人时</h4>
-      ${tierTop?.(tier, n)}
-      ${list.length === 0 && !tierTop && html`<p class="muted small">这一档还没有效果。</p>`}
-      ${list.map((e) => html`<${EffectRow} key=${e.id} e=${e} options=${options} summons=${summons} places=${places} bondName=${bondName}
-        onNewSummon=${async () => { const key = await createSummon(); await change(e.id, { summon: key }); openSummon(key); }}
-        openSummon=${openSummon}
-        onChange=${(p) => change(e.id, p)} onRemove=${() => remove(e.id)} />`)}
-      <span class="input-row">
-        <select value="" onChange=${(ev) => { const k = ev.currentTarget.value; ev.currentTarget.value = ''; if (k) add(tier, k); }}>
-          <option value="">＋ 添加效果…</option>
-          ${KIND_ORDER.map((k) => html`<option value=${k}>${EFFECT_KINDS[k].label}</option>`)}
-        </select>
-      </span>
-    </div>`;
-  });
-}
-
-/** 选召唤物：外观缩略图、下拉框、编辑、新建。 */
-function SummonPick({ e, summons, onChange, openSummon, onNewSummon }) {
-  const picked = summons.find((s) => s.key === e.summon);
-  return html`
-    ${picked && html`<span class="summon-thumb">${picked.thumb ? html`<${ArtImage} src=${picked.thumb} title=${picked.name} fallback=${html`<span class="icon-missing small">${picked.name.slice(0, 2)}</span>`} />` : html`<span class="icon-missing small" title="还没有外观">无</span>`}</span>`}
-    ${summons.length
-      ? html`<select value=${e.summon} onChange=${(ev) => onChange({ summon: ev.currentTarget.value })}>
-          ${!summons.some((s) => s.key === e.summon) && html`<option value="">选择召唤物…</option>`}
-          ${summons.map((s) => html`<option value=${s.key}>${s.name}</option>`)}
-        </select>`
-      : html`<span class="muted small">还没有召唤物</span>`}
-    ${summons.some((s) => s.key === e.summon) && html`<button class="small" onClick=${() => openSummon(e.summon)}>编辑召唤物</button>`}
-    <button class="small" onClick=${onNewSummon}>新建召唤物…</button>`;
-}
-
-const pct = (v) => Math.round(v * 1000) / 10;
-
-function EffectRow({ e, options, summons, places, bondName, onNewSummon, openSummon, onChange, onRemove }) {
-  const itemName = (id) => options?.items.find((i) => i.id === id)?.name ?? id;
-  const summonName = (key) => summons.find((s) => s.key === key)?.name ?? '（未选择）';
-  let controls;
-  if (e.kind === 'summon') {
-    controls = html`
-      <span>战斗开始时出现</span>
-      <input class="short" type="number" min="1" max="3" value=${e.count} onChange=${(ev) => onChange({ count: Math.trunc(Number(ev.currentTarget.value)) })} />
-      <span>个</span>
-      <${SummonPick} e=${e} summons=${summons} onChange=${onChange} openSummon=${openSummon} onNewSummon=${onNewSummon} />
-      <span>出现在</span>
-      <select value=${e.place ?? 'near'} onChange=${(ev) => onChange({ place: ev.currentTarget.value })}>
-        ${(places ?? [{ id: 'near', label: '离自己的干员最近的空位' }]).map((x) => html`<option value=${x.id}>${x.label}</option>`)}
-      </select>
-      <span>；盟约每有1层，攻击力 +</span>
-      <input class="short" type="number" min="0" max="50" step="0.5" value=${pct(e.atkPerLayer ?? 0)} onChange=${(ev) => onChange({ atkPerLayer: Number(ev.currentTarget.value) / 100 })} />
-      <span>%，攻击速度 +</span>
-      <input class="short" type="number" min="0" max="20" step="0.5" value=${e.aspdPerLayer ?? 0} onChange=${(ev) => onChange({ aspdPerLayer: Number(ev.currentTarget.value) })} />`;
-  } else if (e.kind === 'ammoSummon') {
-    controls = html`
-      <span>成员技能期间每消耗1发弹药，给</span>
-      <${SummonPick} e=${e} summons=${summons} onChange=${onChange} openSummon=${openSummon} onNewSummon=${onNewSummon} />
-      <span>填充</span>
-      <input class="short" type="number" min="0" max="99" value=${e.ammo} onChange=${(ev) => onChange({ ammo: Math.trunc(Number(ev.currentTarget.value)) })} />
-      <span>发弹药，回复</span>
-      <input class="short" type="number" min="0" max="50" step="0.5" value=${e.sp} onChange=${(ev) => onChange({ sp: Number(ev.currentTarget.value) })} />
-      <span>点技力</span>`;
-  } else if (e.kind === 'ammoGain') {
-    controls = html`
-      <span>成员开启弹药型技能时，获得的弹药量 +</span>
-      <input class="short" type="number" min="0" max="500" step="0.5" value=${pct(e.base)} onChange=${(ev) => onChange({ base: Number(ev.currentTarget.value) / 100 })} />
-      <span>%；盟约每有1层再 +</span>
-      <input class="short" type="number" min="0" max="100" step="0.1" value=${pct(e.perLayer)} onChange=${(ev) => onChange({ perLayer: Number(ev.currentTarget.value) / 100 })} />
-      <span>%（官方拉特兰：5% 和 1.5%）</span>`;
-  } else if (e.kind === 'ammoAtk') {
-    controls = html`
-      <span>成员技能期间每消耗1发弹药，其他成员攻击力 +</span>
-      <input class="short" type="number" min="0.5" max="100" step="0.5" value=${pct(e.value)} onChange=${(ev) => onChange({ value: Number(ev.currentTarget.value) / 100 })} />
-      <span>%，持续到这名成员的技能结束；最多 +</span>
-      <input class="short" type="number" min="0" max="2000" step="1" value=${pct(e.cap)} onChange=${(ev) => onChange({ cap: Number(ev.currentTarget.value) / 100 })} />
-      <span>%（0 = 不封顶）</span>`;
-  } else if (e.kind === 'coldWind') {
-    controls = html`
-      <span>每</span>
-      <input class="short" type="number" min="1" max="60" value=${e.interval} onChange=${(ev) => onChange({ interval: Number(ev.currentTarget.value) })} />
-      <span>秒刮一次寒风，所有敌人寒冷</span>
-      <input class="short" type="number" min="0.5" max="30" step="0.5" value=${e.duration} onChange=${(ev) => onChange({ duration: Number(ev.currentTarget.value) })} />
-      <span>秒</span>`;
-  } else if (e.kind === 'stat') {
-    const s = BOND_STATS[e.stat];
-    const shown = s.pct ? Math.round(e.value * 1000) / 10 : e.value;
-    controls = html`
-      <select value=${e.stat} onChange=${(ev) => onChange({ stat: ev.currentTarget.value, value: BOND_STATS[ev.currentTarget.value].pct ? 0.1 : 10 })}>
-        ${Object.entries(BOND_STATS).map(([k, v]) => html`<option value=${k}>${v.label}</option>`)}
-      </select>
-      <span>+</span>
-      <input class="short" type="number" step=${s.pct ? 1 : 1} value=${shown} onChange=${(ev) => onChange({ value: s.pct ? Number(ev.currentTarget.value) / 100 : Number(ev.currentTarget.value) })} />
-      <span>${s.pct ? '%' : '点'}</span>`;
-  } else if (e.kind === 'item') {
-    controls = html`
-      <span>第</span>
-      <input class="short" type="number" min="1" value=${e.round} onChange=${(ev) => onChange({ round: Number(ev.currentTarget.value) })} />
-      <span>回合开始时获得</span>
-      <select value=${e.item} onChange=${(ev) => onChange({ item: ev.currentTarget.value })}>
-        ${(options?.items ?? []).map((i) => html`<option value=${i.id}>${i.tier ?? '?'}阶 · ${i.name}</option>`)}
-      </select>`;
-  } else {
-    controls = html`
-      <span>${EFFECT_KINDS[e.kind].label}</span>
-      <input class="short" type="number" min="1" max="99" value=${e.value} onChange=${(ev) => onChange({ value: Math.trunc(Number(ev.currentTarget.value)) })} />`;
-  }
-  return html`<div class="effect-row">
-    <span class="input-row">${controls}</span>
-    <span class="muted small">${effectText(e, itemName, summonName, bondName)}</span>
-    <button class="ghost small" onClick=${onRemove}>删除</button>
-  </div>`;
+export function RuleBlocks({ attach, rules, setRules, thresholds, thisBond, options, summons, createSummon, openSummon }) {
+  const chess = useMemo(() => [
+    ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
+    ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
+  ], [options]);
+  return html`<${BlockEditor} attach=${attach} rules=${rules} setRules=${setRules} thresholds=${thresholds}
+    names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess}
+    summons=${summons} createSummon=${createSummon} openSummon=${openSummon} />`;
 }
 
 // ---- 描述：按效果自动生成，或者自己写 ----

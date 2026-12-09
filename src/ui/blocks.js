@@ -1,0 +1,570 @@
+// 积木编辑器：像 Scratch 那样把「当…时」「如果…」「做什么」拼成一条条效果，摆在二维画布上。
+// 盟约（新盟约、官方盟约的新效果）、干员特质、策略共用。数据是 rules/ir.js 的 Rule 列表，改动见 rules/edit.js。
+//
+// 操作：左边的积木拖到画布上（或者点一下，加到选中的那条效果里）；画布上的积木可以拖到别处、拖回左边删除；
+// 「当…时」那一块拖动整条效果。每条效果下面写着它读起来是什么意思，以及问题和提示。
+import { h } from 'preact';
+import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import htm from 'htm';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER } from './core/rules/vocab.js';
+import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS } from './core/rules/ir.js';
+import * as E from './core/rules/edit.js';
+
+const html = htm.bind(h);
+
+/** 正在拖的东西。HTML5 拖放在 dragover 里读不到 dataTransfer 的内容，所以放在这里。 */
+let drag = null;
+/** 按在输入框、下拉框上时不开始拖（不然选不了文字）。 */
+let pressedField = false;
+
+const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段', both: '两边都行' };
+const ATTACH_TIERED = new Set(['bond', 'addon']);
+
+/** 参数不写在积木的句子里时，前面的小字。 */
+const EXTRA_LABEL = {
+  dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
+  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', bond: '盟约', count: '数量', from: '从第几回合起',
+};
+
+/** 积木上的句子和词表不一样的（词表的句子是给白话用的，积木上要留出输入框的位置）。 */
+const BLOCK_TEXT = { buff: '{who}的{stat}提升{value}' };
+
+/** 输入框的名字（读屏和测试用）。 */
+const labelOf = (obj, k) => (k === 'value' ? (obj.t === 'status' ? '强度' : '数值') : EXTRA_LABEL[k] || k);
+
+/** 这个数是不是百分数（输入框里显示 ×100，后面带 %）。 */
+function isPct(obj, key) {
+  if (key === 'value') {
+    if (obj.t === 'buff') return !!STATS[obj.stat]?.pct;
+    if (obj.t === 'status' || obj.t === 'heal' || obj.t === 'ammo') return true;
+    if (obj.t === 'damage') return obj.flat !== 'flat';
+  }
+  if (key === 'max' && obj.t === 'buff') return !!STATS[obj.stat]?.pct;
+  return false;
+}
+
+const r4 = (n) => Math.round(n * 10000) / 10000;
+const shown = (v, pct) => (pct ? r4(v * 100) : r4(v));
+const parsed = (s, pct) => (pct ? Number(s) / 100 : Number(s));
+
+/** 积木在左边列表里的样子：用默认参数读出来的那句话。 */
+const sampleNames = { token: () => '召唤物', item: () => '装备', chess: () => '干员', bond: () => '盟约', thisBond: '本盟约' };
+
+function paletteGroups(attach) {
+  const tiered = ATTACH_TIERED.has(attach);
+  const group = (table, kind, text, keep = () => true) => {
+    const out = { battle: [], prep: [], both: [] };
+    for (const [key, def] of Object.entries(table)) {
+      if (!keep(key, def)) continue;
+      out[def.side].push({ kind, key, text: text(defaults(kind, key)), hint: def.hint });
+    }
+    return out;
+  };
+  return {
+    when: group(TRIGGERS, 'when', (w) => triggerText(w, sampleNames)),
+    if: group(CONDITIONS, 'if', (c) => condText(c, sampleNames), (key) => tiered || key !== 'tier'),
+    do: group(ACTIONS, 'do', (a) => actionText(a, sampleNames), (_k, def) => !(def.run.length === 1 && def.run[0] === 'official')),
+  };
+}
+
+// ---- 左边：积木盒，也是垃圾桶 ----
+
+function Palette({ attach, onPick, onTrash }) {
+  const [tab, setTab] = useState('when');
+  const [hot, setHot] = useState(false);
+  const groups = paletteGroups(attach);
+  const tabs = [['when', '当…时'], ['if', '如果…'], ['do', '做什么']];
+  const start = (item) => (ev) => {
+    drag = { src: 'palette', kind: item.kind, key: item.key };
+    ev.dataTransfer.effectAllowed = 'copy';
+    ev.dataTransfer.setData('text/plain', item.text);
+    document.body.classList.add('bk-dragging');
+  };
+  const list = groups[tab];
+  return html`<div class=${`bk-palette${hot ? ' trash' : ''}`}
+      onDragOver=${(ev) => { if (drag?.src === 'canvas') { ev.preventDefault(); setHot(true); } }}
+      onDragLeave=${() => setHot(false)}
+      onDrop=${(ev) => { ev.preventDefault(); setHot(false); onTrash(); }}>
+    <div class="bk-tabs" role="tablist">
+      ${tabs.map(([k, label]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${label}</button>`)}
+    </div>
+    <div class="bk-palette-list">
+      ${tab === 'do' && html`<div class="bk-group">
+        <div class="blk blk-ifp" draggable="true" title="满足条件时才做里面的动作，可以套几层"
+          onDragStart=${start({ kind: 'do', key: 'if', text: '如果…就…' })} onDragEnd=${dragEnd}
+          onClick=${() => onPick({ kind: 'do', key: 'if' })}>如果 ◇ 就…</div>
+      </div>`}
+      ${['battle', 'prep', 'both'].map((side) => list[side].length > 0 && html`<div class="bk-group">
+        <div class="bk-group-title">${SIDE_LABEL[side]}</div>
+        ${list[side].map((item) => html`<div class=${`blk ${blockClass(item.kind, side)}`} draggable="true" title=${item.hint ?? ''}
+          onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`)}
+      </div>`)}
+    </div>
+    <div class="bk-trash-tip muted small">${hot ? '松开就删除' : '把画布上的积木拖回这里就删除'}</div>
+  </div>`;
+}
+
+function dragEnd() {
+  drag = null;
+  document.body.classList.remove('bk-dragging');
+  for (const el of document.querySelectorAll('.bk-hot')) el.classList.remove('bk-hot');
+}
+
+const blockClass = (kind, side) => (kind === 'when' ? `blk-hat ${side}` : kind === 'if' ? 'blk-cond' : `blk-act ${side}`);
+
+// ---- 参数输入 ----
+
+/** 数字框。正在输入时保存完成引起的重画不能把没输完的数字改回去，所以输入中的文字放在自己这里。 */
+function NumberField({ value, pct, min, max, step, onChange, label }) {
+  const [draft, setDraft] = useState(null);
+  const commit = (ev) => {
+    const v = parsed(ev.currentTarget.value, pct);
+    setDraft(null);
+    if (Number.isFinite(v) && ev.currentTarget.value !== '' && v !== value) onChange(v);
+  };
+  return html`<span class="bk-numwrap"><input class="bk-num" type="number" aria-label=${label ?? '数值'} value=${draft ?? shown(value, pct)}
+    min=${min != null ? shown(min, pct) : undefined} max=${max != null ? shown(max, pct) : undefined} step=${step ?? 'any'}
+    onInput=${(ev) => setDraft(ev.currentTarget.value)} onChange=${commit} onBlur=${() => setDraft(null)}
+    onKeyDown=${(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }} />${pct ? '%' : ''}</span>`;
+}
+
+function Select({ value, options, onChange, label }) {
+  return html`<select class="bk-sel" aria-label=${label ?? ''} value=${value} onChange=${(ev) => onChange(ev.currentTarget.value)}>
+    ${!options.some(([k]) => k === value) && html`<option value=${value}>${value ? `（${value}）` : '选择…'}</option>`}
+    ${options.map(([k, v]) => html`<option value=${k}>${v}</option>`)}
+  </select>`;
+}
+
+/** 数值：一个数，展开后可以加「受层数影响」「按数量」「上限」「精锐时」。 */
+function ValueField({ value, pct, ctx, onChange, label }) {
+  const v = normalizeValue(value);
+  const [open, setOpen] = useState(false);
+  const fancy = !!(v.layer || v.per || v.max || v.elite != null);
+  const set = (patch) => {
+    const next = { ...v, ...patch };
+    for (const k of Object.keys(patch)) if (patch[k] == null) delete next[k];
+    onChange(next);
+  };
+  const bondOpts = bondOptions(ctx);
+  return html`<span class="bk-value">
+    <${NumberField} value=${v.n} pct=${pct} label=${label} onChange=${(n) => set({ n })} />
+    <button class=${`bk-more${fancy ? ' on' : ''}`} title="受层数影响、按数量、上限" aria-expanded=${open} onClick=${() => setOpen(!open)}>${fancy ? '＋…' : '⋯'}</button>
+    ${open && html`<span class="bk-pop" onPointerDown=${(ev) => ev.stopPropagation()}>
+      <label class="bk-pop-row"><input type="checkbox" checked=${!!v.layer} onChange=${(ev) => set({ layer: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1, bond: 'this' } : null })} />受层数影响</label>
+      ${v.layer && html`<span class="bk-pop-row sub">
+        <${Select} value=${v.layer.bond} options=${bondOpts} label="哪个盟约的层数" onChange=${(bond) => set({ layer: { ...v.layer, bond } })} />
+        每 <${NumberField} value=${v.layer.every} min=${1} step=${1} label="每几层" onChange=${(every) => set({ layer: { ...v.layer, every: Math.max(1, Math.trunc(every)) } })} /> 层再
+        <${NumberField} value=${v.layer.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ layer: { ...v.layer, add } })} />
+      </span>`}
+      <label class="bk-pop-row"><input type="checkbox" checked=${!!v.per} onChange=${(ev) => set({ per: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, what: 'members' } : null })} />按数量</label>
+      ${v.per && html`<span class="bk-pop-row sub">
+        <${Select} value=${v.per.what} options=${Object.entries(VALUE_PER).map(([k, x]) => [k, x.label])} label="数什么" onChange=${(what) => set({ per: { ...v.per, what } })} />
+        每 <${NumberField} value=${v.per.every ?? 1} min=${1} step=${1} label="每几个" onChange=${(every) => set({ per: { ...v.per, every: Math.max(1, Math.trunc(every)) } })} /> 个再
+        <${NumberField} value=${v.per.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ per: { ...v.per, add } })} />
+      </span>`}
+      <span class="bk-pop-row">至多 <${NumberField} value=${v.max ?? 0} pct=${pct} min=${0} label="上限" onChange=${(max) => set({ max: max || null })} /><span class="muted small">0 是不限</span></span>
+      ${ctx.attach === 'trait' && html`<label class="bk-pop-row"><input type="checkbox" checked=${v.elite != null} onChange=${(ev) => set({ elite: ev.currentTarget.checked ? v.n : null })} />精锐时改为</label>`}
+      ${ctx.attach === 'trait' && v.elite != null && html`<span class="bk-pop-row sub"><${NumberField} value=${v.elite} pct=${pct} label="精锐时的数值" onChange=${(elite) => set({ elite })} /></span>`}
+      <button class="small" onClick=${() => setOpen(false)}>完成</button>
+    </span>`}
+  </span>`;
+}
+
+function bondOptions(ctx) {
+  const out = ATTACH_TIERED.has(ctx.attach) ? [['this', `本盟约（${ctx.names.thisBond}）`]] : [];
+  for (const b of ctx.bonds ?? []) out.push([b.id, b.name]);
+  return out;
+}
+
+function whoOptions(ctx, { subject = false } = {}) {
+  return Object.entries(WHO)
+    .filter(([, w]) => (w.side === 'both' || w.side === ctx.side) && (!subject || w.subject))
+    .map(([k, w]) => [k, w.label]);
+}
+
+/** 一个参数的输入框。 */
+function Field({ def, k, obj, ctx, onPatch }) {
+  const v = obj[k];
+  const set = (x) => onPatch({ [k]: x });
+  switch (def.type) {
+    case 'int': return html`<${NumberField} value=${v} min=${def.min} max=${def.max} step=${1} label=${labelOf(obj, k)} onChange=${(x) => set(Math.trunc(x))} />`;
+    case 'num': case 'sec': return html`<${NumberField} value=${v} min=${def.min} max=${def.max} label=${labelOf(obj, k)} onChange=${set} />`;
+    case 'pct': return html`<${NumberField} value=${v} pct=${true} min=${def.min} max=${def.max} label=${labelOf(obj, k)} onChange=${set} />`;
+    case 'value': return html`<${ValueField} value=${v} pct=${isPct(obj, k)} ctx=${ctx} label=${labelOf(obj, k)} onChange=${set} />`;
+    case 'who': {
+      const pick = html`<${Select} value=${v} options=${whoOptions(ctx, { subject: def.subject })} label="对谁" onChange=${set} />`;
+      if (v !== 'summons' || def.subject) return pick;
+      return html`${pick}<${TokenPick} value=${obj.token ?? ''} ctx=${ctx} onChange=${(token) => onPatch({ token })} />`;
+    }
+    case 'stat': return html`<${Select} value=${v} label="属性" options=${Object.entries(STATS).map(([s, x]) => [s, x.label])}
+      onChange=${(stat) => onPatch({ stat, ...(STATS[stat].pct !== STATS[v]?.pct ? { value: normalizeValue(STATS[stat].pct ? 0.1 : 10) } : {}) })} />`;
+    case 'status': return html`<${Select} value=${v} label="状态" options=${Object.entries(STATUSES)} onChange=${set} />`;
+    case 'dmg': return html`<${Select} value=${v} label="伤害类型" options=${Object.entries(DAMAGE)} onChange=${set} />`;
+    case 'enum': return html`<${Select} value=${v} label=${labelOf(obj, k)} options=${Object.entries(def.options)} onChange=${set} />`;
+    case 'bond': {
+      if (!def.many) return html`<${Select} value=${v} label="盟约" options=${bondOptions(ctx)} onChange=${set} />`;
+      const list = Array.isArray(v) ? v : [];
+      const name = (id) => bondOptions(ctx).find(([b]) => b === id)?.[1] ?? id;
+      return html`<span class="bk-chips">
+        ${list.map((id) => html`<span class="bk-chip">${name(id)}<button aria-label=${`去掉${name(id)}`} onClick=${() => set(list.filter((x) => x !== id))}>×</button></span>`)}
+        ${list.length < 4 && html`<select class="bk-sel" aria-label="加一个盟约" value="" onChange=${(ev) => { const id = ev.currentTarget.value; if (id) set([...list, id]); }}>
+          <option value="">＋盟约</option>
+          ${bondOptions(ctx).filter(([b]) => !list.includes(b)).map(([b, n]) => html`<option value=${b}>${n}</option>`)}
+        </select>`}
+      </span>`;
+    }
+    case 'item': return html`<${Select} value=${v} label="装备" options=${(ctx.items ?? []).map((i) => [i.id, `${i.tier ?? '?'}阶 · ${i.name}`])} onChange=${set} />`;
+    case 'chess': return html`<${Select} value=${v} label="干员" options=${(ctx.chess ?? []).map((c) => [c.id, c.name])} onChange=${set} />`;
+    case 'token': return html`<${TokenPick} value=${v} ctx=${ctx} onChange=${set} />`;
+    case 'text': return html`<${TextField} value=${v} onChange=${set} />`;
+    default: return null;
+  }
+}
+
+function TextField({ value, onChange }) {
+  const [draft, setDraft] = useState(null);
+  return html`<input class="bk-text" aria-label="文字" value=${draft ?? value} onInput=${(ev) => setDraft(ev.currentTarget.value)}
+    onChange=${(ev) => { setDraft(null); onChange(ev.currentTarget.value); }} onBlur=${() => setDraft(null)} />`;
+}
+
+function TokenPick({ value, ctx, onChange }) {
+  const list = ctx.summons ?? [];
+  return html`<span class="bk-token">
+    <select class="bk-sel" aria-label="召唤物" value=${value} onChange=${async (ev) => {
+      const k = ev.currentTarget.value;
+      if (k === '__new') {
+        ev.currentTarget.value = value;
+        const key = await ctx.createSummon?.();
+        if (key) { onChange(key); ctx.openSummon?.(key); }
+      } else onChange(k);
+    }}>
+      ${!list.some((s) => s.key === value) && html`<option value=${value}>选择召唤物…</option>`}
+      ${list.map((s) => html`<option value=${s.key}>${s.name}</option>`)}
+      ${ctx.createSummon && html`<option value="__new">＋ 新建召唤物…</option>`}
+    </select>
+    ${list.some((s) => s.key === value) && ctx.openSummon && html`<button class="bk-link" onClick=${() => ctx.openSummon(value)}>编辑</button>`}
+  </span>`;
+}
+
+/** 积木上的句子：{参数} 的地方换成输入框，句子里没有的参数放在后面。 */
+function Sentence({ text, defs, obj, ctx, onPatch }) {
+  const used = new Set();
+  const parts = text.split(/(\{\w+\})/).filter(Boolean).map((p) => {
+    const m = /^\{(\w+)\}$/.exec(p);
+    if (!m) return html`<span class="bk-word">${p}</span>`;
+    const def = defs[m[1]];
+    if (!def) return null;
+    used.add(m[1]);
+    return html`<${Field} def=${def} k=${m[1]} obj=${obj} ctx=${ctx} onPatch=${onPatch} />`;
+  });
+  const visible = (def) => !def.when || Object.entries(def.when).every(([wk, wv]) => obj[wk] === wv);
+  const extra = Object.entries(defs).filter(([k, def]) => !used.has(k) && visible(def));
+  return html`${parts}${extra.length > 0 && html`<span class="bk-extra">
+    ${extra.map(([k, def]) => html`<span class="bk-extra-item" title=${def.hint ?? ''}>${EXTRA_LABEL[k] ? html`<span class="bk-word small">${EXTRA_LABEL[k]}</span>` : ''}<${Field} def=${def} k=${k} obj=${obj} ctx=${ctx} onPatch=${onPatch} /></span>`)}
+  </span>`}`;
+}
+
+// ---- 画布上的积木 ----
+
+/** 能接住拖过来的东西的地方。accept(drag) 为真时高亮，松开时调用 onDrop。 */
+function dropProps(accept, onDrop) {
+  return {
+    onDragOver: (ev) => {
+      if (!drag || !accept(drag)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.currentTarget.classList.add('bk-hot');
+    },
+    onDragLeave: (ev) => ev.currentTarget.classList.remove('bk-hot'),
+    onDrop: (ev) => {
+      if (!drag || !accept(drag)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ev.currentTarget.classList.remove('bk-hot');
+      onDrop(drag);
+      dragEnd();
+    },
+  };
+}
+
+function dragProps(payload) {
+  return {
+    draggable: true,
+    onPointerDown: (ev) => { pressedField = !!ev.target.closest('input, select, textarea, button, .bk-pop'); },
+    onDragStart: (ev) => {
+      if (pressedField) { ev.preventDefault(); return; }
+      ev.stopPropagation();
+      const box = ev.currentTarget.getBoundingClientRect();
+      drag = { src: 'canvas', ...payload, dx: ev.clientX - box.left, dy: ev.clientY - box.top };
+      ev.dataTransfer.effectAllowed = 'move';
+      ev.dataTransfer.setData('text/plain', payload.kind);
+      document.body.classList.add('bk-dragging');
+    },
+    onDragEnd: dragEnd,
+  };
+}
+
+const isStepDrag = (d) => (d.src === 'palette' && d.kind === 'do') || (d.src === 'canvas' && d.kind === 'step');
+const isCondDrag = (d) => (d.src === 'palette' && d.kind === 'if') || (d.src === 'canvas' && d.kind === 'cond');
+
+function Gap({ rule, parent, index, ops, label }) {
+  return html`<div class=${label ? 'bk-gap bk-empty' : 'bk-gap'} ...${dropProps(isStepDrag, (d) => ops.dropStep(d, { rule, parent, index }))}>${label ?? ''}</div>`;
+}
+
+function Steps({ rule, parent, steps, ops, ctx }) {
+  if (!steps.length) return html`<div class="bk-steps"><${Gap} rule=${rule.id} parent=${parent} index=${0} ops=${ops} label="把动作拖到这里" /></div>`;
+  return html`<div class="bk-steps">
+    <${Gap} rule=${rule.id} parent=${parent} index=${0} ops=${ops} />
+    ${steps.map((s, i) => {
+      const path = [...parent, i];
+      return html`${s.t === 'if'
+        ? html`<${IfBlock} rule=${rule} path=${path} step=${s} ops=${ops} ctx=${ctx} />`
+        : html`<${ActBlock} rule=${rule} path=${path} step=${s} ops=${ops} ctx=${ctx} />`}
+        <${Gap} rule=${rule.id} parent=${parent} index=${i + 1} ops=${ops} />`;
+    })}
+  </div>`;
+}
+
+function ActBlock({ rule, path, step, ops, ctx }) {
+  const def = ACTIONS[step.t];
+  const text = BLOCK_TEXT[step.t] ?? def.text;
+  const side = def.side === 'both' ? ctx.side : def.side;
+  const wrong = def.side !== 'both' && def.side !== ctx.side;
+  return html`<div class=${`blk blk-act ${side}${wrong ? ' wrong' : ''}`} title=${def.hint ?? ''} ...${dragProps({ kind: 'step', rule: rule.id, path })}>
+    <${Sentence} text=${text} defs=${def.params ?? {}} obj=${step} ctx=${ctx} onPatch=${(p) => ops.patchStep({ rule: rule.id, path }, p)} />
+    <button class="bk-x" aria-label="删除这块" onClick=${() => ops.removeStep({ rule: rule.id, path })}>×</button>
+  </div>`;
+}
+
+function CondBlock({ cond, at, ops, ctx }) {
+  const def = CONDITIONS[cond.t];
+  const wrong = def.side !== 'both' && def.side !== ctx.side;
+  return html`<span class=${`blk blk-cond${wrong ? ' wrong' : ''}`} ...${dragProps({ kind: 'cond', at })}>
+    <${Sentence} text=${def.text} defs=${def.params ?? {}} obj=${cond} ctx=${ctx} onPatch=${(p) => ops.patchCond(at, p)} />
+    <button class="bk-x" aria-label="删除这个条件" onClick=${() => ops.removeCond(at)}>×</button>
+  </span>`;
+}
+
+function IfBlock({ rule, path, step, ops, ctx }) {
+  const at = { rule: rule.id, path };
+  return html`<div class="blk-c" ...${dragProps({ kind: 'step', rule: rule.id, path })}>
+    <div class="blk-c-top" ...${dropProps(isCondDrag, (d) => ops.dropCond(d, at))}>
+      <span class="bk-word">如果</span>
+      <${CondBlock} cond=${step.cond} at=${at} ops=${ops} ctx=${ctx} />
+      <span class="bk-word">就</span>
+      <button class="bk-x" aria-label="删除这个「如果」块和里面的动作" onClick=${() => ops.removeStep(at)}>×</button>
+    </div>
+    <div class="blk-c-body"><${Steps} rule=${rule} parent=${path} steps=${step.do} ops=${ops} ctx=${ctx} /></div>
+    <div class="blk-c-foot"></div>
+  </div>`;
+}
+
+function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
+  const tdef = TRIGGERS[rule.when.t];
+  const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', subject: true } } : {}) };
+  const tiered = ATTACH_TIERED.has(ctx.attach);
+  const limits = tdef.side === 'battle' ? [['perBattle', '每场战斗至多几次'], ['cooldown', '冷却（秒）']] : [['perRound', '每回合至多几次']];
+  const hatText = rule.when.t === 'always' ? '一直（常驻）' : tdef.text;
+  return html`<div class=${`bk-stack${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
+      onPointerDown=${() => onSelect(rule.id)}>
+    <div class=${`blk blk-hat ${tdef.side}`} title=${tdef.hint ?? '拖这里移动整条效果'} ...${dragProps({ kind: 'rule', rule: rule.id })}
+      ...${dropProps((d) => d.src === 'palette' && d.kind === 'when', (d) => ops.setTrigger(rule.id, d.key))}>
+      ${tiered && html`<select class="bk-sel bk-tier" aria-label="第几档" value=${rule.tier ?? 1} onChange=${(ev) => ops.patchRule(rule.id, { tier: Number(ev.currentTarget.value) })}>
+        ${(ctx.thresholds.length ? ctx.thresholds : [0]).map((n, i) => html`<option value=${i + 1}>第${i + 1}档${n ? `（${n}人）` : ''}</option>`)}
+      </select>`}
+      ${rule.when.t !== 'always' && html`<span class="bk-when">当</span>`}
+      <${Sentence} text=${hatText} defs=${whenDefs} obj=${rule.when} ctx=${ctx} onPatch=${(p) => ops.patchTrigger(rule.id, p)} />
+      <button class="bk-x" aria-label="删除整条效果" onClick=${() => ops.removeRule(rule.id)}>×</button>
+    </div>
+    <div class=${`bk-conds${rule.if.length ? '' : ' empty'}`} ...${dropProps(isCondDrag, (d) => ops.dropCond(d, { rule: rule.id, path: null }))}>
+      ${rule.if.length > 0 && html`<span class="bk-word">如果</span>`}
+      ${rule.if.map((c, i) => html`${i > 0 && html`<span class="bk-word">且</span>`}<${CondBlock} cond=${c} at=${{ rule: rule.id, path: null, i }} ops=${ops} ctx=${ctx} />`)}
+      ${rule.if.length === 0 && html`<span class="bk-cond-tip">＋ 条件拖到这里</span>`}
+    </div>
+    <${Steps} rule=${rule} parent=${[]} steps=${rule.do} ops=${ops} ctx=${ctx} />
+    <div class="bk-foot">
+      <div class="bk-read">${ruleText(rule, ctx.names)}</div>
+      ${check.problems.map((m) => html`<div class="bk-problem">问题：${m}</div>`)}
+      ${check.warnings.map((m) => html`<div class="bk-warning">提示：${m}</div>`)}
+      <details class="bk-limit">
+        <summary>${rule.limit ? '有次数限制' : '次数限制'}</summary>
+        ${limits.map(([k, label]) => html`<label class="bk-limit-row">${label}
+          <input class="bk-num" type="number" min="0" value=${rule.limit?.[k] ?? 0}
+            onChange=${(ev) => { const lim = { ...(rule.limit ?? {}), [k]: Math.max(0, Number(ev.currentTarget.value) || 0) }; if (!lim[k]) delete lim[k]; ops.patchRule(rule.id, { limit: Object.keys(lim).length ? lim : undefined }); }} />
+          <span class="muted small">0 是不限</span></label>`)}
+      </details>
+    </div>
+  </div>`;
+}
+
+// ---- 整个编辑器 ----
+
+/**
+ * @param {{ rules: any[], setRules: (rules: any[]) => void, attach: 'bond'|'addon'|'trait'|'band', thresholds?: number[],
+ *   names: { thisBond: string, bond?: (id: string) => string, item?: (id: string) => string, chess?: (id: string) => string, token?: (k: string) => string },
+ *   bonds?: { id: string, name: string }[], items?: any[], chess?: { id: string, name: string }[],
+ *   summons?: { key: string, name: string }[], createSummon?: () => Promise<string>, openSummon?: (key: string) => void, diy?: boolean }} props
+ */
+export function BlockEditor(props) {
+  const { setRules, attach, thresholds = [] } = props;
+  const [rules, setLocal] = useState(props.rules ?? []);
+  const [selected, setSelected] = useState(null);
+  const [auto, setAuto] = useState({});
+  const [height, setHeight] = useState(360);
+  const [note, setNote] = useState(null);
+  const canvasRef = useRef(null);
+  // 服务器传回来的（规整过的）为准，但还有没存完的改动时不用：先发出去的那次保存的结果会盖掉后来的改动
+  const pending = useRef(0);
+  const incoming = JSON.stringify(props.rules ?? []);
+  useEffect(() => { if (pending.current === 0) setLocal(props.rules ?? []); }, [incoming]);
+
+  const commit = (next, why) => {
+    if (next === rules) {
+      if (why) setNote(why);
+      return;
+    }
+    setNote(null);
+    const clean = normalizeRules(next);
+    setLocal(clean);
+    pending.current += 1;
+    Promise.resolve(setRules(clean)).finally(() => { pending.current -= 1; });
+  };
+  const tierOf = () => (ATTACH_TIERED.has(attach) ? 1 : undefined);
+  const sideOfRule = (id) => TRIGGERS[rules.find((r) => r.id === id)?.when.t]?.side ?? 'battle';
+  const tooMany = `一处最多 ${RULE_LIMITS.rules} 条效果、每条最多 ${RULE_LIMITS.steps} 个动作、「如果」最多套 ${RULE_LIMITS.depth} 层。`;
+
+  const ops = {
+    patchRule: (id, patch) => commit(E.patchRule(rules, id, patch)),
+    removeRule: (id) => commit(E.removeRule(rules, id)),
+    setTrigger: (id, key) => commit(E.setTrigger(rules, id, key)),
+    patchTrigger: (id, patch) => commit(E.patchTrigger(rules, id, patch)),
+    patchStep: (at, patch) => commit(E.patchStep(rules, at, patch)),
+    removeStep: (at) => commit(E.removeStep(rules, at)),
+    patchCond: (at, patch) => commit(E.patchCond(rules, at, patch)),
+    removeCond: (at) => commit(E.removeCond(rules, at)),
+    dropStep: (d, to) => {
+      if (d.src === 'palette') commit(E.putStep(rules, to, E.makeStep(d.key, sideOfRule(to.rule))), tooMany);
+      else commit(E.moveStep(rules, { rule: d.rule, path: d.path }, to), tooMany);
+    },
+    dropCond: (d, to) => {
+      if (d.src === 'palette') commit(E.putCond(rules, to, defaults('if', d.key)), tooMany);
+      else commit(E.moveCond(rules, d.at, to), tooMany);
+    },
+  };
+
+  // 拖到画布空白处
+  const dropCanvas = (ev) => {
+    const d = drag;
+    if (!d) return;
+    ev.preventDefault();
+    const box = canvasRef.current.getBoundingClientRect();
+    const at = { x: ev.clientX - box.left + canvasRef.current.scrollLeft - (d.dx ?? 16), y: ev.clientY - box.top + canvasRef.current.scrollTop - (d.dy ?? 12) };
+    dragEnd();
+    if (d.src === 'canvas' && d.kind === 'rule') return commit(E.patchRule(rules, d.rule, { at: { x: Math.max(0, at.x), y: Math.max(0, at.y) } }));
+    if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: d.key, tier: tierOf(), at })), tooMany);
+    if (d.src === 'palette' && d.kind === 'do') {
+      const side = d.key === 'if' ? 'battle' : ACTIONS[d.key].side === 'prep' ? 'prep' : 'battle';
+      return commit(E.addRule(rules, E.makeRule(rules, { when: E.defaultTrigger(side), tier: tierOf(), at, step: E.makeStep(d.key, side) })), tooMany);
+    }
+    if (d.src === 'palette' && d.kind === 'if') return commit(E.addRule(rules, E.makeRule(rules, { when: 'always', tier: tierOf(), at, cond: defaults('if', d.key) })), tooMany);
+    if (d.src === 'canvas' && d.kind === 'step') {
+      // 动作拖出来单独成一条：沿用原来那条的触发和档位
+      const from = rules.find((r) => r.id === d.rule);
+      const step = E.getStep(rules, d);
+      if (!from || !step) return;
+      const next = E.removeStep(rules, d);
+      return commit(E.addRule(next, E.makeRule(next, { when: from.when, tier: from.tier, at, step })), tooMany);
+    }
+  };
+  const trash = () => {
+    const d = drag;
+    dragEnd();
+    if (!d || d.src !== 'canvas') return;
+    if (d.kind === 'rule') commit(E.removeRule(rules, d.rule));
+    else if (d.kind === 'step') commit(E.removeStep(rules, d));
+    else if (d.kind === 'cond') commit(E.removeCond(rules, d.at));
+  };
+  // 点左边的积木：加到选中的那条效果里，没有选中时新起一条
+  const pick = (item) => {
+    const target = rules.find((r) => r.id === selected);
+    if (item.kind === 'when') {
+      const r = E.makeRule(rules, { when: item.key, tier: target?.tier ?? tierOf() });
+      setSelected(r.id);
+      return commit(E.addRule(rules, r), tooMany);
+    }
+    if (item.kind === 'if') {
+      if (target) return commit(E.putCond(rules, { rule: target.id, path: null }, defaults('if', item.key)), tooMany);
+      const r = E.makeRule(rules, { when: 'always', tier: tierOf(), cond: defaults('if', item.key) });
+      setSelected(r.id);
+      return commit(E.addRule(rules, r), tooMany);
+    }
+    const side = item.key === 'if' ? null : ACTIONS[item.key].side;
+    if (target && (!side || side === 'both' || side === sideOfRule(target.id))) {
+      return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, E.makeStep(item.key, sideOfRule(target.id))), tooMany);
+    }
+    const s = side === 'prep' ? 'prep' : 'battle';
+    const r = E.makeRule(rules, { when: E.defaultTrigger(s), tier: target?.tier ?? tierOf(), step: E.makeStep(item.key, s) });
+    setSelected(r.id);
+    commit(E.addRule(rules, r), tooMany);
+  };
+  // 整理：按档位排成一列，记下位置
+  const tidy = () => {
+    const el = canvasRef.current;
+    const heightOf = (id) => el.querySelector(`[data-rule="${CSS.escape(id)}"]`)?.offsetHeight ?? 120;
+    const order = [...rules].sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1));
+    let y = 16;
+    let next = rules;
+    for (const r of order) {
+      next = E.patchRule(next, r.id, { at: { x: 16, y } });
+      y += heightOf(r.id) + 20;
+    }
+    commit(next);
+  };
+
+  // 没有位置的效果（新点出来的、AI 写的、从说明读出来的）排在已摆好的下面
+  useLayoutEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const box = (id) => el.querySelector(`[data-rule="${CSS.escape(id)}"]`);
+    let bottom = 16;
+    for (const r of rules) if (r.at) bottom = Math.max(bottom, r.at.y + (box(r.id)?.offsetHeight ?? 0) + 20);
+    const next = {};
+    for (const r of [...rules].filter((x) => !x.at).sort((a, b) => (a.tier ?? 1) - (b.tier ?? 1))) {
+      next[r.id] = { x: 16, y: bottom };
+      bottom += (box(r.id)?.offsetHeight ?? 120) + 20;
+    }
+    const h = Math.max(360, bottom + 140);
+    if (JSON.stringify(next) !== JSON.stringify(auto)) setAuto(next);
+    if (h !== height) setHeight(h);
+  });
+
+  const ctxBase = {
+    attach, thresholds, bonds: props.bonds, items: props.items, chess: props.chess, summons: props.summons,
+    createSummon: props.createSummon, openSummon: props.openSummon,
+    names: { thisBond: props.names?.thisBond ?? '本盟约', bond: props.names?.bond ?? ((id) => props.bonds?.find((b) => b.id === id)?.name ?? id),
+      item: props.names?.item ?? ((id) => props.items?.find((i) => i.id === id)?.name ?? id),
+      chess: props.names?.chess ?? ((id) => props.chess?.find((c) => c.id === id)?.name ?? id),
+      token: props.names?.token ?? ((k) => props.summons?.find((s) => s.key === k)?.name ?? k) },
+  };
+  const tokens = new Set((props.summons ?? []).map((s) => s.key));
+  return html`<div class="bk-editor">
+    <${Palette} attach=${attach} onPick=${pick} onTrash=${trash} />
+    <div class="bk-main">
+      <div class="bk-toolbar">
+        <span class="muted small">${rules.length ? `${rules.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}</span>
+        ${note && html`<span class="bk-note">${note}</span>`}
+        ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
+      </div>
+      <div class="bk-canvas" ref=${canvasRef} style=${`height:${height}px`}
+        onDragOver=${(ev) => { if (drag) ev.preventDefault(); }} onDrop=${dropCanvas}
+        onPointerDown=${(ev) => { if (ev.target === ev.currentTarget) setSelected(null); }}>
+        ${rules.map((r) => {
+          const ctx = { ...ctxBase, side: TRIGGERS[r.when.t].side };
+          const check = checkRule(r, { attach, tiers: thresholds.length || undefined, tokens, diy: props.diy });
+          return html`<${Stack} key=${r.id} rule=${r} pos=${r.at ?? auto[r.id] ?? { x: 16, y: 16 }} ops=${ops} ctx=${ctx}
+            selected=${selected === r.id} onSelect=${setSelected} check=${check} />`;
+        })}
+      </div>
+    </div>
+  </div>`;
+}

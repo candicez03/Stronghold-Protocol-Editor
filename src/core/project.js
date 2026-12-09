@@ -6,7 +6,8 @@ import { KIND_OF_TABLE } from './kinds.js';
 import { numericFields, descriptionPaths, getAt, pathKey } from './fields.js';
 import { replaceLiteral } from './desc.js';
 
-export const PROJECT_FORMAT = 1;
+// 2：1.0.0 起效果用积木写（rules）。更早的工程不迁移，打开编辑器时挪到 projects/_old/
+export const PROJECT_FORMAT = 2;
 export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
 /** 插件许可证的默认值，和原版插件模板一样。作者可以在工程设置里改。 */
 export const DEFAULT_LICENSE = 'CC-BY-4.0';

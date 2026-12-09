@@ -11,7 +11,7 @@ import { openInstall } from '../src/server/install.js';
 import { buildPlugin, writePlugin, ExportError, fsReason } from '../src/server/exporter.js';
 import { ProjectStore } from '../src/server/projects.js';
 import { GameServer } from '../src/server/gameServer.js';
-import { setNumber, parseAuthors } from '../src/core/project.js';
+import { setNumber, parseAuthors, PROJECT_FORMAT } from '../src/core/project.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 let tmp;
@@ -38,16 +38,23 @@ async function editorFor(gameDir, dataName) {
   return { editor, call };
 }
 
-test('工程文件：坏掉的、格式不认识的列出来但不删，其他工程照常显示', async () => {
+test('工程文件：坏掉的、格式不认识的列出来但不删，旧格式挪到 _old，其他工程照常显示', async () => {
   const store = new ProjectStore(path.join(tmp, 'data-broken'));
   const good = store.create({ name: '好的', gameVersion: 'demo@B' });
-  fs.writeFileSync(path.join(store.dir, 'aaaa0001.json'), '{"format": 1, "id": "aaaa0001", "name": "写了一半');
+  fs.writeFileSync(path.join(store.dir, 'aaaa0001.json'), `{"format": ${PROJECT_FORMAT}, "id": "aaaa0001", "name": "写了一半`);
   fs.writeFileSync(path.join(store.dir, 'aaaa0002.json'), JSON.stringify({ format: 99, id: 'aaaa0002' }));
-  fs.writeFileSync(path.join(store.dir, 'aaaa0003.json'), JSON.stringify({ format: 1, id: 'aaaa0003', name: '没有改动清单' }));
+  fs.writeFileSync(path.join(store.dir, 'aaaa0003.json'), JSON.stringify({ format: PROJECT_FORMAT, id: 'aaaa0003', name: '没有改动清单' }));
+  fs.writeFileSync(path.join(store.dir, 'aaaa0004.json'), JSON.stringify({ format: 1, id: 'aaaa0004', name: '旧工程', changes: [] }));
   fs.writeFileSync(path.join(store.dir, 'notes.txt'), '不是工程');
-  const { projects, broken } = store.scan();
+  const { projects, broken, retired } = store.scan();
   assert.deepEqual(projects.map((p) => p.id), [good.id]);
   assert.deepEqual(broken.map((b) => b.file).sort(), ['aaaa0001.json', 'aaaa0002.json', 'aaaa0003.json']);
+  // 1.0.0 以前的工程不迁移：挪走，不删
+  assert.deepEqual(retired, ['旧工程']);
+  assert.ok(fs.existsSync(path.join(store.dir, '_old', 'aaaa0004.json')));
+  assert.ok(!fs.existsSync(path.join(store.dir, 'aaaa0004.json')));
+  assert.deepEqual(store.scan().retired, []);
+  assert.deepEqual(store.retired, ['旧工程']);
   assert.match(broken.find((b) => b.file === 'aaaa0001.json').reason, /不是完整的 JSON/);
   assert.match(broken.find((b) => b.file === 'aaaa0002.json').reason, /格式 99/);
   assert.ok(fs.existsSync(path.join(store.dir, 'aaaa0001.json')), '坏文件没有被删');

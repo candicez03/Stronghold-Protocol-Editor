@@ -236,6 +236,11 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
               </li>`,
             )}
           </ul>`}
+        ${state.retiredProjects &&
+        html`<div class="warn-box small">
+          <strong>1.0.0 改用积木写效果，以前的 ${state.retiredProjects.names.length} 个工程不再打开</strong>：${state.retiredProjects.names.join('、')}。
+          文件没有删除，挪到了 <code>${state.retiredProjects.dir}</code>。导出过的插件不受影响，可以照常使用。
+        </div>`}
         ${state.brokenProjects &&
         html`<div class="warn-box small">
           <strong>有 ${state.brokenProjects.files.length} 个工程文件读不了</strong>，没有显示在上面。文件还在，编辑器没有删除它们：

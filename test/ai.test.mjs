@@ -134,10 +134,12 @@ test('接受提案：新建召唤物、替换盟约的效果；盟约删掉后�
   const next = applyProposal(p, proposal);
   assert.equal(next.summons.length, 1);
   assert.equal(next.summons[0].name, '冰淇淋机');
-  const effects = next.bonds[0].effects;
-  assert.deepEqual(effects.map((e) => e.kind), ['stat', 'summon', 'coldWind']);
-  assert.equal(effects[1].summon, next.summons[0].key);
-  assert.equal(effects[1].newSummon, undefined);
+  // 接受后存成积木（编辑界面是积木）
+  const rules = next.bonds[0].rules;
+  assert.deepEqual(next.bonds[0].effects, []);
+  assert.deepEqual(rules.map((r) => r.do[0].t), ['buff', 'summon', 'wind']);
+  assert.equal(rules[1].do[0].token, next.summons[0].key);
+  assert.equal(JSON.stringify(rules).includes('newSummon'), false);
   assert.deepEqual(checkBond(next.bonds[0], { ...checkCtx, summons: next.summons }).problems.filter((x) => x.section === 'effects'), []);
   assert.throws(() => applyProposal({ ...p, bonds: [] }, proposal), /已经删掉/);
 });
@@ -214,7 +216,7 @@ test('接口：任务包 → 粘贴回答 → 待批准 → 接受；直接调�
     assert.equal(accepted.state.project.pending, 0);
     assert.equal(accepted.rows[0].status, 'accepted');
     const after = await call('GET', `newbond?key=${key}`);
-    assert.deepEqual(after.bond.effects.map((e) => e.kind), ['stat', 'summon', 'coldWind']);
+    assert.deepEqual(after.bond.rules.map((r) => r.do[0].t), ['buff', 'summon', 'wind']);
     assert.equal(after.summons[0].name, '冰淇淋机');
     await assert.rejects(call('POST', 'proposals/accept', { id: good.proposal.id }), (e) => e.status === 404);
 

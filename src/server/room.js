@@ -169,11 +169,14 @@ export class Room {
    * @param {{ dataDir: string, gamePort: number, log?: (line: string) => void,
    *   settings: { get: () => any, set: (next: any) => void },
    *   secrets?: { encrypt: (s: string) => string, decrypt: (s: string) => string } | null,
-   *   toolbox?: ToolBox, gateway?: Gateway, lanPort?: number, dnsWait?: typeof waitForDns, route?: ConstructorParameters<typeof Gateway>[0]['route'] }} o
-   *   settings：存在编辑器 config.json 里的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时换掉等 DNS；route：房客页
+   *   toolbox?: ToolBox, gateway?: Gateway, lanPort?: number, dnsWait?: typeof waitForDns, route?: ConstructorParameters<typeof Gateway>[0]['route'],
+   *   spawnTool?: typeof spawn }} o
+   *   settings：存在编辑器 config.json 里的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时换掉等 DNS；route：房客页；
+   *   spawnTool：启动 cloudflared / frpc（测试时换成假的）
    */
-  constructor({ dataDir, gamePort, log = () => {}, settings, secrets = null, toolbox, gateway, lanPort = LAN_PORT, dnsWait = waitForDns, route }) {
+  constructor({ dataDir, gamePort, log = () => {}, settings, secrets = null, toolbox, gateway, lanPort = LAN_PORT, dnsWait = waitForDns, route, spawnTool = spawn }) {
     this.dnsWait = dnsWait;
+    this.spawnTool = spawnTool;
     this.dir = path.join(dataDir, 'room');
     this.log = log;
     this.settings = settings;
@@ -267,10 +270,13 @@ export class Room {
     const run = id === 'lan' ? this.startLan() : id === 'cloudflare' ? this.startCloudflare() : this.startFrp();
     run.catch(async (err) => {
       if (e.state === 'stopped') return;
-      e.state = 'error';
-      e.error = err instanceof Error ? err.message : String(err);
-      this.note(id, e.error);
+      const message = err instanceof Error ? err.message : String(err);
+      this.note(id, message);
+      // 先收拾干净再标成出错：出错后用户马上点「重新打开」时，旧的端口已经关好了
       await this.teardown(id);
+      if (e.state === 'stopped') return;
+      e.state = 'error';
+      e.error = message;
     });
     return this.info();
   }
@@ -300,7 +306,7 @@ export class Room {
     fs.mkdirSync(home, { recursive: true });
     // 用 HTTP/2（TCP）而不是默认的 QUIC（UDP）：实测 QUIC 连接会因为「一段时间没有网络活动」断开重连；
     // 大陆的宽带也常对 UDP 限速。稳定比快重要。
-    const child = spawn(bin, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${port}`], {
+    const child = this.spawnTool(bin, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${port}`], {
       env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
@@ -341,7 +347,7 @@ export class Room {
     fs.mkdirSync(this.dir, { recursive: true });
     const file = path.join(this.dir, 'frpc.toml');
     fs.writeFileSync(file, frpcConfig({ ...settings, token }, port, `stronghold-${crypto.randomBytes(4).toString('hex')}`), { mode: 0o600 });
-    const child = spawn(bin, ['-c', file], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, NO_COLOR: '1' } });
+    const child = this.spawnTool(bin, ['-c', file], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true, env: { ...process.env, NO_COLOR: '1' } });
     const host = String(settings.serverAddr).includes(':') && !String(settings.serverAddr).startsWith('[') ? `[${settings.serverAddr}]` : settings.serverAddr;
     await this.watchChild('frp', child, (line) => {
       if (/start proxy success/i.test(line)) {
@@ -388,16 +394,20 @@ export class Room {
         clearTimeout(timer);
         reject(new RoomError('TUNNEL_SPAWN', `隧道程序启动不了：${err.message}`));
       });
-      child.on('exit', (code, signal) => {
+      // 用 close 而不是 exit：exit 可能比最后几行输出先到，程序说完「429」马上退出时会丢掉原因
+      child.on('close', (code, signal) => {
         clearTimeout(timer);
         if (this.children.get(id) !== child) return;
         this.children.delete(id);
         if (e.state === 'stopped') return;
         const why = `隧道程序退出了（${signal ?? `退出码 ${code}`}）。`;
         if (!ready) return reject(new RoomError('TUNNEL_EXIT', `${why}下面是它的输出。`));
-        e.state = 'error';
-        e.error = `${why}朋友暂时连不上这个入口，点「重新打开」再开一次（链接可能会变）。`;
-        this.gateway.close(id);
+        // 端口关好再标成出错（关的这一小会儿还算 running，不会被重复打开）
+        this.gateway.close(id).finally(() => {
+          if (e.state === 'stopped') return;
+          e.state = 'error';
+          e.error = `${why}朋友暂时连不上这个入口，点「重新打开」再开一次（链接可能会变）。`;
+        });
       });
     });
   }

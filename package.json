@@ -24,8 +24,10 @@
     "start": "node scripts/start-desktop.mjs",
     "check": "node scripts/check-no-assets.mjs",
     "serve": "node bin/editor.mjs",
-    "test": "node --test test/*.test.mjs",
-    "test:integration": "node --test test/integration.test.mjs",
+    "test": "node --test --test-timeout=180000 test/*.test.mjs",
+    "test:integration": "node --test --test-timeout=300000 test/integration.test.mjs test/ui.test.mjs",
+    "preflight": "node scripts/preflight.mjs",
+    "smoke": "node scripts/smoke-app.mjs",
     "release:prepare": "node scripts/release.mjs prepare",
     "dist": "electron-builder --publish never"
   },

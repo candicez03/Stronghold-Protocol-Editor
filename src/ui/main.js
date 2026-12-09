@@ -16,18 +16,25 @@ const html = htm.bind(h);
 function App() {
   const [state, setState] = useState(null);
   const [error, setError] = useState(null);
+  const [changingOriginal, setChangingOriginal] = useState(false);
   const refresh = useCallback(() => api.state().then(setState).catch((e) => setError(e.message)), []);
   useEffect(() => {
     refresh();
   }, []);
   if (error) return html`<div class="center"><div class="card error">${error}</div></div>`;
   if (!state) return html`<div class="center muted">正在连接编辑器…</div>`;
-  if (!state.install) return html`<${SetupScreen} state=${state} onDone=${setState} />`;
-  if (!state.project) return html`<${ProjectScreen} state=${state} onDone=${setState} />`;
+  if (!state.install || changingOriginal) {
+    const done = (next) => {
+      setChangingOriginal(false);
+      setState(next);
+    };
+    return html`<${SetupScreen} state=${state} onDone=${done} onCancel=${state.install && !state.install.missing ? () => setChangingOriginal(false) : null} />`;
+  }
+  if (!state.project) return html`<${ProjectScreen} state=${state} onDone=${setState} onChangeOriginal=${() => setChangingOriginal(true)} />`;
   return html`<${EditorScreen} state=${state} setState=${setState} />`;
 }
 
-function SetupScreen({ state, onDone }) {
+function SetupScreen({ state, onDone, onCancel = null }) {
   const [dir, setDir] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(state.installError?.message ?? null);
@@ -58,7 +65,10 @@ function SetupScreen({ state, onDone }) {
             </span>
           </label>
           ${error && html`<div class="error">${error}</div>`}
-          <div class="actions"><button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button></div>
+          <div class="actions">
+            <button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button>
+            ${onCancel && html`<button type="button" class="ghost" onClick=${onCancel}>返回，不换了</button>`}
+          </div>
           <p class="muted small">编辑器只读取原版的数据，导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
         </form>
         <${DownloadOriginal} onDone=${onDone} />
@@ -168,7 +178,7 @@ function DownloadOriginal({ onDone }) {
   </div>`;
 }
 
-function ProjectScreen({ state, onDone }) {
+function ProjectScreen({ state, onDone, onChangeOriginal }) {
   const [name, setName] = useState('');
   const [version, setVersion] = useState(state.install.defaultVersion);
   const [error, setError] = useState(null);
@@ -192,7 +202,12 @@ function ProjectScreen({ state, onDone }) {
     <div class="center">
       <div class="card projects">
         <h1>选择工程</h1>
-        <p class="muted small">原版：${state.install.root}（${state.install.appVersion}）</p>
+        <p class="muted small">
+          原版：${state.install.root}（${state.install.appVersion}）
+          <button type="button" class="ghost small" onClick=${onChangeOriginal}>换一个原版…</button>
+        </p>
+        ${state.install.missing &&
+        html`<div class="error">找不到这份原版了：文件夹可能被挪走或删掉了。工程都还在，点「换一个原版…」重新选择原版所在的文件夹。</div>`}
         <form class="new-project" onSubmit=${create}>
           <h2>新建</h2>
           <label class="field"><span>插件名字</span><input value=${name} onInput=${(e) => setName(e.currentTarget.value)} placeholder="我的插件" /></label>
@@ -216,6 +231,14 @@ function ProjectScreen({ state, onDone }) {
               </li>`,
             )}
           </ul>`}
+        ${state.brokenProjects &&
+        html`<div class="warn-box small">
+          <strong>有 ${state.brokenProjects.files.length} 个工程文件读不了</strong>，没有显示在上面。文件还在，编辑器没有删除它们：
+          <ul>
+            ${state.brokenProjects.files.map((f) => html`<li><code>${f.file}</code>：${f.reason}</li>`)}
+          </ul>
+          <span class="muted">位置：<code>${state.brokenProjects.dir}</code></span>
+        </div>`}
         ${error && html`<div class="error">${error}</div>`}
       </div>
     </div>`;
@@ -252,7 +275,7 @@ function EditorScreen({ state, setState }) {
   // 朋友随时可能提建议：定时看一下待处理的条数，变了才重新读取整个状态
   const pending = state.project.pending;
   useEffect(() => {
-    const t = setInterval(async () => {
+    const check = async () => {
       if (document.hidden) return;
       try {
         const { pending: n } = await api.pendingCount();
@@ -260,8 +283,14 @@ function EditorScreen({ state, setState }) {
       } catch {
         // 下次再看
       }
-    }, 8000);
-    return () => clearInterval(t);
+    };
+    const t = setInterval(check, 8000);
+    // 切回编辑器时马上看一下，不用等下一轮
+    document.addEventListener('visibilitychange', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+    };
   }, [pending]);
 
   return html`
@@ -392,14 +421,17 @@ function Welcome({ version }) {
 
 function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, version }) {
   const [q, setQ] = useState('');
-  const [rows, setRows] = useState([]);
+  // 记下列表属于哪一类：刚切换类别时旧的列表不能再点（否则会用新类别打开旧的 id）
+  const [list, setList] = useState({ kind: null, rows: [] });
   const [error, setError] = useState(null);
+  const loading = list.kind !== kind;
+  const rows = loading ? [] : list.rows;
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
       api
         .list(kind, q)
-        .then((r) => alive && (setRows(r.rows), setError(null)))
+        .then((r) => alive && (setList({ kind, rows: r.rows }), setError(null)))
         .catch((e) => alive && setError(e.message));
     }, 120);
     return () => {
@@ -425,7 +457,8 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
             </button>
           </li>`,
         )}
-        ${rows.length === 0 && !error && html`<li class="muted small pad">没有匹配的内容</li>`}
+        ${loading && !error && html`<li class="muted small pad">正在读取…</li>`}
+        ${!loading && rows.length === 0 && !error && html`<li class="muted small pad">没有匹配的内容</li>`}
       </ul>
     </nav>`;
 }
@@ -527,10 +560,17 @@ function FieldRow({ field, apply }) {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(null); // { from, to }
   const input = useRef(null);
-  useEffect(() => setText(String(field.value)), [field.value]);
+  // 数值在别处改了（恢复、接受提案）才同步到输入框。effect 在画面刷新后才跑：
+  // 不能在刚出现时也同步一次，否则会盖掉这一瞬间已经输入的内容。
+  const shown = useRef(field.value);
+  useEffect(() => {
+    if (Object.is(shown.current, field.value)) return;
+    shown.current = field.value;
+    setText(String(field.value));
+  }, [field.value]);
 
   const commit = async () => {
-    const trimmed = text.trim();
+    const trimmed = (input.current?.value ?? text).trim();
     if (trimmed === String(field.value)) return setError(null);
     const value = Number(trimmed);
     if (trimmed === '' || !Number.isFinite(value)) return setError('请输入数字');

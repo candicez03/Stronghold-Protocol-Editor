@@ -37,10 +37,27 @@ jobs:
           BASE_REPO: ${{ github.repository }}
           PR_TITLE: ${{ github.event.pull_request.title }}
 
-  checks:
-    name: Checks
-    runs-on: ubuntu-latest
+  # 测试在三个系统上都跑：Windows 的路径、子进程、换行和 macOS 的差别只有在那上面才测得出来。
+  # 原版放在带中文和空格的路径里（很多人的用户名是中文）。
+  tests:
+    name: Tests (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+          - name: macOS
+            os: macos-latest
+          - name: Windows
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
+      - if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -50,16 +67,35 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      - name: 不含游戏素材
-        run: npm run check
+      # 单元测试、界面测试（用机器上装好的 Chrome）、真实网络测试（真的 cloudflared、frpc、frps）
       - run: npm test
+        env:
+          SP_NET_TESTS: '1'
       # 集成测试：导出的插件要能通过原版自己的检查器。原版只下载到临时目录，不进仓库
       - name: 准备原版
         run: |
           tag=$(node --input-type=module -e "const { ORIGINAL } = await import('./src/server/original.js'); console.log(ORIGINAL.tag)")
-          git clone --quiet --depth 1 --branch "$tag" https://github.com/sganggs/Stronghold-Protocol.git "$RUNNER_TEMP/original"
-          npm ci --omit=dev --prefix "$RUNNER_TEMP/original"
-      - name: 集成测试
+          dir="$RUNNER_TEMP/原版 测试/Stronghold-Protocol"
+          git clone --quiet --depth 1 --branch "$tag" https://github.com/sganggs/Stronghold-Protocol.git "$dir"
+          npm ci --omit=dev --prefix "$dir"
+          echo "SP_GAME_DIR=$dir" >> "$GITHUB_ENV"
+      - name: 集成测试（含界面的完整流程）
         run: npm run test:integration
-        env:
-          SP_GAME_DIR: ${{ runner.temp }}/original
+
+  # 分支规则要求的检查：素材检查 + 三个系统的测试都通过
+  checks:
+    name: Checks
+    if: always()
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: 不含游戏素材
+        run: npm run check
+      - name: 三个系统的测试都通过
+        run: |
+          echo "tests: ${{ needs.tests.result }}"
+          test "${{ needs.tests.result }}" = success

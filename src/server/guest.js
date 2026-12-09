@@ -82,6 +82,8 @@ export class GuestDesk {
     } catch (err) {
       const status = err instanceof GuestError ? err.status : 500;
       if (status === 500) this.log(`[guest] ${err?.stack ?? err}`);
+      // 太长的建议不再往下读：回完就断开，免得对方一直传
+      if (status === 413 && !res.headersSent) res.setHeader('connection', 'close');
       if (!res.headersSent) sendJson(res, status, { error: status === 500 ? '房主的编辑器出错了，请稍后再试。' : err.message });
       else res.end();
     }

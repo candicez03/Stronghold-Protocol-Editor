@@ -82,8 +82,8 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 
 | Workflow | 触发 | 内容 |
 |---|---|---|
-| `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查、测试 |
-| `Build` | 推送到 `dev`、PR 更新（只改文档的不打），或手动运行 | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），在这次运行的 Artifacts 里下载 |
+| `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查；Linux、macOS、Windows 上各跑一遍全部测试（含界面测试、真实网络测试、用真的原版跑的集成测试）。分支规则要求的是汇总结果 `Checks` |
+| `Build` | 推送到 `dev`、PR 更新（只改文档的不打），或手动运行 | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），然后装上、启动、建工程、导出、启动游戏走一遍（冒烟测试），在这次运行的 Artifacts 里下载 |
 | `Release` | 推送到 `main` | 新版本号还没有 tag 时打正式安装包、打 tag 并发布，安装包挂在 Release 上 |
 
 workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 PR 来升级。
@@ -93,8 +93,19 @@ workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 
 ```sh
 npm ci
 npm run check   # 仓库里没有游戏素材
-npm test
+npm test        # 单元测试 + 界面测试
 ```
+
+测试分几层，越往下越接近真实使用，也越慢：
+
+| 命令 | 测什么 | 需要 |
+|---|---|---|
+| `npm test` | 单元测试，边界情况（坏的工程文件、原版被移走、导出写失败、奇怪的名字、并发修改、游戏服务器崩溃），开房的隧道（用假的 cloudflared / frpc 模拟断线、限流、密钥错误） | 无 |
+| `npm test`（界面部分） | 用 Playwright 驱动机器上的 Chrome 像用户一样点：改数值、工程设置、新召唤物和新盟约、插件管理、朋友建议页。页面不能有脚本错误 | 装了 Chrome，没有就跳过 |
+| `SP_NET_TESTS=1 npm test` | 真的下载 cloudflared、frpc、frps 并校验；本机起 frps 让 frpc 真的连上去；开一条真的 Cloudflare 隧道 | 能上网 |
+| `SP_GAME_DIR=<原版目录> npm run test:integration` | 导出的插件要通过原版自己的检查器；界面上从新建到导出走完整流程（测试导出的插件会删掉） | 一份原版 |
+| `npm run preflight -- --game <原版目录>` | 开房预检：在自己电脑上开一条真的 Cloudflare 隧道，从公网链接访问首页、素材（测速度）、WebSocket、朋友建议页，确认工作室和写操作被挡住、关掉后链接失效 | 一份原版，能上网 |
+| `npm run smoke -- --app <打包好的程序> --game <原版目录>` | 打包后的桌面应用：启动、建工程、导出、启动游戏 | 先打包（`npm run dist`） |
 
 ## 不能提交的东西
 

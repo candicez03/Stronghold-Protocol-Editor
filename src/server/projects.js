@@ -19,18 +19,32 @@ export class ProjectStore {
 
   /** 所有工程的摘要，最近修改的在前。 */
   list() {
-    const out = [];
+    return this.scan().projects;
+  }
+
+  /**
+   * 工程摘要，以及读不了的工程文件（被改坏、格式更新等）。读不了的文件不删，留给用户自己处理。
+   * @returns {{ projects: any[], broken: { file: string, reason: string }[] }}
+   */
+  scan() {
+    const projects = [];
+    const broken = [];
     for (const name of fs.readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
       try {
         const p = JSON.parse(fs.readFileSync(path.join(this.dir, name), 'utf8'));
-        if (p.format !== PROJECT_FORMAT) continue;
-        out.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: p.changes.length + (p.bonds?.length ?? 0) + (p.summons?.length ?? 0), updatedAt: p.updatedAt });
-      } catch {
-        // 读不了的文件跳过，不影响其他工程
+        if (p.format !== PROJECT_FORMAT) {
+          broken.push({ file: name, reason: `工程格式 ${p.format} 不是这个版本的编辑器认识的（${PROJECT_FORMAT}），可能是更新或更旧的编辑器做的` });
+          continue;
+        }
+        if (!Array.isArray(p.changes) || typeof p.id !== 'string') throw new Error('缺少必要的内容');
+        projects.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: p.changes.length + (p.bonds?.length ?? 0) + (p.summons?.length ?? 0), updatedAt: p.updatedAt });
+      } catch (err) {
+        broken.push({ file: name, reason: err instanceof SyntaxError ? '文件内容不是完整的 JSON（可能被改坏了或没写完）' : err instanceof Error ? err.message : String(err) });
       }
     }
-    return out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    return { projects, broken };
   }
 
   /** @param {string} id @returns {import('../core/project.js').Project} */

@@ -172,19 +172,49 @@ export function ownedBy(dir, projectId) {
  * @returns {string} 插件文件夹
  */
 export function writePlugin(project, install, built) {
-  const dir = path.join(install.pluginsDir, project.pluginId);
-  if (fs.existsSync(dir)) {
-    if (fs.lstatSync(dir).isSymbolicLink() || !ownedBy(dir, project.id)) {
-      throw new ExportError('EXPORT_OCCUPIED', `原版的 plugins/${project.pluginId} 已经是另一个插件，请在工程设置里换一个插件 id。`);
-    }
-    fs.rmSync(dir, { recursive: true, force: true });
+  // 原版文件夹被挪走或删掉时不要在原来的位置凭空建出一个 plugins/
+  if (!fs.existsSync(install.pluginsDir)) {
+    throw new ExportError('EXPORT_NO_ORIGINAL', `找不到原版的 plugins 文件夹（${install.pluginsDir}）。原版是不是被挪走或删掉了？请到「切换工程」页点「换一个原版…」重新选择。`);
   }
-  for (const [rel, text] of Object.entries(built.files)) {
-    const abs = path.join(dir, ...rel.split('/'));
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, text);
+  const dir = path.join(install.pluginsDir, project.pluginId);
+  if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !ownedBy(dir, project.id))) {
+    throw new ExportError('EXPORT_OCCUPIED', `原版的 plugins/${project.pluginId} 已经是另一个插件，请在工程设置里换一个插件 id。`);
+  }
+  // 先写到旁边的临时文件夹（_ 开头，原版不会当成插件），写完再换上去：中途出错时旧的插件还在
+  const tag = `${process.pid}-${Date.now().toString(36)}`;
+  const tmp = path.join(install.pluginsDir, `_sp-editor-new-${project.pluginId}-${tag}`);
+  const old = path.join(install.pluginsDir, `_sp-editor-old-${project.pluginId}-${tag}`);
+  try {
+    for (const [rel, text] of Object.entries(built.files)) {
+      const abs = path.join(tmp, ...rel.split('/'));
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, text);
+    }
+    const had = fs.existsSync(dir);
+    if (had) fs.renameSync(dir, old);
+    try {
+      fs.renameSync(tmp, dir);
+    } catch (err) {
+      if (had) fs.renameSync(old, dir);
+      throw err;
+    }
+    if (had) fs.rmSync(old, { recursive: true, force: true });
+  } catch (err) {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    throw new ExportError('EXPORT_WRITE', `写不进原版的 plugins 文件夹：${fsReason(err)}。原来导出的插件没有动。`);
   }
   return dir;
+}
+
+/** 文件系统错误的白话原因。 */
+export function fsReason(err) {
+  const code = /** @type {any} */ (err)?.code;
+  if (code === 'EACCES' || code === 'EPERM') return '没有写入权限（文件夹是只读的，或者被别的程序占着）';
+  if (code === 'ENOSPC') return '磁盘满了';
+  if (code === 'ENOENT') return '文件夹不见了';
+  if (code === 'EROFS') return '这个磁盘是只读的';
+  if (code === 'EBUSY') return '文件被别的程序占着，关掉它再试';
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** 从原版里移除这个工程导出的插件。 */

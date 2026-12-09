@@ -83,7 +83,7 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 | Workflow | 触发 | 内容 |
 |---|---|---|
 | `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查；Linux、macOS、Windows 上各跑一遍全部测试（含界面测试、真实网络测试、用真的原版跑的集成测试）。分支规则要求的是汇总结果 `Checks` |
-| `Build` | 推送到 `dev`、PR 更新（只改文档的不打），或手动运行 | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），然后装上、启动、建工程、导出、启动游戏走一遍（冒烟测试），在这次运行的 Artifacts 里下载 |
+| `Build` | 推送到 `dev`（PR 合并进来时），或手动运行（可以选任意分支，PR 想先试安装包时用） | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），然后装上、启动、建工程、导出、启动游戏走一遍（冒烟测试），在这次运行的 Artifacts 里下载 |
 | `Release` | 推送到 `main` | 新版本号还没有 tag 时打正式安装包、打 tag 并发布，安装包挂在 Release 上 |
 
 workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 PR 来升级。

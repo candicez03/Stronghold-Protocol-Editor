@@ -1,14 +1,13 @@
 name: Build
 
 # 打安装包：macOS（Intel + Apple 芯片通用 .dmg）和 Windows（.exe 安装程序）。没有购买证书，macOS 用 ad-hoc 签名。
-# - dev 每次更新、每个 PR 每次更新都打一份测试包，版本号是 <package.json 版本>-dev.<运行次数>，
-#   在这次运行的 Artifacts 里下载：合并前在 PR 里试，正式发布前在 dev 上验收。
+# - dev 每次更新（PR 合并进来）打一份测试包，版本号是 <package.json 版本>-dev.<运行次数>，
+#   在这次运行的 Artifacts 里下载，正式发布前在 dev 上验收。PR 不打包（测试在 ci.yml 里跑）；
+#   某个 PR 想先试安装包，可以在 Actions → Build → Run workflow 里选那个分支手动打。
 # - 发版时由 release.yml 调用，传入正式版本号，打好的包挂到 GitHub Release 上。
 on:
   push:
     branches: [dev]
-  pull_request:
-    paths-ignore: ['docs/**', '**.md']
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -21,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-${{ inputs.version || github.event.pull_request.number || github.ref }}
+  group: build-${{ inputs.version || github.ref }}
   cancel-in-progress: ${{ !inputs.version }}
 
 jobs:

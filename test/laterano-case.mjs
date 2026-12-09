@@ -7,9 +7,9 @@
 import fs from 'node:fs';
 import { newProject, setNumber } from '../src/core/project.js';
 import { addBond, updateBond, setAddon } from '../src/core/bonds.js';
-import { addSummon, updateSummon } from '../src/core/summons.js';
+import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
 import { setJoin, setTrait, newTraitEffect } from '../src/core/traits.js';
-import { setRoster, isShopRecord } from '../src/core/roster.js';
+import { setRoster, isShopRecord, rosterChessIds } from '../src/core/roster.js';
 import { projectTables } from '../src/server/exporter.js';
 import { Catalog } from '../src/server/catalog.js';
 
@@ -25,7 +25,9 @@ export function lateranoOperators(inst) {
 
 /**
  * @param {import('../src/server/install.js').GameInstall} inst
- * @returns {{ project: any, official: boolean, bondId: string }}
+ * @returns {{ project: any, official: boolean, bondId: string, pieces: string[], added: string[], tokens: { ice: string, mixer: string },
+ *   traits: { prepEnd: string, gain: string }, ammo: { base: number, perLayer: number } }}
+ *   pieces：盟约成员的普通棋子（对局里用）；added：放回商店的新棋子；traits：加了特质的干员（休整期结束时 +5 层和获得时 +7 资金、获得时 +3 层）
  */
 export function lateranoCase(inst, version, pluginId) {
   const chess = inst.table(version, 'chess');
@@ -60,8 +62,19 @@ export function lateranoCase(inst, version, pluginId) {
     const joiner = Object.values(chess).find((r) => isShopRecord(r) && !(r.bonds ?? []).includes('lateranoShip') && Object.values(chess).some((x) => x.charId === r.charId && x.isGolden));
     const diyJoiner = [...pool].find((c) => diy[c] && !(diy[c].bonds ?? []).includes('lateranoShip'));
     p = setJoin(p, 'lateranoShip', { members: [joiner.charId], diyMembers: diyJoiner ? [diyJoiner] : [] });
-    p = traits(p, 'lateranoShip', joiner.charId, Object.values(chess).find((r) => isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')).charId);
-    return { project: p, official: true, bondId: 'lateranoShip' };
+    const gainer = Object.values(chess).find((r) => isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')).charId;
+    p = traits(p, 'lateranoShip', joiner.charId, gainer);
+    const normalOf = (c) => Object.values(chess).find((r) => isShopRecord(r) && r.charId === c).chessId;
+    const members = [...new Set(Object.values(chess).filter((r) => isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')).map((r) => r.charId))];
+    // 特质的两名干员排在前面（第一回合就上场）
+    const order = [joiner.charId, gainer, ...members.filter((c) => c !== gainer)];
+    const bb = bonds.lateranoShip.bb ?? {};
+    return {
+      project: p, official: true, bondId: 'lateranoShip', pieces: order.map(normalOf), added: [],
+      tokens: { ice: summonRecordId(pluginId, ice.summon.key), mixer: summonRecordId(pluginId, mixer.summon.key) },
+      traits: { prepEnd: joiner.charId, gain: gainer },
+      ammo: { base: field ? 0.08 : Number(bb.base_ammo_percent) || 0, perLayer: Number(bb.ammo_percent_per_stack) || 0 },
+    };
   }
 
   // 没有拉特兰：别的期商店里的拉特兰干员加进商店（能自选的从自选里去掉）
@@ -87,8 +100,16 @@ export function lateranoCase(inst, version, pluginId) {
   const bondId = `bond_x_${pluginId.replace(/-/g, '_')}_${b.bond.key}`;
   // 特质：一名加进商店的干员（新棋子）和一名本来就在商店里的
   const native = members.find((c) => !toAdd.includes(c)) ?? members[1];
-  p = traits(p, bondId, toAdd[0] ?? members[0], native);
-  return { project: p, official: false, bondId };
+  const first = toAdd[0] ?? members[0];
+  p = traits(p, bondId, first, native);
+  const normalOf = (c) => (toAdd.includes(c) ? rosterChessIds(pluginId, c).normal : Object.values(chess).find((r) => isShopRecord(r) && r.charId === c).chessId);
+  const order = [first, native, ...members.filter((c) => c !== first && c !== native)];
+  return {
+    project: p, official: false, bondId, pieces: order.map(normalOf), added: toAdd.map((c) => rosterChessIds(pluginId, c).normal),
+    tokens: { ice: summonRecordId(pluginId, ice.summon.key), mixer: summonRecordId(pluginId, mixer.summon.key) },
+    traits: { prepEnd: first, gain: native },
+    ammo: { base: 0.05, perLayer: 0.015 },
+  };
 }
 
 /** 休整期结束时盟约层数 +5/+9、获得时资金；另一名获得时盟约层数 +3/+6 */

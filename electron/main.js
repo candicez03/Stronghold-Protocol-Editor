@@ -6,7 +6,7 @@ import { createEditor } from '../src/server/app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** 命令行里的 --game <目录> 或 --game=<目录>（开发时用）。 */
+/** 命令行里的 --game <目录> 或 --game=<目录>（开发和冒烟测试时用；还有 --data、--port）。 */
 function argValue(name) {
   const argv = process.argv;
   const i = argv.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
@@ -38,7 +38,7 @@ async function start() {
   editor = await createEditor({
     dataDir: argValue('data') ?? app.getPath('userData'),
     gameDir: argValue('game'),
-    port: 0,
+    port: Number(argValue('port') ?? 0),
     log: (msg) => console.log(msg),
     // 开房用的 frp 令牌用系统钥匙串加密后再存（macOS 钥匙串、Windows DPAPI）
     secrets: safeStorage.isEncryptionAvailable()
@@ -92,5 +92,7 @@ app.on('before-quit', (event) => {
   if (quitting || !editor) return;
   event.preventDefault();
   quitting = true;
-  editor.close().finally(() => app.quit());
+  // 收拾（关游戏服务器、隧道）最多等 15 秒，卡住了也要能退出
+  const giveUp = new Promise((resolve) => setTimeout(resolve, 15_000));
+  Promise.race([editor.close(), giveUp]).finally(() => app.quit());
 });

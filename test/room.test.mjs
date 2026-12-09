@@ -8,6 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import { Gateway, blockedPath, categoryOf, parseProxyLine, cleanIp } from '../src/server/gateway.js';
 import { ToolBox, tarMember, platformKey, ToolError } from '../src/server/tools.js';
 import { Room, frpcConfig, quickTunnelUrl, frpProblem, cloudflareProblem, lanAddresses } from '../src/server/room.js';
@@ -273,38 +274,195 @@ test('工具：下载、校验 SHA-256、从压缩包取出，校验不对时拒
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'tools-bad')), []);
 });
 
-test('入口：Cloudflare 隧道拿到链接后可以关掉；frp 设置不全时不让开', { skip: process.platform === 'win32' }, async () => {
-  // 假的 cloudflared：打印一个链接然后一直等着
-  const fake = path.join(tmp, 'fake-cloudflared');
-  fs.writeFileSync(fake, '#!/bin/sh\necho "INF Requesting new quick Tunnel" >&2\necho "INF |  https://fake-room-words.trycloudflare.com  |" >&2\nexec sleep 30\n', { mode: 0o755 });
+/** 假的 cloudflared / frpc：一个 Node 脚本，按 FAKE_MODE 打印不同的输出。各个系统上都能跑。 */
+function fakeTool(mode) {
+  const script = path.join(tmp, 'fake-tool.mjs');
+  fs.writeFileSync(
+    script,
+    `const mode = process.env.FAKE_MODE;
+const say = (s) => process.stderr.write(s + '\\n');
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+if (mode === 'cf-ok' || mode === 'cf-die') {
+  say('INF Requesting new quick Tunnel on trycloudflare.com...');
+  say('INF |  https://fake-room-words.trycloudflare.com  |');
+  if (mode === 'cf-die') { await wait(300); say('ERR connection lost'); process.exit(1); }
+  await wait(30000);
+}
+if (mode === 'cf-429') { say('ERR failed to request quick Tunnel: status 429 Too Many Requests'); process.exit(1); }
+if (mode === 'cf-quiet-exit') { process.exit(3); }
+if (mode === 'frp-ok') { say('[I] [proxy_manager.go:144] [stronghold-x] start proxy success'); await wait(30000); }
+if (mode === 'frp-token') { say('[E] login to server failed: authorization failed'); process.exit(1); }
+`,
+  );
+  const calls = [];
+  const spawnTool = (bin, args, opts) => {
+    calls.push({ bin, args });
+    return spawn(process.execPath, [script, ...args], { ...opts, env: { ...opts.env, FAKE_MODE: mode } });
+  };
+  return { spawnTool, calls };
+}
+
+function newRoom(mode, extra = {}) {
   let store = {};
+  const { spawnTool, calls } = fakeTool(mode);
   const room = new Room({
     dataDir: tmp,
     gamePort,
     settings: { get: () => store, set: (n) => (store = n) },
-    toolbox: { ensure: async () => fake, progress: {}, mirror: '' },
+    toolbox: { ensure: async (name) => `/fake/${name}`, progress: {}, mirror: '' },
     lanPort: 0,
     dnsWait: async () => true,
+    spawnTool,
+    ...extra,
   });
+  return { room, calls, store: () => store };
+}
+
+async function until(fn, ms = 5000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) {
+    if (fn()) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return fn();
+}
+
+test('入口：Cloudflare 隧道拿到链接后可以关掉；frp 设置不全时不让开', async () => {
+  const { room, calls, store } = newRoom('cf-ok');
   try {
     room.start('cloudflare');
-    for (let i = 0; i < 100 && room.entrances.cloudflare.state !== 'running'; i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(await until(() => room.entrances.cloudflare.state === 'running'));
     const e = room.info().entrances.find((x) => x.id === 'cloudflare');
-    assert.equal(e.state, 'running');
     assert.deepEqual(e.urls, ['https://fake-room-words.trycloudflare.com/']);
+    // 用 HTTP/2，不用 QUIC；隧道指向本机的网关端口
+    assert.equal(calls[0].bin, '/fake/cloudflared');
+    assert.deepEqual(calls[0].args.slice(0, 4), ['tunnel', '--no-autoupdate', '--protocol', 'http2']);
     const port = room.gateway.port('cloudflare');
+    assert.equal(calls[0].args.at(-1), `http://127.0.0.1:${port}`);
     assert.equal((await get(port, '/healthz')).status, 200);
+    // 再点一次「打开」不会开第二个
+    room.start('cloudflare');
+    assert.equal(calls.length, 1);
     await room.stop('cloudflare');
     assert.equal(room.entrances.cloudflare.state, 'stopped');
     assert.equal(room.gateway.port('cloudflare'), null);
 
     assert.throws(() => room.start('frp'), (err) => err.code === 'FRP_SETTINGS');
     room.saveFrp({ serverAddr: 'frp.example.com', serverPort: 7000, remotePort: 6000, token: 'secret' });
-    assert.equal(store.frp.token.enc, 'plain');
+    assert.equal(store().frp.token.enc, 'plain');
     assert.equal(room.info().frp.hasToken, true);
     assert.equal(JSON.stringify(room.info()).includes('secret'), false);
     room.saveFrp({ serverAddr: 'frp.example.com', serverPort: 7000, remotePort: 6001 });
     assert.equal(room.frpToken(), 'secret');
+  } finally {
+    await room.close();
+  }
+});
+
+test('入口：隧道程序中途退出时标成出错，网关端口关掉', async () => {
+  const { room } = newRoom('cf-die');
+  try {
+    room.start('cloudflare');
+    assert.ok(await until(() => room.entrances.cloudflare.state === 'error'));
+    const e = room.entrances.cloudflare;
+    assert.match(e.error, /隧道程序退出了.*重新打开/);
+    assert.equal(room.gateway.port('cloudflare'), null);
+    assert.ok(e.log.some((l) => /connection lost/.test(l)), '保留了隧道程序的输出');
+    // 出错后可以重新打开（这个假程序还是会再断一次）
+    room.start('cloudflare');
+    assert.notEqual(room.entrances.cloudflare.state, 'error');
+    assert.ok(await until(() => room.entrances.cloudflare.state === 'error'));
+  } finally {
+    await room.close();
+  }
+});
+
+test('入口：Cloudflare 拒绝或程序直接退出时给白话原因', async () => {
+  for (const [mode, re] of [
+    ['cf-429', /开得太多了（429）/],
+    ['cf-quiet-exit', /退出了（退出码 3）/],
+  ]) {
+    const { room } = newRoom(mode);
+    try {
+      room.start('cloudflare');
+      assert.ok(await until(() => room.entrances.cloudflare.state === 'error'), mode);
+      assert.match(room.entrances.cloudflare.error, re);
+      assert.equal(room.gateway.port('cloudflare'), null);
+    } finally {
+      await room.close();
+    }
+  }
+});
+
+test('入口：frp 连上后显示 http://服务器:对外端口/；令牌不对时说明原因', async () => {
+  const ok = newRoom('frp-ok');
+  try {
+    ok.room.saveFrp({ serverAddr: 'frp.example.com', serverPort: 7000, remotePort: 6000, token: 'secret' });
+    ok.room.start('frp');
+    assert.ok(await until(() => ok.room.entrances.frp.state === 'running'));
+    assert.deepEqual(ok.room.entrances.frp.urls, ['http://frp.example.com:6000/']);
+    assert.deepEqual(ok.calls[0].args.slice(0, 1), ['-c']);
+    const conf = fs.readFileSync(ok.calls[0].args[1], 'utf8');
+    assert.match(conf, /serverAddr = "frp\.example\.com"/);
+    assert.match(conf, /secret/);
+    if (process.platform !== 'win32') assert.equal(fs.statSync(ok.calls[0].args[1]).mode & 0o077, 0, '配置文件只有自己能读');
+  } finally {
+    await ok.room.close();
+  }
+  const bad = newRoom('frp-token');
+  try {
+    bad.room.saveFrp({ serverAddr: 'frp.example.com', serverPort: 7000, remotePort: 6000, token: 'wrong' });
+    bad.room.start('frp');
+    assert.ok(await until(() => bad.room.entrances.frp.state === 'error'));
+    assert.match(bad.room.entrances.frp.error, /令牌不对/);
+  } finally {
+    await bad.room.close();
+  }
+});
+
+test('入口：局域网入口能从本机访问；健康检查分得清游戏没开和访问不到', async () => {
+  const { room } = newRoom('cf-ok');
+  try {
+    room.start('lan');
+    assert.ok(await until(() => room.entrances.lan.state !== 'starting'));
+    if (room.entrances.lan.state === 'error') {
+      // CI 机器可能没有私有网段的地址
+      assert.match(room.entrances.lan.error, /没有找到局域网地址/);
+    } else {
+      const port = room.gateway.port('lan');
+      assert.equal((await get(port, '/healthz')).status, 200);
+      assert.equal((await get(port, '/studio/')).status, 404);
+    }
+    // 健康检查：链接指向一个没人听的端口
+    const dead = net.createServer();
+    await new Promise((r) => dead.listen(0, '127.0.0.1', r));
+    const deadPort = dead.address().port;
+    await new Promise((r) => dead.close(r));
+    const e = room.entrances.cloudflare;
+    Object.assign(e, { state: 'running', urls: [`http://127.0.0.1:${deadPort}/`] });
+    await room.check('cloudflare');
+    assert.equal(e.health.ok, false);
+    assert.match(e.health.error, /访问不到自己/);
+    assert.equal(e.health.fails, 1);
+    await room.check('cloudflare');
+    assert.equal(e.health.fails, 2);
+    // 链接通、但游戏没开：网关回 503
+    const port = await room.gateway.listen('cloudflare', { host: '127.0.0.1' });
+    const noGame = new Room({ dataDir: tmp, gamePort: deadPort, settings: { get: () => ({}), set: () => {} }, toolbox: { ensure: async () => '', progress: {}, mirror: '' }, lanPort: 0 });
+    try {
+      const p2 = await noGame.gateway.listen('cloudflare', { host: '127.0.0.1' });
+      Object.assign(noGame.entrances.cloudflare, { state: 'running', urls: [`http://127.0.0.1:${p2}/`] });
+      await noGame.check('cloudflare');
+      assert.equal(noGame.entrances.cloudflare.health.ok, false);
+      assert.match(noGame.entrances.cloudflare.health.error, /游戏服务器没在运行/);
+    } finally {
+      await noGame.close();
+    }
+    // 通了以后失败次数清零
+    e.urls = [`http://127.0.0.1:${port}/`];
+    await room.check('cloudflare');
+    assert.equal(e.health.ok, true);
+    assert.equal(e.health.fails, 0);
   } finally {
     await room.close();
   }

@@ -195,6 +195,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return null;
     }
   }
+  /** 原版文件夹还在不在（编辑器开着的时候可能被挪走或删掉）。 */
+  function requireOriginalOnDisk() {
+    if (!fs.existsSync(path.join(install.root, 'package.json'))) {
+      throw new HttpError(409, `找不到原版了（${install.root}）。是不是被挪走或删掉了？请到「切换工程」页点「换一个原版…」重新选择。`);
+    }
+  }
+
   function requireProject() {
     const p = currentProject();
     if (!p) throw new HttpError(409, '请先新建或打开一个工程。');
@@ -606,10 +613,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const project = currentProject();
     return {
       editorVersion: EDITOR_VERSION,
-      install: install ? install.summary() : null,
+      install: install ? { ...install.summary(), missing: !fs.existsSync(path.join(install.root, 'package.json')) } : null,
       installError,
       kinds: KIND_ORDER.map((k) => ({ kind: k, label: KINDS[k].label })),
-      projects: store.list(),
+      ...(() => {
+        const { projects, broken } = store.scan();
+        return { projects, brokenProjects: broken.length ? { dir: store.dir, files: broken } : null };
+      })(),
       project: project
         ? {
             id: project.id,
@@ -668,7 +678,10 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return state();
     },
     'POST /api/projects/open': (body) => {
-      store.get(String(body.id));
+      const p = store.get(String(body.id));
+      if (install && !install.versions.some((v) => v.id === p.gameVersion)) {
+        throw new HttpError(409, `这个工程用的游戏版本（${p.gameVersion}）在现在选的原版里没有。换回做这个工程时用的原版，或者新建一个工程。`);
+      }
       config.currentProject = String(body.id);
       saveConfig();
       return state();
@@ -743,6 +756,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/game': () => game.refresh(),
     'POST /api/game/start': () => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+      requireOriginalOnDisk();
       if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再启动游戏。');
       return game.start(install.root);
     },
@@ -855,6 +869,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const g = await game.refresh();
       if (!['running', 'starting', 'external'].includes(g.status)) {
         if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
+        requireOriginalOnDisk();
         if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再开房。');
         await game.start(install.root);
       }
@@ -962,6 +977,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/export': async () => {
       const p = requireProject();
+      requireOriginalOnDisk();
       const built = buildPlugin(p, install);
       if (built.problems.length) {
         return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(w, 'warning')) };
@@ -988,7 +1004,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 1024 * 1024) throw new HttpError(413, '请求太大');
+        if (size > 1024 * 1024) {
+          // 剩下的内容不读了：回完就断开这条连接，否则没读完的部分会被当成下一个请求
+          res.setHeader('connection', 'close');
+          throw new HttpError(413, '请求太大');
+        }
         chunks.push(chunk);
       }
       const text = Buffer.concat(chunks).toString('utf8');
@@ -1061,7 +1081,12 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       await assets.cancel();
       await room.close();
       await game.stop();
-      await new Promise((resolve) => server.close(() => resolve()));
+      // 浏览器里开着的页面可能还连着：空闲的连接马上断，两秒后还没断的强制断开，免得关不掉
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeIdleConnections();
+        setTimeout(() => server.closeAllConnections(), 2000).unref();
+      });
     },
     game,
     room,

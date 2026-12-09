@@ -56,7 +56,7 @@ test('新盟约的召唤物和寒风效果 → 脚本规则；脚本里写着这
     name: '拉特兰', thresholds: [3, 6], members: ['char_a'],
     effects: [{ tier: 2, kind: 'summon', summon: 's1', count: 2 }, { tier: 2, kind: 'coldWind', interval: 8, duration: 3 }],
   });
-  const tables = { chess: { a1: { chessId: 'a1', charId: 'char_a', bonds: [] } }, backups: {}, items: {}, bonds: {} };
+  const tables = { chess: { a1: { chessId: 'a1', charId: 'char_a', tier: 1, bonds: [] } }, backups: {}, items: {}, bonds: {} };
   const out = buildBonds(p, tables);
   assert.deepEqual(out.problems, []);
   assert.deepEqual(out.script.summons, [{ bond: 'bond_x_my_plugin_b1', tier: 2, core: false, token: 'token_x_my_plugin_s1', count: 2, ranged: true, place: 'near', grow: null }]);
@@ -123,7 +123,7 @@ test('接口：新建召唤物、列表、被盟约用着时不能删', async ()
     assert.equal(list.rows[0].id, `new:${key}`);
     const bond = await call('POST', 'newbond', {});
     out = await call('POST', 'newbond/update', { key: bond.view.bond.key, patch: { effects: [{ tier: 1, kind: 'summon', summon: key, count: 1 }] } });
-    assert.deepEqual(out.view.summons, [{ key, name: '冰淇淋机', skill: null }]);
+    assert.deepEqual(out.view.summons, [{ key, name: '冰淇淋机', skill: null, thumb: null }]);
     await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /还在用/.test(e.message));
     const view = await call('GET', `newsummon?key=${key}`);
     assert.equal(view.usedBy.length, 1);

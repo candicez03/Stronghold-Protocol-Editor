@@ -13,6 +13,8 @@ import { newProject, setNumber, setText } from '../src/core/project.js';
 import { addBond, updateBond, setAddon } from '../src/core/bonds.js';
 import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
 import { setJoin, setTrait, newTraitEffect, traitGarrisonId } from '../src/core/traits.js';
+import { setRoster, isShopRecord, rosterChessIds } from '../src/core/roster.js';
+import { projectTables } from '../src/server/exporter.js';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { literalMentions } from '../src/core/desc.js';
@@ -33,7 +35,7 @@ function writeTo(dir, files) {
  * 在原版里组合「原版 + 这个插件」，用组合后的数据跑一段测试（和原版的 `tools/plugin.mjs test` 一样，
  * 但测试文件不放进插件：content 插件不能带 .js）。测试里用 HARNESS 指向原版的 test/match/harness.js。
  */
-function runWithPlugin(root, pluginId, testSource) {
+function runWithPlugin(root, pluginId, testSource, version = null) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-set-'));
   try {
     const url = (rel) => pathToFileURL(path.join(root, rel)).href;
@@ -44,8 +46,10 @@ function runWithPlugin(root, pluginId, testSource) {
 const { pluginDirs } = await import(${JSON.stringify(url('tools/plugin.mjs'))});
 const { createPluginRegistry } = await import(${JSON.stringify(url('server/plugins/registry.js'))});
 const { buildContentSet } = await import(${JSON.stringify(url('server/plugins/contentSet.js'))});
-const registry = createPluginRegistry(pluginDirs(${JSON.stringify(root)}));
-const set = buildContentSet({ registry, ids: [${JSON.stringify(pluginId)}] });
+// 和原版的 \`tools/plugin.mjs test\` 一样：本机测试时脚本直接运行（不进沙箱）
+const official = createPluginRegistry(pluginDirs(${JSON.stringify(root)}));
+const registry = { ...official, plugin: (key) => { const p = official.plugin(key); return p ? { ...p, status: 'loaded', ...(p.script ? { script: { ...p.script, execution: 'trusted' } } : {}) } : null; } };
+const set = buildContentSet({ registry, ids: [${JSON.stringify(pluginId)}]${version ? `, version: ${JSON.stringify(version)}` : ''} });
 if (!set.cs) { console.error(JSON.stringify(set.problems)); process.exit(1); }
 // 原版的测试预加载（scriptTestSetup.js）只认脚本插件：content 插件的组合结果没有 scripts，补一个空列表
 fs.writeFileSync(${JSON.stringify(setFile)}, JSON.stringify({ ...set, scripts: set.scripts ?? [] }));
@@ -459,4 +463,101 @@ test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, tim
   }
   assert.equal(game.status, 'stopped');
   assert.equal(await probeGame(port), null);
+});
+
+test('拉特兰测试用例在没有拉特兰的一期（第三期下半）：拉特兰干员加进商店，新建拉特兰盟约（开技能弹药 +5%、每层 +1.5%；6 人档信仰和面机），原版检查和战斗', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !inst.table(v.id, 'bonds').lateranoShip && v.id.startsWith('act3'))?.id;
+  assert.ok(version, '这份原版里没有不带拉特兰的第三期');
+  const chess = inst.table(version, 'chess');
+  // 别的期商店里属于拉特兰的干员
+  const latIds = new Set();
+  for (const v of inst.versions) for (const r of Object.values(inst.table(v.id, 'chess'))) if (isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')) latIds.add(r.charId);
+  const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
+  const pool = new Set(inst.table(version, 'backups').diy.ownedPool);
+  const toAdd = [...latIds].filter((c) => !inShop(c));
+  assert.ok(toAdd.length >= 4, '第三期商店里缺的拉特兰干员：' + toAdd.length);
+  let p = newProject({ id: 'it7', name: '拉特兰（第三期）', pluginId: 'sp-editor-lat3', gameVersion: version });
+  const official = { inShop, inPool: (c) => pool.has(c) };
+  // 加进商店，同时从自选里去掉；再把一名商店干员撤下、一名自选干员关掉（只验证能导出）
+  const someShop = Object.values(chess).find((r) => isShopRecord(r) && !latIds.has(r.charId)).charId;
+  const someDiy = [...pool].find((c) => !latIds.has(c));
+  p = setRoster(p, { shop: { ...Object.fromEntries(toAdd.map((c) => [c, true])), [someShop]: false }, diy: { ...Object.fromEntries(toAdd.filter((c) => pool.has(c)).map((c) => [c, false])), [someDiy]: false } }, official);
+  const { tableOf, roster } = projectTables(p, inst);
+  assert.deepEqual(roster.problems, []);
+  const eff = tableOf('chess');
+  const members = [...latIds].filter((c) => Object.values(eff).some((r) => isShopRecord(r) && r.charId === c));
+  assert.ok(members.length >= 6, '商店里的拉特兰干员：' + members.length);
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, {
+    name: '信仰和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2, look: { ref: 'token_10009_weedy_cannon' },
+    skill: { name: '打发', kind: 'ammo', spCost: 50, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, attack: 'pierce', scale: 5, trigger: 'members' },
+  });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '拉特兰', thresholds: [3, 6], members, icon: { ref: 'lateranoShip' },
+    effects: [
+      { tier: 1, kind: 'ammoGain', base: 0.05, perLayer: 0.015 },
+      { tier: 2, kind: 'summon', summon: s.summon.key, count: 2, place: 'left', atkPerLayer: 0.02, aspdPerLayer: 1 },
+      { tier: 2, kind: 'ammoSummon', summon: s.summon.key, ammo: 5, sp: 1 },
+      { tier: 2, kind: 'ammoAtk', value: 0.03, cap: 0 },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.equal(built.manifest.class, 'script');
+  assert.ok(built.manifest.permissions.includes('data.add'));
+  const bondId = 'bond_x_sp_editor_lat3_' + b.bond.key;
+  const token = summonRecordId(p.pluginId, s.summon.key);
+  // 战斗里用 6 名：新加进商店的棋子 id
+  const six = members.slice(0, 6).map((c) => (toAdd.includes(c) ? rosterChessIds(p.pluginId, c).normal : Object.values(chess).find((r) => isShopRecord(r) && r.charId === c).chessId));
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, built.files);
+  const editorTest = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const BOND = ${JSON.stringify(bondId)};
+const TOKEN = ${JSON.stringify(token)};
+const SIX = ${JSON.stringify(six)};
+test('第三期的拉特兰', async () => {
+  const { makeBattle } = await import(${JSON.stringify(pathToFileURL(path.join(inst.root, 'test/helpers/battleHarness.js')).href)});
+  const battle = (tier) => makeBattle({
+    units: SIX.map((c, i) => ({ chessId: c, row: 9 + (i % 3), col: 5 + Math.floor(i / 3) })),
+    bonds: tier ? { [BOND]: { active: true, tier, layers: 10 } } : {},
+    autoFinish: false, timeLimit: 200,
+    enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 150, interval: 0.6 }],
+  });
+  /** 每名干员第一次开启弹药型技能时的弹药（在所有开技能效果之后看） */
+  const firstAmmo = (h) => {
+    const seen = new Map();
+    h.b.on('skillStart', ({ unit, skill }) => { if (unit.kind === 'op' && skill?.kind === 'ammo' && !seen.has(unit.defId)) seen.set(unit.defId, skill.ammoLeft); }, { priority: -100 });
+    return seen;
+  };
+  const off = battle(0);
+  const base = firstAmmo(off);
+  off.run(60);
+  const on = battle(1);
+  const more = firstAmmo(on);
+  on.run(60);
+  const L = on.b.effectiveBondLayers('p1', BOND);
+  assert.ok(L >= 10, 'layers ' + L);
+  const both = [...base.keys()].filter((k) => more.has(k));
+  assert.ok(both.length >= 1, '有弹药型技能的拉特兰干员开了技能：' + JSON.stringify([...base]));
+  for (const k of both) assert.equal(more.get(k), Math.max(base.get(k), Math.floor(base.get(k) * (1 + 0.05 + 0.015 * L) + 1e-9)), k + ' 的弹药');
+  assert.ok(both.some((k) => more.get(k) > base.get(k)), '弹药量提升了');
+  assert.equal(on.b.allyUnits.filter((u) => u.defId === TOKEN).length, 0, '3 人档没有召唤物');
+  const six = battle(2);
+  six.run(0.2);
+  assert.deepEqual(six.b.allyUnits.filter((u) => u.defId === TOKEN).map((u) => [u.tileR, u.tileC]).sort(), [[10, 2], [11, 2]]);
+  six.run(60);
+  six.invariants();
+});
+`;
+  try {
+    const result = await validatePlugin(inst.root, dir, { version });
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = runWithPlugin(inst.root, p.pluginId, editorTest, version);
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

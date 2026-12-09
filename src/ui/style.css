@@ -1213,3 +1213,59 @@ table.traffic td {
     flex-direction: column;
   }
 }
+
+/* 商店和自选 */
+.roster-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+.roster-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.roster-row .name {
+  font-weight: 600;
+}
+.roster-row.off .name {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.roster-row label.inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.roster-row button {
+  margin-left: auto;
+}
+.official-tier .field-table.compact {
+  margin-top: 6px;
+}
+.warn-box {
+  border-radius: var(--radius);
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.warn-box button {
+  margin-left: 8px;
+}
+.summon-thumb {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+}
+.summon-thumb img {
+  max-width: 28px;
+  max-height: 28px;
+}

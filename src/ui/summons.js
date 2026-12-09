@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { ImageEditor } from './imageEditor.js';
+import { ArtImage } from './art.js';
 
 const html = htm.bind(h);
 
@@ -243,7 +244,6 @@ function LookSection({ s, save, options, issues }) {
 }
 
 function LookImage({ look }) {
-  const [broken, setBroken] = useState(false);
-  if (broken) return html`<span class="icon-missing" title="这份原版还没有下载美术">${look.name.slice(0, 2)}</span>`;
-  return html`<img src=${`/api/summon-look?key=${encodeURIComponent(look.key)}`} alt="" onError=${() => setBroken(true)} />`;
+  return html`<${ArtImage} src=${`/api/summon-look?key=${encodeURIComponent(look.key)}`}
+    fallback=${html`<span class="icon-missing" title="这份原版还没有下载美术：到「原版游戏」面板下载美术后就能看到">${look.name.slice(0, 2)}</span>`} />`;
 }

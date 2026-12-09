@@ -56,6 +56,8 @@ export class ProjectStore {
 
   /** @param {import('../core/project.js').Project} project */
   save(project) {
+    // 每存一次加一：界面用它判断导出检查的结果是不是旧的
+    project.rev = (Number(project.rev) || 0) + 1;
     const file = this.file(project.id);
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(project, null, 2)}\n`);

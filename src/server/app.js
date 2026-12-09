@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
-import { buildPlugin, writePlugin, ExportError, traitContext } from './exporter.js';
+import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource } from './exporter.js';
+import { setRoster, normalizeRoster, isShopRecord } from '../core/roster.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
@@ -27,7 +28,7 @@ import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
-  normalizeAddon, setAddon, checkAddon, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES,
+  normalizeAddon, setAddon, checkAddon, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS } from '../core/summons.js';
@@ -107,8 +108,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     suggest: (input) => guestSuggest(input),
     statuses: (ids) => guestStatuses(ids),
     image: (key) => {
-      const png = currentProject()?.summons?.find((x) => x.key === key)?.look?.png;
-      return png ? Buffer.from(png, 'base64') : null;
+      const look = currentProject()?.summons?.find((x) => x.key === key)?.look;
+      if (look?.png) return Buffer.from(look.png, 'base64');
+      // 借用官方外观：给朋友看原版里的头像（朋友进的游戏本来就从这份原版加载美术）
+      const file = look?.ref && install ? install.summonLookFile(look.ref) : null;
+      return file ? fs.readFileSync(file) : null;
     },
     pendingCount: () => (currentProject()?.proposals ?? []).filter((x) => x.source === 'guest' && x.status === 'pending').length,
   });
@@ -310,17 +314,18 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   // ---- 新盟约 ----
 
   function bondTables(project) {
-    const t = (f) => install.table(project.gameVersion, f);
+    // chess 和 backups 用上工程的商店和自选设置
+    const t = projectTables(project, install).tableOf;
     const backups = t('backups');
-    return { chess: t('chess'), diy: backups.diy?.operators ?? {}, units: backups.units ?? {}, items: t('items'), bonds: t('bonds') };
+    return { chess: t('chess'), diy: backups.diy?.operators ?? {}, units: backups.units ?? {}, pool: new Set(backups.diy?.ownedPool ?? []), items: t('items'), bonds: t('bonds') };
   }
 
   /** 新建盟约时可以选的东西：商店干员、自选干员、势力、装备、官方图标。 */
   function bondOptions(project) {
-    const { chess, diy, units, items } = bondTables(project);
+    const { chess, diy, units, items, pool } = bondTables(project);
     const shop = new Map();
     for (const r of Object.values(chess)) {
-      if (r.isDiy || !r.charId || r.isGolden) continue;
+      if (!isShopRecord(r)) continue;
       if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [] });
     }
     const diyList = Object.entries(diy).map(([charId, o]) => ({
@@ -328,7 +333,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       name: o.name ?? charId,
       rarity: o.rarity,
       factions: o.powers ?? [],
-      obtainable: o.obtainable !== false,
+      // 在自选池里（玩家选得到）；工程的「商店和自选」可以改
+      obtainable: pool.has(charId),
       hasTraitData: !!units[charId],
     }));
     const factions = new Map();
@@ -378,7 +384,17 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   /** 盟约效果里可以选的召唤物（带技能类型：填充弹药只对弹药型技能有用）。 */
   function summonChoices(project) {
-    return (project.summons ?? []).map((x) => ({ key: x.key, name: x.name, skill: x.skill?.kind ?? null }));
+    // thumb：外观的缩略图（借用官方外观时是官方头像，上传的图片按内容给一个地址，换了图片地址就变）
+    return (project.summons ?? []).map((x) => ({
+      key: x.key,
+      name: x.name,
+      skill: x.skill?.kind ?? null,
+      thumb: x.look?.ref
+        ? `/api/summon-look?key=${encodeURIComponent(x.look.ref)}`
+        : x.look?.png
+          ? `/api/newsummon/image?key=${encodeURIComponent(x.key)}&h=${crypto.createHash('sha1').update(x.look.png).digest('hex').slice(0, 10)}`
+          : null,
+    }));
   }
 
   // ---- 官方盟约的新效果 ----
@@ -401,6 +417,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const lines = officialTierLines(edited.desc ?? edited.effectDesc ?? '', th);
     const drop = droppableTiers(record);
     const texts = addonTexts(edited, addon, itemName, summonName);
+    const numberKeys = tierNumberKeys(record);
     return {
       bond: { id: bondId, name: record.name ?? bondId, thresholds: th, countMode: record.countMode ?? 'BOARD', isCore: !!record.isCore },
       addon,
@@ -410,6 +427,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         need,
         official: lines.filter((l) => l.tier === i + 1).map((l) => stripRich(l.line)),
         droppable: drop.some((d) => d.tier === i + 1),
+        // 这一档用到的官方数值（bb 的键），在这一档旁边直接改
+        keys: numberKeys[i + 1] ?? [],
       })),
       officialDesc: stripRich(edited.desc ?? ''),
       generatedDesc: stripRich(texts.desc ?? ''),
@@ -421,8 +440,64 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 干员特质、加入官方盟约 ----
 
+  // ---- 商店和自选 ----
+
+  /** 这一期官方的商店和自选池。 */
+  function rosterOfficial(project) {
+    const chess = install.table(project.gameVersion, 'chess');
+    const pool = new Set(install.table(project.gameVersion, 'backups').diy?.ownedPool ?? []);
+    const shop = new Set(Object.values(chess).filter(isShopRecord).map((r) => r.charId));
+    return { inShop: (c) => shop.has(c), inPool: (c) => pool.has(c) };
+  }
+
+  function rosterView(project) {
+    const v = project.gameVersion;
+    const chess = install.table(v, 'chess');
+    const backups = install.table(v, 'backups');
+    const diy = backups.diy?.operators ?? {};
+    const units = backups.units ?? {};
+    const pool = new Set(backups.diy?.ownedPool ?? []);
+    const r = normalizeRoster(project.roster);
+    const { roster, tableOf } = projectTables(project, install);
+    const effPool = new Set(tableOf('backups').diy?.ownedPool ?? []);
+    const sourceOf = shopSource(install, v);
+    const faction = (rec) => rec?.nationId ?? null;
+    /** 这一期官方商店里的干员 */
+    const shop = new Map();
+    for (const rec of Object.values(chess)) {
+      if (!isShopRecord(rec) || shop.has(rec.charId)) continue;
+      shop.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: true, inShop: r.shop[rec.charId] !== false, from: null });
+    }
+    // 别的期商店里有、这一期商店里没有的干员：可以加进来
+    const others = new Map();
+    for (const ver of install.versions) {
+      if (ver.id === v) continue;
+      for (const rec of Object.values(install.table(ver.id, 'chess'))) {
+        if (!isShopRecord(rec) || shop.has(rec.charId) || others.has(rec.charId)) continue;
+        others.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: false, inShop: r.shop[rec.charId] === true, from: ver.label, diy: !!diy[rec.charId] });
+      }
+    }
+    const nameOf = (c) => shop.get(c)?.name ?? others.get(c)?.name ?? diy[c]?.name ?? c;
+    return {
+      versionLabel: install.version(v).label,
+      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop)].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
+      candidates: [...others.values()].filter((o) => !o.inShop).sort((a, b) => Number(b.diy) - Number(a.diy) || a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
+      diy: Object.entries(diy)
+        .map(([charId, o]) => ({ charId, name: o.name ?? charId, rarity: o.rarity, factions: o.powers ?? [], official: pool.has(charId), inPool: effPool.has(charId), hasData: !!units[charId], canShop: !!sourceOf(charId) || shop.has(charId), inShop: shop.has(charId) ? r.shop[charId] !== false : r.shop[charId] === true }))
+        .sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
+      factions: Object.fromEntries(Object.entries(FACTIONS)),
+      changes: [
+        ...Object.entries(r.shop).map(([c, on]) => ({ charId: c, side: 'shop', on, name: nameOf(c) })),
+        ...Object.entries(r.diy).map(([c, on]) => ({ charId: c, side: 'diy', on, name: nameOf(c) })),
+      ],
+      added: roster.added,
+      problems: roster.problems,
+      warnings: roster.warnings,
+    };
+  }
+
   function traitCtx(project) {
-    return traitContext(project, (f) => install.table(project.gameVersion, f));
+    return traitContext(project, projectTables(project, install).tableOf);
   }
 
   /** 干员在这个工程里属于哪些盟约：官方的、插件里加入的官方盟约、新盟约。 */
@@ -637,7 +712,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         desc: x.desc,
         style: ATTACK_STYLES[x.style]?.label ?? x.style,
         stats: Object.entries(SUMMON_STATS).map(([k, d]) => ({ label: d.label, value: x.stats[k] })),
-        image: x.look?.png ? `/editor/img/summon/${x.key}.png` : null,
+        image: x.look?.png || (x.look?.ref && install?.summonLookFile(x.look.ref)) ? `/editor/img/summon/${x.key}.png` : null,
         borrowed: !!x.look?.ref,
       })),
       changes: changeList(p).map((r) => ({ key: guestChangeRef(r.key), kind: r.kindLabel ?? '', name: r.name, label: r.label, official: short(r.official), value: short(r.value) })),
@@ -819,6 +894,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             gameVersion: project.gameVersion,
             gameVersionLabel: install?.versions.find((v) => v.id === project.gameVersion)?.label ?? project.gameVersion,
             changes: changeCount(project),
+            rev: Number(project.rev) || 0,
             pending: (project.proposals ?? []).filter((x) => x.status === 'pending').length,
           }
         : null,
@@ -1121,7 +1197,28 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         ].filter(Boolean).join(' · '),
         isNew: true,
       }));
-      return { rows: [...added, ...summons, ...joins, ...addons, ...traits, ...changeList(p)] };
+      const r = normalizeRoster(p.roster);
+      const rosterRows = Object.keys(r.shop).length || Object.keys(r.diy).length
+        ? (() => {
+            const view = rosterView(p);
+            const words = (side, on) => view.changes.filter((c) => c.side === side && c.on === on).map((c) => c.name);
+            return [{
+              key: 'roster|all',
+              kind: 'operator',
+              kindLabel: '商店和自选',
+              id: 'roster',
+              name: '商店和自选',
+              label: [
+                words('shop', true).length ? `加进商店：${words('shop', true).join('、')}` : '',
+                words('shop', false).length ? `撤下：${words('shop', false).join('、')}` : '',
+                words('diy', true).length ? `加进自选：${words('diy', true).join('、')}` : '',
+                words('diy', false).length ? `不能自选：${words('diy', false).join('、')}` : '',
+              ].filter(Boolean).join(' · '),
+              isNew: true,
+            }];
+          })()
+        : [];
+      return { rows: [...rosterRows, ...added, ...summons, ...joins, ...addons, ...traits, ...changeList(p)] };
     },
     'GET /api/newsummon/options': () => summonOptions(requireProject()),
     'GET /api/newsummon': (_body, url) => summonView(requireProject(), String(url.searchParams.get('key'))),
@@ -1155,6 +1252,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(project);
       return { state: state() };
     },
+    'GET /api/newsummon/image': (_body, url, res) => {
+      const png = (requireProject().summons ?? []).find((x) => x.key === String(url.searchParams.get('key')))?.look?.png;
+      if (!png) throw new HttpError(404, '这个召唤物没有上传图片。');
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
+      res.end(Buffer.from(png, 'base64'));
+      return SENT;
+    },
     'GET /api/summon-look': (_body, url, res) => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       const file = install.summonLookFile(String(url.searchParams.get('key')));
@@ -1162,6 +1266,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
       res.end(fs.readFileSync(file));
       return SENT;
+    },
+    'GET /api/roster': () => rosterView(requireProject()),
+    'POST /api/roster/update': (body) => {
+      const p = requireProject();
+      const official = rosterOfficial(p);
+      const project = setRoster(p, body.reset ? Object.fromEntries(['shop', 'diy'].map((side) => [side, Object.fromEntries(Object.keys(normalizeRoster(p.roster)[side]).map((c) => [c, null]))])) : body.patch ?? {}, official);
+      store.save(project);
+      return { state: state(), view: rosterView(project) };
     },
     'GET /api/operator': (_body, url) => operatorView(requireProject(), String(url.searchParams.get('id'))),
     'POST /api/operator/update': (body) => {
@@ -1235,7 +1347,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       requireOriginalOnDisk();
       const built = buildPlugin(p, install);
       if (built.problems.length) {
-        return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(w, 'warning')) };
+        return { ok: false, written: false, problems: built.problems.map((x) => editorIssue(x, 'problem')), warnings: built.warnings.map((w) => editorIssue(w, 'warning')), rev: Number(p.rev) || 0 };
       }
       let dir;
       try {
@@ -1246,7 +1358,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
       const result = await validatePlugin(install.root, dir, { version: p.gameVersion });
       const warnings = [...built.warnings.map((w) => editorIssue(w, 'warning')), ...result.warnings];
-      return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length, script: built.script };
+      return { ...result, warnings, written: true, dir, pluginId: p.pluginId, ops: built.ops.length, script: built.script, rev: Number(p.rev) || 0 };
     },
   };
 
@@ -1371,9 +1483,9 @@ function editorIssue(x, level) {
   if (x.key.startsWith('settings|')) {
     return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点顶栏的「工程设置」填写。', detail: '' };
   }
-  const m = /^(newbond|newsummon|trait|join|addon)\|([^|]+)\|(.+)$/.exec(x.key);
+  const m = /^(newbond|newsummon|trait|join|addon|roster)\|([^|]+)\|(.*)$/.exec(x.key);
   return {
-    code: m ? { newbond: 'EDITOR_BOND', newsummon: 'EDITOR_SUMMON', trait: 'EDITOR_TRAIT', join: 'EDITOR_JOIN', addon: 'EDITOR_ADDON' }[m[1]] : 'EDITOR_CHANGE',
+    code: m ? { newbond: 'EDITOR_BOND', newsummon: 'EDITOR_SUMMON', trait: 'EDITOR_TRAIT', join: 'EDITOR_JOIN', addon: 'EDITOR_ADDON', roster: 'EDITOR_ROSTER' }[m[1]] : 'EDITOR_CHANGE',
     level,
     where: m ? `${m[1]}.${m[2]}.${m[3]}` : x.key,
     message: x.message,

@@ -16,6 +16,7 @@ import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
 import { buildSummons } from '../core/summons.js';
 import { simScript } from '../core/script.js';
+import { applyRoster, isShopRecord, rosterUsed } from '../core/roster.js';
 
 export const MARKER = 'sp-editor:project=';
 export const EDITOR_REPO = 'https://github.com/candicez03/Stronghold-Protocol-Editor';
@@ -28,13 +29,44 @@ export class ExportError extends Error {
 }
 
 /**
+ * 别的期商店里有这名干员时，那一对棋子（加进这一期的商店时照着做）。按原版列出的版本顺序找第一个。
+ * @param {import('./install.js').GameInstall} install @param {string} current 这一期
+ */
+export function shopSource(install, current) {
+  return (charId) => {
+    for (const v of install.versions) {
+      if (v.id === current) continue;
+      const chess = install.table(v.id, 'chess');
+      const normal = Object.values(chess).find((r) => isShopRecord(r) && r.charId === charId);
+      const elite = normal && chess[normal.goldenId ?? normal.upgradeChessId];
+      if (normal && elite) return { version: v.id, label: v.label, normal, elite, tokens: install.table(v.id, 'tokens') };
+    }
+    return null;
+  };
+}
+
+/**
+ * 这个工程看到的数据表：chess 和 backups 用上了工程的商店和自选设置（roster.js），其余是官方的。
+ * @param {any} project @param {import('./install.js').GameInstall} install
+ */
+export function projectTables(project, install) {
+  const official = (file) => install.table(project.gameVersion, file);
+  const roster = rosterUsed(project.roster)
+    ? applyRoster(project, { chess: official('chess'), backups: official('backups'), bonds: official('bonds'), garrisons: official('garrisons'), tokens: official('tokens') }, shopSource(install, project.gameVersion))
+    : { chess: null, backups: null, tokens: null, ops: [], problems: [], warnings: [], added: {} };
+  const changed = { chess: roster.chess, backups: roster.backups, tokens: roster.tokens };
+  const tableOf = (file) => changed[file] ?? official(file);
+  return { tableOf, roster };
+}
+
+/**
  * 生成插件的文件内容（不写盘）。
  * @param {import('../core/project.js').Project} project
  * @param {import('./install.js').GameInstall} install
  */
 export function buildPlugin(project, install) {
-  const tableOf = (file) => install.table(project.gameVersion, file);
-  const patch = toPatchOps(project, tableOf);
+  const { tableOf, roster } = projectTables(project, install);
+  const patch = toPatchOps(project, (file) => install.table(project.gameVersion, file));
   const needsBackups = ['bonds', 'traits', 'joins', 'bondAddons'].some((k) => (project[k] ?? []).length);
   const backups = needsBackups ? tableOf('backups') : {};
   const officialBonds = tableOf('bonds');
@@ -51,14 +83,17 @@ export function buildPlugin(project, install) {
   // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质。
   // 官方盟约的新效果会重写说明、改人数：同一处的数值和描述修改以它为准（它的说明已经包含了描述修改）
   const later = new Set(bonds.ops.filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
-  const ops = [...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops];
+  // 商店和自选放最前面：新加的棋子要先有，后面才能给它加盟约
+  const ops = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops];
   const problems = [
     ...patch.problems,
+    ...roster.problems.map((p) => ({ key: `roster|${p.side}|${p.charId}`, message: p.message })),
     ...bonds.problems.map((p) => ({ key: bondKey(p), message: p.message })),
     ...summons.problems.map((p) => ({ key: `newsummon|${p.summon}|${p.section}`, message: p.message })),
     ...traits.problems.map((p) => (p.charId ? { key: `trait|${p.charId}|${p.section}`, message: p.message } : { key: `join|${p.bond}|${p.section}`, message: p.message })),
   ];
   const warnings = [
+    ...roster.warnings.map((w) => ({ key: `roster|${w.side}|${w.charId}`, message: w.message })),
     ...bonds.warnings.map((w) => ({ key: bondKey(w), message: w.message })),
     ...summons.warnings.map((w) => ({ key: `newsummon|${w.summon}|${w.section}`, message: w.message })),
     ...traits.warnings.map((w) => (w.charId ? { key: `trait|${w.charId}|${w.section}`, message: w.message } : { key: `join|${w.bond}|${w.section}`, message: w.message })),
@@ -95,7 +130,8 @@ export function buildPlugin(project, install) {
     files['data/records.json'] = json({ records: 1, entries: records });
   }
   if (ops.length) {
-    permissions.add('data.patch');
+    if (ops.some((o) => o.op !== 'add')) permissions.add('data.patch');
+    if (ops.some((o) => o.op === 'add')) permissions.add('data.add');
     data.push('data/patch.json');
     files['data/patch.json'] = json({ patch: 1, ops });
   }

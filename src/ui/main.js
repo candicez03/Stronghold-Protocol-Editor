@@ -6,6 +6,9 @@ import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { OperatorEditor, JoinSection } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { BondAddonSection } from './bondAddon.js';
+import { RosterEditor } from './roster.js';
+import { artChanged } from './art.js';
+import { useAutoSave, SaveNote } from './autosave.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
@@ -334,6 +337,7 @@ function EditorScreen({ state, setState }) {
             onChanged(out.state);
             go({ kind: 'token', id: `new:${out.view.summon.key}`, focusKey: 'basic' });
           }}
+          onRoster=${() => go({ kind: 'operator', id: 'roster' })}
           version=${listVersion} />
         <main class="detail">
           ${returnTo &&
@@ -366,6 +370,8 @@ function EditorScreen({ state, setState }) {
                   onChanged=${onChanged}
                   onDeleted=${(next) => { onChanged(next); setSelected(null); }}
                   openBond=${(b) => go(b.official ? { kind: 'bond', id: b.key, focusKey: 'addon' } : { kind: 'bond', id: `new:${b.key}`, focusKey: 'effects' })} />`
+            : selected && (selected.kind === 'roster' || (selected.kind === 'operator' && selected.id === 'roster'))
+              ? html`<${RosterEditor} onChanged=${onChanged} />`
             : selected && selected.kind === 'operator'
               ? html`<${OperatorEditor}
                   key=${selected.id}
@@ -392,6 +398,7 @@ function EditorScreen({ state, setState }) {
           onClose=${() => setPanel(null)}
           onJump=${(t, label) => go(t, { panel: 'export', label })}
           onSettings=${() => setPanel('settings')}
+          rev=${state.project.rev}
         />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
@@ -437,7 +444,7 @@ function Welcome({ version }) {
   </div>`;
 }
 
-function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, version }) {
+function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, onRoster, version }) {
   const [q, setQ] = useState('');
   // 记下列表属于哪一类：刚切换类别时旧的列表不能再点（否则会用新类别打开旧的 id）
   const [list, setList] = useState({ kind: null, rows: [] });
@@ -465,6 +472,7 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
       <input class="search" type="search" placeholder="搜索名字、描述…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
       ${kind === 'bond' && html`<button class="new-item" onClick=${onNewBond}>＋ 新建盟约</button>`}
       ${kind === 'token' && html`<button class="new-item" onClick=${onNewSummon}>＋ 新建召唤物</button>`}
+      ${kind === 'operator' && html`<button class=${`new-item${selected?.id === 'roster' ? ' selected' : ''}`} onClick=${onRoster}>商店和自选…</button>`}
       ${error && html`<div class="error small">${error}</div>`}
       <ul class="list">
         ${rows.map(
@@ -519,7 +527,8 @@ function RecordView({ target, focusKey, onChanged, openOperator, createSummon, o
       </header>
       ${record.bond && html`<${BondSummary} bond=${record.bond} />`}
       ${record.kind === 'bond' && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
-      ${record.kind === 'bond' && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon} />`}
+      ${record.kind === 'bond' && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon}
+        fields=${record.fields} recordRev=${record.fields.map((f) => f.value).join(',') + record.texts.length} renderField=${(f) => html`<${FieldRow} key=${f.key} field=${f} apply=${apply} />`} />`}
       ${record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
       ${record.texts.length > 0 &&
       html`<section class="texts">
@@ -714,7 +723,11 @@ function fieldKeyOf(changeKey) {
   return parts[2] && parts[2] !== 'text' ? parts.slice(2).join('|') : null;
 }
 
-function ExportPanel({ result, setResult, onClose, onJump, onSettings }) {
+/**
+ * rev：工程现在的版本（每保存一次加一）。上次的检查结果是在别的版本上做的（例如点「去修改」改过了），
+ * 打开时自动重新导出并检查，不显示过时的问题。
+ */
+function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const run = async () => {
@@ -728,15 +741,17 @@ function ExportPanel({ result, setResult, onClose, onJump, onSettings }) {
       setBusy(false);
     }
   };
+  const stale = !!result && result.rev !== rev;
   useEffect(() => {
-    if (!result) run();
+    if (!result || stale) run();
   }, []);
   const issues = result ? [...result.problems, ...result.warnings] : [];
   return html`<${Panel} title="导出到游戏" onClose=${onClose}>
-    ${busy && html`<p class="muted">正在生成插件并用原版检查器检查…</p>`}
+    ${busy && html`<p class="muted">${stale ? '工程改过了，正在重新导出并检查…' : '正在生成插件并用原版检查器检查…'}</p>`}
     ${error && html`<div class="error">${error}</div>`}
     ${result && !busy &&
     html`<div>
+      ${stale && html`<div class="warn-box small">检查以后工程又改过，下面的结果可能已经过时。<button class="small" onClick=${run}>重新导出并检查</button></div>`}
       ${result.ok
         ? html`<div class="ok-box">
             <strong>导出成功，原版检查通过。</strong>
@@ -772,6 +787,8 @@ function targetOf(where) {
   // 干员特质、加入官方盟约：trait.<charId>.<哪一部分>、join.<盟约>.join
   if (m[1] === 'trait') return { kind: 'operator', id: m[2], focusKey: null };
   if (m[1] === 'join') return { kind: 'bond', id: m[2], focusKey: 'join' };
+  // 商店和自选：roster.shop.<干员>、roster.diy.<干员>
+  if (m[1] === 'roster') return { kind: 'operator', id: 'roster', focusKey: m[2] };
   // 官方盟约的新效果：addon.<盟约>.<哪一部分>
   if (m[1] === 'addon') return { kind: 'bond', id: m[2], focusKey: m[3] === 'desc' ? 'addon-desc' : 'addon' };
   if (!FILE_KIND[m[1]]) return null;
@@ -917,7 +934,11 @@ function AssetsSection({ gameBusy, onStart }) {
   useEffect(() => {
     if (!running) return undefined;
     const t = setInterval(load, 1000);
-    return () => clearInterval(t);
+    return () => {
+      clearInterval(t);
+      // 下载结束：预览图重新读
+      artChanged();
+    };
   }, [running]);
   if (!a) return error ? html`<div class="error">${error}</div>` : null;
   const run = async (mirror) => {
@@ -994,22 +1015,17 @@ function SettingsPanel({ project, onClose, onSaved }) {
     license: project.license ?? 'CC-BY-4.0',
     homepage: project.homepage ?? '',
   });
-  const [error, setError] = useState(null);
-  const [saved, setSaved] = useState(false);
-  const save = async (e) => {
-    e.preventDefault();
-    try {
-      onSaved(await api.updateProject(form));
-      setError(null);
-      setSaved(true);
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-  const bind = (k) => ({ value: form[k], onInput: (e) => (setForm({ ...form, [k]: e.currentTarget.value }), setSaved(false)) });
+  // 每一项改完就存（只发这一项）；出错时输入框里保留你写的，改对了再存
+  const s = useAutoSave(async (patch) => onSaved(await api.updateProject(patch)));
+  const bind = (k) => ({
+    value: form[k],
+    onInput: (e) => setForm((f) => ({ ...f, [k]: e.currentTarget.value })),
+    onChange: (e) => s.commit({ [k]: e.currentTarget.value }),
+  });
   const known = LICENSES.find(([id]) => id === form.license.trim());
   return html`<${Panel} title="工程设置" onClose=${onClose}>
-    <form class="settings" onSubmit=${save}>
+    <form class="settings" onSubmit=${(e) => e.preventDefault()}>
+      <${SaveNote} s=${s} />
       <label class="field"><span>插件名字</span><input ...${bind('name')} /></label>
       <label class="field"><span>插件 id</span><input ...${bind('pluginId')} /><small class="muted">原版 plugins/ 里的文件夹名。小写字母、数字和 -。</small></label>
       <label class="field"><span>插件版本</span><input ...${bind('pluginVersion')} /><small class="muted">x.y.z。发给别人之前改大一点，方便区分。</small></label>
@@ -1032,8 +1048,7 @@ function SettingsPanel({ project, onClose, onSaved }) {
           >可选。别人去哪里找你，比如你的 GitHub 仓库或个人主页。要以 https:// 开头。</small
         ></label
       >
-      ${error && html`<div class="error">${error}</div>`}
-      <div class="actions"><button class="primary">保存</button>${saved && html`<span class="muted small">已保存</span>`}</div>
+      <${SaveNote} s=${s} />
     </form>
   </${Panel}>`;
 }

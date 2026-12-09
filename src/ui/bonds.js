@@ -6,6 +6,7 @@ import { api } from './api.js';
 import { AiSection } from './ai.js';
 import { BOND_STATS, EFFECT_KINDS, FACTIONS, effectText } from './core/bonds.js';
 import { ImageEditor } from './imageEditor.js';
+import { ArtImage } from './art.js';
 
 const html = htm.bind(h);
 
@@ -206,9 +207,8 @@ function IconPicker({ b, save, options }) {
 }
 
 function IconImage({ icon }) {
-  const [broken, setBroken] = useState(false);
-  if (broken) return html`<span class="icon-missing" title="这份原版还没有下载美术">${iconLabel(icon).slice(0, 2)}</span>`;
-  return html`<img src=${icon.url} alt="" onError=${() => setBroken(true)} />`;
+  return html`<${ArtImage} src=${icon.url}
+    fallback=${html`<span class="icon-missing" title="这份原版还没有下载美术：到「原版游戏」面板下载美术后就能看到">${iconLabel(icon).slice(0, 2)}</span>`} />`;
 }
 
 // ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----
@@ -282,7 +282,7 @@ function MembersSection({ b, save, options, issues, openOperator }) {
 
 // ---- 效果：每一档达到时发生什么 ----
 
-const KIND_ORDER = ['stat', 'summon', 'ammoSummon', 'ammoAtk', 'coldWind', 'funds', 'income', 'layers', 'item'];
+const KIND_ORDER = ['stat', 'summon', 'ammoGain', 'ammoSummon', 'ammoAtk', 'coldWind', 'funds', 'income', 'layers', 'item'];
 
 /**
  * 每一档的效果（新盟约和官方盟约共用）。
@@ -301,6 +301,7 @@ export function EffectsEditor({ thresholds, effects, setEffects, bondName, optio
     else if (kind === 'summon') Object.assign(e, { summon: summons[0]?.key ?? '', count: 1, place: 'near', atkPerLayer: 0, aspdPerLayer: 0 });
     else if (kind === 'ammoSummon') Object.assign(e, { summon: spawnedHere ?? summons.find((x) => x.skill === 'ammo')?.key ?? summons[0]?.key ?? '', ammo: 5, sp: 1 });
     else if (kind === 'ammoAtk') Object.assign(e, { value: 0.03, cap: 0 });
+    else if (kind === 'ammoGain') Object.assign(e, { base: 0.05, perLayer: 0.015 });
     else if (kind === 'coldWind') Object.assign(e, { interval: 10, duration: 3 });
     else if (kind === 'item') Object.assign(e, { item: options?.items[0]?.id ?? '', round: 1 });
     else e.value = 1;
@@ -329,9 +330,11 @@ export function EffectsEditor({ thresholds, effects, setEffects, bondName, optio
   });
 }
 
-/** 选召唤物：下拉框、编辑、新建。 */
+/** 选召唤物：外观缩略图、下拉框、编辑、新建。 */
 function SummonPick({ e, summons, onChange, openSummon, onNewSummon }) {
+  const picked = summons.find((s) => s.key === e.summon);
   return html`
+    ${picked && html`<span class="summon-thumb">${picked.thumb ? html`<${ArtImage} src=${picked.thumb} title=${picked.name} fallback=${html`<span class="icon-missing small">${picked.name.slice(0, 2)}</span>`} />` : html`<span class="icon-missing small" title="还没有外观">无</span>`}</span>`}
     ${summons.length
       ? html`<select value=${e.summon} onChange=${(ev) => onChange({ summon: ev.currentTarget.value })}>
           ${!summons.some((s) => s.key === e.summon) && html`<option value="">选择召唤物…</option>`}
@@ -371,6 +374,13 @@ function EffectRow({ e, options, summons, places, bondName, onNewSummon, openSum
       <span>发弹药，回复</span>
       <input class="short" type="number" min="0" max="50" step="0.5" value=${e.sp} onChange=${(ev) => onChange({ sp: Number(ev.currentTarget.value) })} />
       <span>点技力</span>`;
+  } else if (e.kind === 'ammoGain') {
+    controls = html`
+      <span>成员开启弹药型技能时，获得的弹药量 +</span>
+      <input class="short" type="number" min="0" max="500" step="0.5" value=${pct(e.base)} onChange=${(ev) => onChange({ base: Number(ev.currentTarget.value) / 100 })} />
+      <span>%；盟约每有1层再 +</span>
+      <input class="short" type="number" min="0" max="100" step="0.1" value=${pct(e.perLayer)} onChange=${(ev) => onChange({ perLayer: Number(ev.currentTarget.value) / 100 })} />
+      <span>%（官方拉特兰：5% 和 1.5%）</span>`;
   } else if (e.kind === 'ammoAtk') {
     controls = html`
       <span>成员技能期间每消耗1发弹药，其他成员攻击力 +</span>

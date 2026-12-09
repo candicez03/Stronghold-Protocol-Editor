@@ -12,12 +12,13 @@
 // 还可以整档去掉官方的效果（原版用 `*_bond_char_cnt` 判断高档位，设成 64 就达不到），说明文字跟着改。
 
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
-import { stripRich, replaceLiteral } from './desc.js';
+import { stripRich, replaceLiteral, literalMentions } from './desc.js';
+import { isShopRecord } from './roster.js';
 
 /**
  * @typedef {{ id: string, tier: number, kind: string, stat?: string, value?: number, item?: string, round?: number,
  *   summon?: string, count?: number, place?: 'near' | 'left', atkPerLayer?: number, aspdPerLayer?: number,
- *   ammo?: number, sp?: number, cap?: number, interval?: number, duration?: number }} BondEffect
+ *   ammo?: number, sp?: number, cap?: number, interval?: number, duration?: number, base?: number, perLayer?: number }} BondEffect
  * @typedef {{ bond: string, effects: BondEffect[], dropTiers: number[], autoDesc: boolean, desc: string }} BondAddon
  */
 /**
@@ -45,6 +46,7 @@ export const EFFECT_KINDS = Object.freeze({
   stat: { label: '成员属性提升', side: 'battle' },
   summon: { label: '战斗开始时出现召唤物', side: 'script' },
   coldWind: { label: '寒风：每隔几秒让全场敌人寒冷', side: 'script' },
+  ammoGain: { label: '成员开启弹药型技能时，获得的弹药量提升（可随层数）', side: 'script' },
   ammoSummon: { label: '成员技能期间每消耗1发弹药：给召唤物填充弹药、回复技力', side: 'script' },
   ammoAtk: { label: '成员技能期间每消耗1发弹药：其他成员攻击力提升', side: 'script' },
   funds: { label: '每回合开始获得资金', side: 'prep' },
@@ -164,6 +166,11 @@ function normalizeEffect(e, i) {
     out.sp = num(e.sp, 0);
     return out;
   }
+  if (e.kind === 'ammoGain') {
+    out.base = num(e.base, 0.05);
+    out.perLayer = num(e.perLayer, 0);
+    return out;
+  }
   if (e.kind === 'ammoAtk') {
     out.value = num(e.value, 0.03);
     out.cap = num(e.cap, 0);
@@ -192,6 +199,10 @@ export function effectText(e, itemName = (id) => id, summonName = (key) => key, 
   }
   if (e.kind === 'ammoSummon') {
     return `【${bondName}】干员技能期间每消耗1发弹药，为「${summonName(e.summon)}」填充${e.ammo}发弹药${e.sp > 0 ? `并回复${round(e.sp)}点技力` : ''}`;
+  }
+  if (e.kind === 'ammoGain') {
+    const per = e.perLayer > 0 ? `，【${bondName}】每有1层再+${round(e.perLayer * 100)}%` : '';
+    return `【${bondName}】干员开启弹药型技能时，获得的弹药量+${round(e.base * 100)}%${per}`;
   }
   if (e.kind === 'ammoAtk') {
     return `【${bondName}】干员技能期间每消耗1发弹药，其他【${bondName}】干员攻击力+${round(e.value * 100)}%，持续至该干员技能结束${e.cap > 0 ? `（至多+${round(e.cap * 100)}%）` : ''}`;
@@ -251,16 +262,21 @@ export function checkBond(b, ctx) {
   if (!b.thresholds.length) problems.push(at('basic', '至少要有一个人数档位。'));
   if (b.thresholds.length > BOND_LIMITS.thresholds) problems.push(at('basic', `人数档位最多 ${BOND_LIMITS.thresholds} 个。`));
   if (b.thresholds.some((n) => n < 1 || n > BOND_LIMITS.thresholdMax)) problems.push(at('basic', `人数档位要在 1 到 ${BOND_LIMITS.thresholdMax} 之间。`));
-  const shop = b.members.filter((c) => Object.values(ctx.chess).some((r) => r.charId === c && !r.isDiy));
-  const missing = b.members.filter((c) => !shop.includes(c));
-  if (missing.length) problems.push(at('members', `这个游戏版本的商店里没有这些干员：${missing.join('、')}。请从成员里移除。`));
+  const shop = b.members.filter((c) => Object.values(ctx.chess).some((r) => r.charId === c && isShopRecord(r)));
+  const nameOf = (c) => Object.values(ctx.chess).find((r) => r.charId === c)?.name ?? ctx.diy[c]?.name ?? c;
+  const hidden = b.members.filter((c) => !shop.includes(c) && Object.values(ctx.chess).some((r) => r.charId === c && !r.isDiy && r.isHidden));
+  const missing = b.members.filter((c) => !shop.includes(c) && !hidden.includes(c));
+  if (missing.length) problems.push(at('members', `这个游戏版本的商店里没有这些干员：${missing.join('、')}。请从成员里移除，或者在「商店和自选」里把他们加进商店。`));
+  if (hidden.length) warnings.push(at('members', `${hidden.map(nameOf).join('、')} 在「商店和自选」里从商店撤下了，玩家买不到，不会算进人数。`));
   const diyMissing = b.diyMembers.filter((c) => !ctx.diy[c]);
   if (diyMissing.length) problems.push(at('members', `这个游戏版本的自选里没有这些干员：${diyMissing.join('、')}。请从成员里移除。`));
+  const notPooled = ctx.pool ? b.diyMembers.filter((c) => ctx.diy[c] && !ctx.pool.has(c)) : [];
+  if (notPooled.length) warnings.push(at('members', `${notPooled.map(nameOf).join('、')} 不在自选池里，玩家选不到。可以在「商店和自选」里打开。`));
   const total = b.members.length + b.diyMembers.length;
   if (!total) problems.push(at('members', '还没有成员。'));
   if (total > BOND_LIMITS.members) problems.push(at('members', `成员最多 ${BOND_LIMITS.members} 名。`));
   // 一名玩家最多能凑出的不同成员：商店成员 + 自选位（每人 DIY_SLOTS 个）
-  const diyHave = b.diyMembers.filter((c) => ctx.diy[c]).length;
+  const diyHave = b.diyMembers.filter((c) => ctx.diy[c] && (!ctx.pool || ctx.pool.has(c))).length;
   const reach = shop.length + Math.min(DIY_SLOTS, diyHave);
   const unreachable = b.thresholds.filter((n) => n > reach);
   if (total && unreachable.length && b.countMode !== 'BOARD_ALL_CHESS') {
@@ -315,6 +331,10 @@ export function checkEffects(effects, thresholds, ctx, at, name) {
       if (s && !spawned.has(e.summon)) warnings.push(at('effects', `没有盟约效果让「${s.name}」出场：要另外加一条「战斗开始时出现召唤物」，填充才有对象。`));
       else if (s && !s.skill) warnings.push(at('effects', `「${s.name}」没有技能：填充的弹药和技力用不上。到召唤物页给它加一个技能。`));
       else if (s && s.skill.kind !== 'ammo' && e.ammo > 0) warnings.push(at('effects', `「${s.name}」的技能不是弹药型，填充的弹药用不上（回复技力仍然有效）。`));
+    } else if (e.kind === 'ammoGain') {
+      if (!(e.base >= 0 && e.base <= 5)) problems.push(at('effects', '开启技能时弹药量的提升要在 0 到 500% 之间。'));
+      if (!(e.perLayer >= 0 && e.perLayer <= 1)) problems.push(at('effects', '每层弹药量的提升要在 0 到 100% 之间。'));
+      if (e.base === 0 && !(e.perLayer > 0)) problems.push(at('effects', '「开启技能时弹药量提升」的两个数都是 0，什么也不会发生。'));
     } else if (e.kind === 'ammoAtk') {
       if (!(e.value > 0 && e.value <= 1)) problems.push(at('effects', '每发弹药的攻击力提升要在 0 到 100% 之间。'));
       if (!(e.cap >= 0 && e.cap <= 20)) problems.push(at('effects', '攻击力提升的上限要在 0 到 2000% 之间（0 表示没有上限）。'));
@@ -378,6 +398,25 @@ export function officialTierLines(text, thresholds) {
       const i = thresholds.indexOf(n);
       return { tier: i >= 0 ? i + 1 : 1, line };
     });
+}
+
+/**
+ * 官方盟约 bb 里的数值各属于哪一档：效果说明（effectDesc）某一档的文字里写着这个数（例如「+4%」「+200%」），
+ * 就算那一档；哪一档都没写的（例如用「{0:0%}」显示、随层数变化的数）算第一档。判断档位的人数（*_bond_char_cnt）不算。
+ * @param {any} record @returns {Record<number, string[]>} 档位 → bb 的键
+ */
+export function tierNumberKeys(record) {
+  const th = Array.isArray(record?.thresholds) ? record.thresholds : [];
+  const lines = officialTierLines(record?.effectDesc ?? record?.desc ?? '', th);
+  /** @type {Record<number, string[]>} */
+  const out = {};
+  for (const [key, v] of Object.entries(record?.bb ?? {})) {
+    if (typeof v !== 'number' || /_bond_char_cnt$/.test(key)) continue;
+    const hit = lines.find((l) => literalMentions(l.line, v).length > 0);
+    const tier = hit ? hit.tier : 1;
+    (out[tier] ??= []).push(key);
+  }
+  return out;
 }
 
 /** @returns {BondAddon} */
@@ -493,7 +532,8 @@ export function buildBonds(project, tables) {
   const units = tables.backups?.units ?? {};
   const summons = project.summons ?? [];
   const spawned = spawnedSummons(project);
-  const ctx = { chess: tables.chess, diy, units, items: tables.items, officialNames: new Set(Object.values(tables.bonds).map((r) => r.name)), summons, spawned };
+  const pool = Array.isArray(tables.backups?.diy?.ownedPool) ? new Set(tables.backups.diy.ownedPool) : null;
+  const ctx = { chess: tables.chess, diy, units, pool, items: tables.items, officialNames: new Set(Object.values(tables.bonds).map((r) => r.name)), summons, spawned };
   const itemName = (id) => tables.items[id]?.name ?? id;
   const summonName = (key) => summons.find((x) => x.key === key)?.name ?? key;
   /** @type {import('./script.js').ScriptRules} */
@@ -530,6 +570,8 @@ export function buildBonds(project, tables) {
         });
       } else if (e.kind === 'ammoSummon') {
         script.ammo.push({ bond: id, tier: e.tier, core, refill: { token: summonRecordId(project.pluginId, e.summon), ammo: e.ammo, sp: e.sp } });
+      } else if (e.kind === 'ammoGain') {
+        script.ammo.push({ bond: id, tier: e.tier, core, gain: { base: e.base, perLayer: e.perLayer } });
       } else if (e.kind === 'ammoAtk') {
         script.ammo.push({ bond: id, tier: e.tier, core, atk: { value: e.value, maxStacks: e.cap > 0 ? Math.max(1, Math.floor(e.cap / e.value + 1e-9)) : 0 } });
       } else if (e.kind === 'coldWind') {

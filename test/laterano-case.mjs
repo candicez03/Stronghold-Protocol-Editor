@@ -1,0 +1,101 @@
+// 验收用的「拉特兰测试用例」，任何一期都能做：
+// - 有拉特兰的一期：改官方拉特兰（开技能弹药的官方数值、去掉 6 人档换成信仰和面机、弹药效果），
+//   再加人（商店 + 自选）、给成员加特质（获得时、休整期结束时）。
+// - 没有拉特兰的一期：把别的期商店里的拉特兰干员加进商店，新建「拉特兰」盟约（开技能弹药 +5%、每层 +1.5%，
+//   3 人档冰淇淋机，6 人档信仰和面机和弹药效果），同样给成员加特质。
+// 两种都带一个上传图片的召唤物（冰淇淋机）和一个有技能的召唤物（信仰和面机）。
+import fs from 'node:fs';
+import { newProject, setNumber } from '../src/core/project.js';
+import { addBond, updateBond, setAddon } from '../src/core/bonds.js';
+import { addSummon, updateSummon } from '../src/core/summons.js';
+import { setJoin, setTrait, newTraitEffect } from '../src/core/traits.js';
+import { setRoster, isShopRecord } from '../src/core/roster.js';
+import { projectTables } from '../src/server/exporter.js';
+import { Catalog } from '../src/server/catalog.js';
+
+const ICON = fs.readFileSync(new URL('./fixtures/icon.png', import.meta.url)).toString('base64');
+const SKILL = { name: '打发', kind: 'ammo', spCost: 50, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, attack: 'pierce', scale: 5, trigger: 'members' };
+
+/** 所有期里商店卖过的拉特兰干员 */
+export function lateranoOperators(inst) {
+  const ids = new Set();
+  for (const v of inst.versions) for (const r of Object.values(inst.table(v.id, 'chess'))) if (isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')) ids.add(r.charId);
+  return ids;
+}
+
+/**
+ * @param {import('../src/server/install.js').GameInstall} inst
+ * @returns {{ project: any, official: boolean, bondId: string }}
+ */
+export function lateranoCase(inst, version, pluginId) {
+  const chess = inst.table(version, 'chess');
+  const bonds = inst.table(version, 'bonds');
+  const backups = inst.table(version, 'backups');
+  const diy = backups.diy?.operators ?? {};
+  const pool = new Set(backups.diy?.ownedPool ?? []);
+  const lat = lateranoOperators(inst);
+  let p = newProject({ id: pluginId, name: '拉特兰测试用例', pluginId, gameVersion: version });
+
+  const ice = addSummon(p, {});
+  p = updateSummon(ice.project, ice.summon.key, { name: '冰淇淋机', style: 'melee', stats: { maxHp: 3456, atk: 321, def: 100 }, look: { png: ICON } });
+  const mixer = addSummon(p, {});
+  p = updateSummon(mixer.project, mixer.summon.key, { name: '信仰和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2, look: { png: ICON }, skill: SKILL });
+  const sixTier = [
+    { kind: 'summon', summon: mixer.summon.key, count: 2, place: 'left', atkPerLayer: 0.02, aspdPerLayer: 1 },
+    { kind: 'ammoSummon', summon: mixer.summon.key, ammo: 5, sp: 1 },
+    { kind: 'ammoAtk', value: 0.03, cap: 0 },
+  ];
+
+  if (bonds.lateranoShip) {
+    // 官方拉特兰：开技能弹药量的官方数值改成 8%
+    const detail = new Catalog(inst, version).detail('bond', 'lateranoShip');
+    const field = detail.fields.find((f) => f.path.join('.') === 'bb.base_ammo_percent');
+    if (field) p = setNumber(p, { file: detail.file, id: 'lateranoShip', path: field.path, value: 0.08 }, field.value);
+    const drop = (bonds.lateranoShip.thresholds ?? []).length;
+    p = setAddon(p, 'lateranoShip', {
+      dropTiers: drop >= 2 ? [drop] : [],
+      effects: [{ tier: 1, kind: 'summon', summon: ice.summon.key, count: 1 }, ...sixTier.map((e) => ({ ...e, tier: drop }))],
+    });
+    // 加人：一名不在拉特兰里的商店干员、一名自选干员
+    const joiner = Object.values(chess).find((r) => isShopRecord(r) && !(r.bonds ?? []).includes('lateranoShip') && Object.values(chess).some((x) => x.charId === r.charId && x.isGolden));
+    const diyJoiner = [...pool].find((c) => diy[c] && !(diy[c].bonds ?? []).includes('lateranoShip'));
+    p = setJoin(p, 'lateranoShip', { members: [joiner.charId], diyMembers: diyJoiner ? [diyJoiner] : [] });
+    p = traits(p, 'lateranoShip', joiner.charId, Object.values(chess).find((r) => isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')).charId);
+    return { project: p, official: true, bondId: 'lateranoShip' };
+  }
+
+  // 没有拉特兰：别的期商店里的拉特兰干员加进商店（能自选的从自选里去掉）
+  const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
+  const toAdd = [...lat].filter((c) => !inShop(c));
+  p = setRoster(
+    p,
+    { shop: Object.fromEntries(toAdd.map((c) => [c, true])), diy: Object.fromEntries(toAdd.filter((c) => pool.has(c)).map((c) => [c, false])) },
+    { inShop, inPool: (c) => pool.has(c) },
+  );
+  const eff = projectTables(p, inst).tableOf('chess');
+  const members = [...lat].filter((c) => Object.values(eff).some((r) => isShopRecord(r) && r.charId === c));
+  const diyMembers = [...pool].filter((c) => !lat.has(c) && (diy[c]?.powers ?? []).includes('laterano')).slice(0, 2);
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '拉特兰', thresholds: [3, 6], members, diyMembers, icon: { ref: 'lateranoShip' },
+    effects: [
+      { tier: 1, kind: 'ammoGain', base: 0.05, perLayer: 0.015 },
+      { tier: 1, kind: 'summon', summon: ice.summon.key, count: 1 },
+      ...sixTier.map((e) => ({ ...e, tier: 2 })),
+    ],
+  });
+  const bondId = `bond_x_${pluginId.replace(/-/g, '_')}_${b.bond.key}`;
+  // 特质：一名加进商店的干员（新棋子）和一名本来就在商店里的
+  const native = members.find((c) => !toAdd.includes(c)) ?? members[1];
+  p = traits(p, bondId, toAdd[0] ?? members[0], native);
+  return { project: p, official: false, bondId };
+}
+
+/** 休整期结束时盟约层数 +5/+9、获得时资金；另一名获得时盟约层数 +3/+6 */
+function traits(p, bond, a, b) {
+  const prepEnd = { ...newTraitEffect('prepEnd.bond', [], { bond }), normal: { count: 5 }, elite: { count: 9 } };
+  const gainFunds = { ...newTraitEffect('gain.funds', [prepEnd]), normal: { amount: 7 }, elite: { amount: 8 } };
+  p = setTrait(p, a, { keepOfficial: true, effects: [prepEnd, gainFunds] });
+  if (b && b !== a) p = setTrait(p, b, { effects: [{ ...newTraitEffect('gain.bond', [], { bond }), normal: { count: 3 }, elite: { count: 6 } }] });
+  return p;
+}

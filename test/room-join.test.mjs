@@ -15,6 +15,7 @@ import { findNode } from '../src/server/runtime.js';
 import { newProject } from '../src/core/project.js';
 import { addBond, updateBond } from '../src/core/bonds.js';
 import { addSummon, updateSummon } from '../src/core/summons.js';
+import { lateranoCase } from './laterano-case.mjs';
 
 const GAME = process.env.SP_GAME_DIR;
 const skip = GAME ? false : '没有设置 SP_GAME_DIR';
@@ -75,6 +76,11 @@ async function joinWithPlugin(port, pluginId, version) {
     assert.ok(out, '加插件以后游戏一直没有回应');
     return out;
   } finally {
+    // 离开房间：房间关掉，插件组合才会放出来（原版同时最多 4 个）
+    try {
+      ws.send(JSON.stringify({ t: 'room.leave' }));
+      await new Promise((r) => setTimeout(r, 300));
+    } catch {}
     ws.close();
   }
 }
@@ -112,6 +118,38 @@ test('编辑器启动的游戏里，导出的脚本插件（召唤物 + 寒风�
   } finally {
     await game.stop();
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('拉特兰测试用例在每一期都能导出、通过检查、加进那一期的房间（有拉特兰的改官方，没有的新建）', { skip, timeout: 900_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const game = new GameServer({ port: await freePort() });
+  const dirs = [];
+  try {
+    await game.start(inst.root);
+    await game.settled;
+    assert.equal(game.status, 'running', `${game.error}\n${game.lines.join('\n')}`);
+    const seen = { official: 0, created: 0 };
+    for (const v of inst.versions) {
+      const { project, official } = lateranoCase(inst, v.id, 'sp-editor-lat-sweep');
+      seen[official ? 'official' : 'created']++;
+      const built = buildPlugin(project, inst);
+      assert.deepEqual(built.problems, [], v.label);
+      assert.equal(built.manifest.class, 'script', v.label);
+      const dir = writePlugin(project, inst, built);
+      dirs.push(dir);
+      const checked = await validatePlugin(inst.root, dir, { version: v.id });
+      assert.equal(checked.ok, true, `${v.label}：${JSON.stringify(checked.problems, null, 2)}`);
+      const out = await joinWithPlugin(game.port, project.pluginId, v.id);
+      assert.equal(out.error, undefined, `${v.label}：进房间时原版报错：${JSON.stringify(out.error)}`);
+      assert.ok(out.plugins.some((x) => x.id === project.pluginId), v.label);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+    // 这份原版里两种情况都有（第一、二期有拉特兰，第三期没有）
+    assert.ok(seen.official > 0 && seen.created > 0, JSON.stringify(seen));
+  } finally {
+    await game.stop();
+    for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
   }
 });
 

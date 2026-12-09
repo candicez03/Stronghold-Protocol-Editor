@@ -77,7 +77,7 @@ export function buildPlugin(project, install) {
     bonds: officialBonds,
     icons: install.bondIcons(),
   });
-  const traits = buildTraits(project, traitContext(project, tableOf, backups), bonds.operators);
+  const traits = buildTraits(project, traitContext(project, tableOf, backups, install), bonds.operators);
   const summons = buildSummons(project, { looks: install.summonLooks(), bondOf: summonBondName(project, officialBonds) });
   const bondKey = (p) => (p.official ? `addon|${p.bond}|${p.section}` : `newbond|${p.bond}|${p.section}`);
   // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质。
@@ -183,8 +183,9 @@ export function summonBondName(project, officialBonds) {
  * @param {any} backups
  * @returns {import('../core/traits.js').TraitCtx}
  */
-export function traitContext(project, tableOf, backups = tableOf('backups')) {
+export function traitContext(project, tableOf, backups = tableOf('backups'), install = null) {
   return {
+    otherGarrisons: install ? otherGarrisons(install, project.gameVersion) : [],
     chess: tableOf('chess'),
     diy: backups.diy?.operators ?? {},
     units: backups.units ?? {},
@@ -193,6 +194,18 @@ export function traitContext(project, tableOf, backups = tableOf('backups')) {
     garrisons: tableOf('garrisons'),
     newBonds: new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key])),
   };
+}
+
+/**
+ * 别的期的特质表（这一期没有某种官方特质时从这里借）。先找同一系列（盟约 / 条例）的，再找其他的。
+ * @param {import('./install.js').GameInstall} install
+ */
+export function otherGarrisons(install, current) {
+  const family = install.versions.find((v) => v.id === current)?.family;
+  return install.versions
+    .filter((v) => v.id !== current)
+    .sort((a, b) => (a.family === family ? 0 : 1) - (b.family === family ? 0 : 1))
+    .map((v) => ({ label: v.label, garrisons: install.table(v.id, 'garrisons') }));
 }
 
 /**

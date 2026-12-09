@@ -607,7 +607,7 @@ test('朋友建议页：朋友提建议 → 房主的待批准 → 标记已处�
   }
 });
 
-test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → 原版检查通过', { skip: skip || (GAME ? false : '没有设置 SP_GAME_DIR'), timeout: 300_000 }, async () => {
+test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤物 + 新拉特兰盟约（开技能弹药量提升）→ 导出 → 原版检查（含进房间）通过', { skip: skip || (GAME ? false : '没有设置 SP_GAME_DIR'), timeout: 300_000 }, async () => {
   const t = await open('full', { gameDir: GAME });
   const { page } = t;
   let pluginDir = null;
@@ -618,6 +618,23 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await page.getByPlaceholder('你的网名或 GitHub 账号').blur();
     await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     await page.locator('.panel header button', { hasText: '✕' }).click();
+
+    // 默认的一期（第三期下半）没有拉特兰盟约：先把别的期商店里的拉特兰干员放回商店
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    await page.getByRole('button', { name: '商店和自选…' }).click();
+    const shop = page.locator('section[data-section="shop"]');
+    await shop.locator('.roster-row').first().waitFor();
+    await page.locator('article.roster select').first().selectOption({ label: '拉特兰' });
+    const addBtn = shop.getByRole('button', { name: '加进商店' });
+    await addBtn.first().waitFor();
+    const toAdd = await addBtn.count();
+    assert.ok(toAdd >= 4, `能放回商店的拉特兰干员：${toAdd}`);
+    for (let left = toAdd; left > 0; left--) {
+      await addBtn.first().click();
+      await page.waitForFunction((n) => [...document.querySelectorAll('section[data-section="shop"] button')].filter((b) => b.textContent === '加进商店').length < n, left);
+    }
+    assert.equal(await shop.locator('.chip', { hasText: /^照搬/ }).count(), toAdd);
+    assert.equal(await page.locator('article.roster .inline-issues li.problem').count(), 0);
 
     await page.getByRole('button', { name: '召唤物', exact: true }).click();
     await page.getByRole('button', { name: '＋ 新建召唤物' }).click();
@@ -646,8 +663,14 @@ test('完整流程（真的原版）：新召唤物 + 新盟约 → 导出 → �
     await factions.selectOption({ index: lateran > 0 ? lateran : 1 });
     await page.getByRole('button', { name: '全部加入' }).click();
     await page.locator('section[data-section="members"] h3', { hasText: /成员（[1-9]/ }).waitFor();
+    // 放回商店的干员也算进来：凑得齐 6 人
+    const list = await t.api('GET', 'list?kind=bond');
+    const bond = await t.api('GET', `newbond?key=${list.rows.find((r) => r.id.startsWith('new:')).id.slice(4)}`);
+    assert.ok(bond.bond.members.length >= 6, `拉特兰成员：${bond.bond.members.length}`);
     const t3 = page.locator('.tier', { hasText: '3 人时' });
     await t3.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '成员属性提升' });
+    await t3.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '成员开启弹药型技能时，获得的弹药量提升（可随层数）' });
+    await page.getByText(/开启弹药型技能时，获得的弹药量\+5%，【拉特兰】每有1层再\+1\.5%/).first().waitFor();
     const t6 = page.locator('.tier', { hasText: '6 人时' });
     await t6.locator('select', { has: page.locator('option', { hasText: '＋ 添加效果…' }) }).selectOption({ label: '战斗开始时出现召唤物' });
     const pick = t6.locator('select', { has: page.locator('option', { hasText: '冰淇淋机' }) });

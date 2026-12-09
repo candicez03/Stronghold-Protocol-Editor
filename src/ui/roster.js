@@ -88,7 +88,8 @@ export function RosterEditor({ onChanged }) {
             <input type="checkbox" checked=${o.inShop} disabled=${saving} onChange=${(e) => save({ shop: { [o.charId]: e.currentTarget.checked ? (o.official ? null : true) : o.official ? false : null } })} />
             <span class="name">${o.name}</span>
             <span class="muted small">${o.tier}阶 · ${PROFESSIONS[o.profession] ?? ''}${o.faction ? ` · ${fname(o.faction)}` : ''}</span>
-            ${!o.official && html`<span class="chip tiny" title="照着这一期的棋子做">照搬${o.from}</span>`}
+            ${!o.official && !o.failed && html`<span class="chip tiny" title="照着这一期的棋子做">照搬${o.from}</span>`}
+            ${!o.official && o.failed && html`<span class="chip tiny warn" title="看上面的问题">加不进商店</span>`}
             ${o.official && !o.inShop && html`<span class="chip tiny">已撤下</span>`}
           </label>`,
         )}

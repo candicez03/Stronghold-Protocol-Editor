@@ -22,6 +22,13 @@ import { literalMentions } from '../src/core/desc.js';
 const GAME = process.env.SP_GAME_DIR;
 const skip = GAME ? false : '没有设置 SP_GAME_DIR';
 
+/** 单人模式：默认的险境模拟；没有时（第三期）用第一个 NORMAL 难度的单人模式 */
+function soloMode(inst, version) {
+  const modes = Object.values(inst.table(version, 'config').modes ?? {});
+  if (modes.some((m) => m.modeId === 'mode_single_normal')) return 'mode_single_normal';
+  return (modes.find((m) => m.type === 'SINGLE' && m.difficulty === 'NORMAL') ?? modes.find((m) => m.type === 'SINGLE'))?.modeId;
+}
+
 function writeTo(dir, files) {
   fs.rmSync(dir, { recursive: true, force: true });
   for (const [rel, text] of Object.entries(files)) {
@@ -93,7 +100,7 @@ test('每类内容各改一个数值，原版检查通过', { skip, timeout: 180
     assert.ok(built.ops.length >= 6, `${version}：${built.ops.length} 条操作`);
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-it-')), p.pluginId);
     writeTo(dir, built.files);
-    const result = await validatePlugin(inst.root, dir);
+    const result = await validatePlugin(inst.root, dir, { version });
     assert.equal(result.ok, true, `${version}：${JSON.stringify(result.problems, null, 2)}`);
   }
 });
@@ -135,7 +142,7 @@ test('新盟约（商店和自选成员、每档效果、借用官方图标和�
     assert.deepEqual(built.problems, [], version);
     const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-it-')), p.pluginId);
     writeTo(dir, built.files);
-    const result = await validatePlugin(inst.root, dir);
+    const result = await validatePlugin(inst.root, dir, { version });
     assert.equal(result.ok, true, `${version}：${JSON.stringify(result.problems, null, 2)}`);
   }
 });
@@ -334,9 +341,10 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
   }
 });
 
-test('加入官方盟约、干员特质（休整期结束时、获得时、自定义效果）：原版检查通过，并在原版的对局里实际跑备战', { skip, timeout: 300_000 }, async () => {
+test('加入官方盟约、干员特质（休整期结束时、获得时、自定义效果）：每一期都原版检查通过，并在原版的对局里实际跑备战', { skip, timeout: 900_000 }, async () => {
   const inst = await openInstall(GAME);
-  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  // 每一期都做一遍：第一期没有「休整期结束时·盟约层数」这种官方特质，要从别的期借
+  for (const version of inst.versions.map((v) => v.id)) {
   const chess = inst.table(version, 'chess');
   const garrisons = inst.table(version, 'garrisons');
   const bonds = inst.table(version, 'bonds');
@@ -351,9 +359,11 @@ test('加入官方盟约、干员特质（休整期结束时、获得时、自�
   // 盟约原有成员：一个只有战斗特质的（凑人数），一个用来加「获得时」
   const olds = normals.filter((r) => (r.bonds ?? []).includes(BOND));
   const filler = olds.filter(battleOnly);
-  const gainer = olds.find((r) => !filler.slice(0, 2).includes(r)) ?? olds[0];
+  // 「获得时」要单独量：用一个本来没有获得时特质的成员
+  const noGain = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType !== 'SERVER_GAIN');
+  const gainer = olds.find((r) => !filler.slice(0, 2).includes(r) && noGain(r));
   const diyJoiner = Object.keys(diy).find((c) => !(diy[c].bonds ?? []).includes(BOND));
-  assert.ok(joiner && filler.length >= 2 && gainer && diyJoiner, '这份原版里找不到合适的干员');
+  assert.ok(joiner && filler.length >= 2 && gainer && diyJoiner, `${version}：这份原版里找不到合适的干员`);
   let p = newProject({ id: 'it5', name: '特质', pluginId: 'sp-editor-trait', gameVersion: version });
   p = setJoin(p, BOND, { members: [joiner.charId], diyMembers: [diyJoiner] });
   const prepEnd = { ...newTraitEffect('prepEnd.bond', [], { bond: BOND }), normal: { count: 5 }, elite: { count: 9 } };
@@ -363,7 +373,7 @@ test('加入官方盟约、干员特质（休整期结束时、获得时、自�
   p = setTrait(p, gainer.charId, { effects: [gainBond] });
   p = setTrait(p, diyJoiner, { effects: [{ ...newTraitEffect('roundStart.layers', [], { bond: BOND }), cond: { bond: BOND, tier: 1 } }] });
   const built = buildPlugin(p, inst);
-  assert.deepEqual(built.problems, []);
+  assert.deepEqual(built.problems, [], version);
   const ours = (c, e, which) => traitGarrisonId(p.pluginId, c, e, which);
   const dir = path.join(inst.pluginsDir, p.pluginId);
   // content 插件不能带 .js：先用原版检查导出的文件，再加一个只在这里用的备战测试
@@ -377,10 +387,20 @@ test('加入盟约和干员特质', run, async () => {
   const J = ${JSON.stringify(joiner.chessId)}, JB = ${JSON.stringify(pairOf(joiner).chessId)};
   const F = ${JSON.stringify(filler.slice(0, 2).map((r) => r.chessId))};
   const G = ${JSON.stringify(gainer.chessId)};
-  const h = makeMatch({ mode: 'solo', fake: true }).start();
+  // 第三期的单人规程每局随机关掉一些盟约，关掉的盟约的干员这一局拿不到：换种子，直到用到的干员都在
+  let h = null;
+  for (let seed = 1; seed <= 300 && !h; seed++) {
+    const t = makeMatch({ mode: 'solo', fake: true, seed, modeId: ${JSON.stringify(soloMode(inst, version))} }).start();
+    if ([J, JB, ...F, G].some((id) => t.m.chessExcluded(t.m.gd.chess(id)))) t.m.dispose();
+    else h = t;
+  }
+  assert.ok(h, '找不到这些干员都能用的一局');
   try {
-    h.toPrep(1);
+    // 第三期开局先选策略：选这一期有的第一个
+    h.toPrep(1, { band: h.m.gd.bandIds()[0] });
     const ps = h.ps('p_0'), gd = h.m.gd;
+    // 策略也会给盟约加层：关掉，只看我们的效果
+    ps.bandId = null;
     // 组合后的数据：加入了盟约、出现在成员表里；官方特质换成了我们的
     assert.ok(gd.chess(J).bonds.includes(BOND));
     assert.ok(gd.chess(JB).bonds.includes(BOND));
@@ -398,9 +418,13 @@ test('加入盟约和干员特质', run, async () => {
     ps.acquireChess(J, { source: 'grant' });
     assert.equal(ps.funds, 57, '获得时 +7 资金');
     // 获得时（照着官方做）：盟约层数 +3，不用激活
+    // 有的期获得盟约成员本身就加层（第三期）：先用一名没有我们特质的成员量出来
+    const lb = ps.bondsView()[BOND]?.layers ?? 0;
+    ps.acquireChess(F[0], { source: 'grant' });
+    const base = (ps.bondsView()[BOND]?.layers ?? 0) - lb;
     const l0 = ps.bondsView()[BOND]?.layers ?? 0;
     ps.acquireChess(G, { source: 'grant' });
-    assert.equal((ps.bondsView()[BOND]?.layers ?? 0) - l0, 3, '获得时 层数 +3');
+    assert.equal((ps.bondsView()[BOND]?.layers ?? 0) - l0 - base, 3, '获得时 层数 +3（另外 ' + base + ' 层是这一期本来就有的）');
     // 三名成员在场：盟约激活；休整期结束时 +5 层
     ps.hand.fill(null); ps.temp.fill(null); ps.board.clear();
     for (const id of [J, ...F]) give(h.m, ps, id, 'board', legalTileFor(h.m, ps, id));
@@ -415,12 +439,13 @@ test('加入盟约和干员特质', run, async () => {
 });
 `;
   try {
-    const result = await validatePlugin(inst.root, dir);
-    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
-    const out = runWithPlugin(inst.root, p.pluginId, editorTest);
-    assert.match(out, /pass 1/, out);
+    const result = await validatePlugin(inst.root, dir, { version });
+    assert.equal(result.ok, true, `${version}：${JSON.stringify(result.problems, null, 2)}`);
+    const out = runWithPlugin(inst.root, p.pluginId, editorTest, version);
+    assert.match(out, /pass 1/, `${version}：${out}`);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
   }
 });
 

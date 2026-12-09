@@ -640,6 +640,10 @@ pre.log {
   background: var(--accent-soft);
   color: var(--accent);
 }
+.chip.tiny.warn {
+  background: var(--error-soft);
+  color: var(--error);
+}
 button.tiny {
   padding: 0 4px;
   font-size: 11px;

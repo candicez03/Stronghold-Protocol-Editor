@@ -480,7 +480,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const nameOf = (c) => shop.get(c)?.name ?? others.get(c)?.name ?? diy[c]?.name ?? c;
     return {
       versionLabel: install.version(v).label,
-      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop)].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
+      shop: [...shop.values(), ...[...others.values()].filter((o) => o.inShop).map((o) => ({ ...o, failed: !roster.added[o.charId] }))].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
       candidates: [...others.values()].filter((o) => !o.inShop).sort((a, b) => Number(b.diy) - Number(a.diy) || a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
       diy: Object.entries(diy)
         .map(([charId, o]) => ({ charId, name: o.name ?? charId, rarity: o.rarity, factions: o.powers ?? [], official: pool.has(charId), inPool: effPool.has(charId), hasData: !!units[charId], canShop: !!sourceOf(charId) || shop.has(charId), inShop: shop.has(charId) ? r.shop[charId] !== false : r.shop[charId] === true }))
@@ -497,7 +497,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   }
 
   function traitCtx(project) {
-    return traitContext(project, projectTables(project, install).tableOf);
+    const { tableOf } = projectTables(project, install);
+    return traitContext(project, tableOf, tableOf('backups'), install);
   }
 
   /** 干员在这个工程里属于哪些盟约：官方的、插件里加入的官方盟约、新盟约。 */

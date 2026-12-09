@@ -547,27 +547,46 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     await join.getByRole('button', { name: '乙' }).click();
     await page.locator('h2', { hasText: '乙' }).waitFor();
     await page.locator('section[data-section="official"]').getByText('<休整期结束时>使已激活的【测试盟约】层数+4').waitFor();
-    await page.getByLabel('添加特质效果').selectOption({ label: '休整期结束时 · 使已激活的指定盟约层数增加' });
-    const card = page.locator('.trait-effect');
-    await card.getByText('<休整期结束时>使已激活的【测试盟约】层数+4（和官方一样').waitFor();
-    await card.getByLabel('层数（普通）').fill('6');
-    await card.getByLabel('层数（普通）').press('Tab');
-    await card.getByText('<休整期结束时>使已激活的【测试盟约】层数+6').waitFor();
+    // 积木：「休整期结束时」+「使已激活的指定盟约层数 +6」，和官方同类特质一样，导出时照搬官方
+    const blocks = page.locator('section[data-section="effects"] .bk-editor');
+    const palette = blocks.locator('.bk-palette');
+    const settled = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await palette.locator('.blk', { hasText: '休整期结束时' }).click();
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.locator('.blk', { hasText: '层数+2' }).click();
+    await settled();
+    const act = blocks.locator('.bk-stack .blk-act').first();
+    await act.getByLabel('加给哪些盟约').selectOption('pick');
+    await settled();
+    await act.getByLabel('加一个盟约').selectOption({ label: '测试盟约' });
+    await settled();
+    await act.getByLabel('数值').fill('6');
+    await act.getByLabel('数值').press('Tab');
+    await settled();
+    await blocks.locator('.bk-read', { hasText: '休整期结束时，使已激活的【测试盟约】层数+6' }).waitFor();
     await page.getByText('去掉官方特质，只用下面的效果').click();
     const preview = page.locator('section[data-section="preview"] pre').first();
     await page.waitForFunction(() => document.querySelector('section[data-section="preview"] pre')?.textContent === '<休整期结束时>使已激活的【测试盟约】层数+6');
+    const yi = await t.api('GET', `operator?id=${encodeURIComponent((await page.locator('article.operator header .mono').textContent()).trim())}`);
+    assert.equal(yi.trait.rules.length, 1);
+    assert.deepEqual(yi.problems, []);
 
-    // 侧栏的「干员」：自选干员丙只有自定义效果，没有休整期结束时
+    // 侧栏的「干员」：自选干员丙没有官方特质；积木「获得本干员时 → 获得资金」走原版的特质 DSL
     await page.getByRole('button', { name: '干员', exact: true }).click();
     await page.locator('.sidebar button.row', { hasText: '丙' }).click();
     await page.locator('h2', { hasText: '丙' }).waitFor();
     await page.getByText('自选干员没有自己的官方特质').waitFor();
     await page.locator('section[data-section="bonds"]').getByText('插件加入').waitFor();
-    const labels = await page.getByLabel('添加特质效果').locator('option').allTextContents();
-    assert.ok(labels.includes('获得时 · 立即获得资金'));
-    assert.ok(!labels.some((l) => l.startsWith('休整期结束时')));
-    await page.getByLabel('添加特质效果').selectOption({ label: '获得时 · 立即获得资金' });
-    await page.locator('.trait-effect').getByText('<获得时>获得1资金').waitFor();
+    await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
+    await palette.locator('.blk', { hasText: '获得本干员时' }).click();
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.locator('.blk', { hasText: /^获得2资金$/ }).click();
+    await settled();
+    const funds = blocks.locator('.bk-stack .blk-act').first();
+    await funds.getByLabel('数值').fill('1');
+    await funds.getByLabel('数值').press('Tab');
+    await settled();
+    await page.waitForFunction(() => /<获得时>获得1资金/.test(document.querySelector('section[data-section="preview"] pre')?.textContent ?? ''));
     assert.match(await preview.textContent(), /<获得时>获得1资金/);
 
     // 改动清单：加入盟约一条、两名干员的特质各一条；点一条跳到干员

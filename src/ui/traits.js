@@ -3,9 +3,8 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { useBondOptions, resetBondOptions } from './bonds.js';
+import { useBondOptions, resetBondOptions, RuleBlocks } from './bonds.js';
 import { FACTIONS } from './core/bonds.js';
-import { TRAIT_KINDS, kindsFor, newTraitEffect, whenOf } from './core/traits.js';
 
 const html = htm.bind(h);
 
@@ -20,8 +19,6 @@ const issuesOf = (view, section) => [
   ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' })),
 ];
 
-/** 官方特质在整备区里不生效的那几种（原版 conditionkey character_target_inboard）。 */
-const onBoardOnly = (e) => TRAIT_KINDS[e.kind].official?.bbStr(e).conditionkey === 'character_target_inboard';
 
 // ---- 一名干员的特质 ----
 
@@ -75,13 +72,6 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
   if (error && !view) return html`<div class="error">${error}</div>`;
   if (!view) return html`<div class="muted pad">正在读取…</div>`;
   const t = view.trait;
-  const bondChoices = [...(options?.bonds ?? []).filter((b) => !b.isNew), ...view.newBonds];
-  const defaultBond = (fromBond && bondChoices.some((b) => b.id === fromBond) ? fromBond : null) ?? view.bonds.find((b) => b.how !== 'official')?.id ?? view.bonds[0]?.id ?? null;
-  const setEffects = (effects) => save({ effects });
-  const add = (kind) => setEffects([...t.effects, newTraitEffect(kind, t.effects, { bond: defaultBond, item: options?.items[0]?.id })]);
-  const change = (id, patch) => setEffects(t.effects.map((e) => (e.id === id ? { ...e, ...patch } : e)));
-  const remove = (id) => setEffects(t.effects.filter((e) => e.id !== id));
-  const groups = kindsFor({ diy: view.diy });
   return html`
     <article class="record newbond operator">
       <header>
@@ -119,24 +109,15 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       <section data-section="effects">
         <h3>特质效果</h3>
         <p class="muted small">
+          从左边拖「当…时」「如果…」「做什么」拼成效果。
           ${view.diy
-            ? '自选干员的效果按干员触发：获得、部署、每回合开始、合成、调度中心升级、战斗结束时给资金、盟约层数或装备。'
-            : '「获得时」「进入休整期时」「休整期结束时」「售出时」照着官方同类特质做，游戏里和官方特质一样显示和生效；其余时机是自定义效果。'}
-          普通和精锐可以填不同的数（官方一般是精锐翻倍）。
+            ? '自选干员挂不上官方特质，效果由原版的特质 DSL 或插件自带的脚本执行。'
+            : '和官方同类特质一样的（例如「获得时获得资金」「休整期结束时使指定盟约层数增加」）导出时照搬官方特质，游戏里和官方一样显示和生效；其余的由原版的特质 DSL 或插件自带的脚本执行。'}
+          数值旁边的「⋯」可以填精锐时的数（官方一般是精锐翻倍）。
         </p>
         <${Issues} list=${issuesOf(view, 'effects')} />
-        ${t.effects.length === 0 && html`<p class="muted small">还没有效果。</p>`}
-        ${t.effects.map((e) => html`<${TraitEffectCard} key=${e.id} e=${e} options=${options} bondChoices=${bondChoices} defaultBond=${defaultBond}
-          line=${view.preview[0].lines.find((l) => l.id === e.id)?.desc ?? ''}
-          onChange=${(p) => change(e.id, p)} onRemove=${() => remove(e.id)} />`)}
-        <span class="input-row">
-          <select aria-label="添加特质效果" value="" onChange=${(ev) => { const k = ev.currentTarget.value; ev.currentTarget.value = ''; if (k) add(k); }}>
-            <option value="">＋ 添加效果…</option>
-            ${groups.map((g) => html`<optgroup label=${g.when.label}>
-              ${g.kinds.map((k) => html`<option value=${k.kind}>${g.when.label} · ${k.label}${!view.diy && !k.official ? '（自定义）' : ''}</option>`)}
-            </optgroup>`)}
-          </select>
-        </span>
+        <${RuleBlocks} attach="trait" rules=${t.rules ?? []} setRules=${(rules) => save({ rules, effects: [] })} thresholds=${[]}
+          thisBond="本盟约" options=${options} summons=${view.summons ?? []} diy=${view.diy} />
       </section>
       <section data-section="preview">
         <h3>游戏里显示的特质</h3>
@@ -177,64 +158,6 @@ function ShopSection({ view, saving, setTier }) {
       官方干员的练度和属性不变；从别的期加进来的干员按新阶级的练度做。
     </p>
   </section>`;
-}
-
-function TraitEffectCard({ e, options, bondChoices, defaultBond, line, onChange, onRemove }) {
-  const d = TRAIT_KINDS[e.kind];
-  const w = whenOf(e.kind);
-  const bondName = (id) => bondChoices.find((b) => b.id === id)?.name ?? id;
-  const setNum = (which, key, v) => onChange({ [which]: { ...e[which], [key]: Math.trunc(Number(v)) } });
-  const free = bondChoices.filter((b) => !e.bonds.includes(b.id));
-  const condBond = bondChoices.find((b) => b.id === e.cond?.bond);
-  return html`<div class="tier trait-effect" data-effect=${e.id}>
-    <h4>${w.label} · ${d.label} <span class="chip tiny">${d.official ? '照着官方特质' : '自定义效果'}</span></h4>
-    <div class="effect-row">
-      ${Object.entries(d.nums).map(([k, spec]) => html`<span class="input-row">
-        <span>${spec.label}</span>
-        <input class="short" type="number" min=${spec.min} max=${spec.max} aria-label=${`${spec.label}（普通）`} value=${e.normal[k]} onChange=${(ev) => setNum('normal', k, ev.currentTarget.value)} />
-        <span class="muted small">精锐</span>
-        <input class="short" type="number" min=${spec.min} max=${spec.max} aria-label=${`${spec.label}（精锐）`} value=${e.elite[k]} onChange=${(ev) => setNum('elite', k, ev.currentTarget.value)} />
-      </span>`)}
-      ${d.dir &&
-      html`<select value=${e.dir} onChange=${(ev) => onChange({ dir: ev.currentTarget.value })}>
-        <option value="behind">身后一格</option>
-        <option value="front">身前一格</option>
-      </select>`}
-      ${d.item &&
-      html`<select aria-label="装备" value=${e.item} onChange=${(ev) => onChange({ item: ev.currentTarget.value })}>
-        ${!e.item && html`<option value="">选择装备…</option>`}
-        ${(options?.items ?? []).map((i) => html`<option value=${i.id}>${i.tier ?? '?'}阶 · ${i.name}</option>`)}
-      </select>`}
-    </div>
-    ${d.bonds &&
-    html`<div class="effect-row">
-      <span>盟约</span>
-      ${e.bonds.map((b) => html`<span class="chip">【${bondName(b)}】<button class="ghost tiny" title="不选这个盟约" onClick=${() => onChange({ bonds: e.bonds.filter((x) => x !== b) })}>✕</button></span>`)}
-      ${e.bonds.length < 4 &&
-      html`<select aria-label="添加盟约" value="" onChange=${(ev) => { const v = ev.currentTarget.value; ev.currentTarget.value = ''; if (v) onChange({ bonds: [...e.bonds, v] }); }}>
-        <option value="">${e.bonds.length ? '＋ 再加一个盟约…' : '选择盟约…'}</option>
-        ${free.map((b) => html`<option value=${b.id}>${b.name}${b.isNew ? '（新盟约）' : ''}</option>`)}
-      </select>`}
-    </div>`}
-    ${d.cond &&
-    html`<div class="effect-row">
-      <label class="choice inline">
-        <input type="checkbox" checked=${!!e.cond} onChange=${(ev) => onChange({ cond: ev.currentTarget.checked ? { bond: e.bonds[0] ?? defaultBond ?? bondChoices[0]?.id, tier: 1 } : null })} />
-        只在盟约激活时生效
-      </label>
-      ${e.cond &&
-      html`<select aria-label="条件盟约" value=${e.cond.bond} onChange=${(ev) => onChange({ cond: { bond: ev.currentTarget.value, tier: 1 } })}>
-          ${bondChoices.map((b) => html`<option value=${b.id}>${b.name}</option>`)}
-        </select>
-        <select aria-label="条件档位" value=${e.cond.tier} onChange=${(ev) => onChange({ cond: { ...e.cond, tier: Number(ev.currentTarget.value) } })}>
-          ${(condBond?.thresholds?.length ? condBond.thresholds : [null]).map((n, i) => html`<option value=${i + 1}>${n ? `${n} 人档` : `第 ${i + 1} 档`}</option>`)}
-        </select>`}
-    </div>`}
-    <div class="effect-row">
-      <span class="muted small">${line}${onBoardOnly(e) ? '（和官方一样，干员要在场上才生效，在整备区里不生效）' : ''}</span>
-      <button class="ghost small" onClick=${onRemove}>删除</button>
-    </div>
-  </div>`;
 }
 
 // ---- 官方盟约：成员和插件里加入的干员 ----

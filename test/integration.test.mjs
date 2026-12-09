@@ -484,6 +484,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'lay', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'this', value: { n: 4 }, needActive: 'yes' }] },
     ],
   });
+  // 这名干员的特质也用积木写：造成伤害时使目标减速（和盟约无关，盟约没激活也有）
+  p = setTrait(p, member.charId, { rules: [{ id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] }] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
@@ -502,18 +504,20 @@ test('积木的战斗效果', run, async () => {
   for (const tier of [1, 0]) {
     const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: tier > 0, tier } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
     let cold = 0;
-    h.b.on('statusApplied', ({ status }) => { if (status === 'cold') cold++; });
+    let slow = 0;
+    h.b.on('statusApplied', ({ status }) => { if (status === 'cold') cold++; if (status === 'slow') slow++; });
     const dp0 = h.b.players[0].dp;
     h.run(1);
     const op = h.b.allyUnits.find((u) => u.kind === 'op');
     const atk = op.s.atk;
     h.run(20);
-    out[tier] = { atk, cold, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
+    out[tier] = { atk, cold, slow, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
   }
   assert.equal(Math.round(out[1].atk - out[0].atk), 100, '攻击力 +100：' + JSON.stringify(out));
   assert.ok(out[1].cold > 0 && out[0].cold === 0, '造成伤害时寒冷：' + JSON.stringify(out));
   assert.ok(out[1].kills > 0, JSON.stringify(out));
   assert.ok(out[1].dp - out[0].dp >= 2 * out[1].kills - 1, '击倒敌人 +2 费用：' + JSON.stringify(out));
+  assert.ok(out[0].slow > 0 && out[1].slow > 0, '特质：造成伤害时减速（盟约没激活也有）：' + JSON.stringify(out));
 });
 test('积木的备战效果', run, async () => {
   const { makeMatch, give, legalTileFor } = await import('../../../test/match/harness.js');

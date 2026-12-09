@@ -19,6 +19,9 @@
  * @typedef {{ charId: string, keepOfficial: boolean, effects: TraitEffect[] }} OperatorTrait
  * @typedef {{ bond: string, members: string[], diyMembers: string[] }} BondJoin
  */
+import { normalizeRules, ruleText, checkRule } from './rules/ir.js';
+import { lowerTraitRules } from './rules/lower.js';
+
 
 export const TRAIT_LIMITS = Object.freeze({ effects: 8, bonds: 4 });
 
@@ -278,8 +281,28 @@ export function normalizeTrait(t) {
     seen.add(ne.id);
     effects.push(ne);
   }
-  return { charId: String(t.charId), keepOfficial: t.keepOfficial !== false, effects };
+  return {
+    charId: String(t.charId),
+    keepOfficial: t.keepOfficial !== false,
+    effects,
+    // 积木写的特质（rules/ir.js）。有它时导出只看它
+    ...(Array.isArray(t.rules) ? { rules: normalizeRules(t.rules) } : {}),
+  };
 }
+
+/**
+ * 一名干员的特质要导出的几部分。积木写的先找路（rules/lower.js）：照搬官方特质、原版特质 DSL，剩下的交给通用解释器。
+ * @returns {{ effects: TraitEffect[], battle: any[], prep: any[], problems: string[], generic: any[] }}
+ *   effects：照以前的写法导出的；generic：交给通用解释器的那几条规则（说明文字用）
+ */
+export function traitParts(t, op) {
+  if (!t.rules) return { effects: t.effects, battle: [], prep: [], problems: [], generic: [] };
+  const low = lowerTraitRules(t.rules, { char: t.charId, shop: !op.diy });
+  const effects = [...low.official, ...low.dsl].map((e) => normalizeEffect(e));
+  const done = new Set(effects.map((e) => e.id));
+  return { effects, battle: low.battle, prep: low.prep, problems: low.problems, generic: t.rules.filter((r) => !done.has(r.id) && !r.official) };
+}
+const traitCount = (t) => (t.rules ?? t.effects).length;
 
 export function normalizeJoin(j) {
   const uniq = (list) => [...new Set((Array.isArray(list) ? list : []).map(String))];
@@ -409,8 +432,19 @@ export function checkTrait(t, ctx) {
     return { problems, warnings };
   }
   if (op.diy && !op.hasUnit) problems.push(at('effects', `自选干员「${op.name}」没有完整资料，原版不允许给它加特质。`));
-  if (t.effects.length > TRAIT_LIMITS.effects) problems.push(at('effects', `一名干员最多 ${TRAIT_LIMITS.effects} 个特质效果。`));
-  for (const e of t.effects) {
+  if (traitCount(t) > TRAIT_LIMITS.effects) problems.push(at('effects', `一名干员最多 ${TRAIT_LIMITS.effects} 个特质效果。`));
+  const parts = traitParts(t, op);
+  if (t.rules) {
+    const names = { bond: (id) => ctx.bonds[id]?.name ?? ctx.newBonds?.get(id) ?? id, item: (id) => ctx.items[id]?.name ?? id, thisBond: '本盟约' };
+    for (const r of t.rules) {
+      const c = checkRule(r, { attach: 'trait', items: ctx.items, bonds: (id) => bondExists(id, ctx), diy: op.diy });
+      const head = `「${ruleText(r, names)}」`;
+      problems.push(...c.problems.map((m) => at('effects', `${head}：${m}`)));
+      warnings.push(...c.warnings.map((m) => at('effects', `${head}：${m}`)));
+    }
+    problems.push(...parts.problems.map((m) => at('effects', m)));
+  }
+  for (const e of parts.effects) {
     const d = TRAIT_KINDS[e.kind];
     const w = whenOf(e.kind);
     const label = `「${w.label}·${d.label}」`;
@@ -443,8 +477,8 @@ export function checkTrait(t, ctx) {
     if (d.item && !ctx.items[e.item]) problems.push(at('effects', `${label}还没有选装备，或者这个游戏版本里没有这件装备。`));
     if (e.cond && !bondExists(e.cond.bond, ctx)) problems.push(at('effects', `${label}的条件盟约不存在了：${e.cond.bond}。`));
   }
-  if (!t.effects.length && t.keepOfficial) warnings.push(at('effects', `「${op.name}」还没有特质效果，导出时会跳过。`));
-  if (!t.keepOfficial && !op.diy && !t.effects.length) warnings.push(at('effects', `「${op.name}」的官方特质会被去掉，而且没有新的特质效果。`));
+  if (!traitCount(t) && t.keepOfficial) warnings.push(at('effects', `「${op.name}」还没有特质效果，导出时会跳过。`));
+  if (!t.keepOfficial && !op.diy && !traitCount(t)) warnings.push(at('effects', `「${op.name}」的官方特质会被去掉，而且没有新的特质效果。`));
   return { problems, warnings };
 }
 
@@ -530,15 +564,21 @@ export function buildTraits(project, ctx, bondTraits = []) {
       f[which].lines.push(r.trait.desc);
     }
   }
+  /** 通用解释器的规则（战斗 / 备战） */
+  const battle = [];
+  const prep = [];
   for (const t of project.traits ?? []) {
     const check = checkTrait(t, ctx);
     problems.push(...check.problems);
     warnings.push(...check.warnings);
     if (check.problems.length) continue;
     const op = operatorOf(t.charId, ctx);
-    if (!t.effects.length && t.keepOfficial) continue;
+    if (!traitCount(t) && t.keepOfficial) continue;
     const added = { normal: [], elite: [] };
-    for (const e of t.effects) {
+    const parts = traitParts(t, op);
+    battle.push(...parts.battle);
+    prep.push(...parts.prep);
+    for (const e of parts.effects) {
       const d = TRAIT_KINDS[e.kind];
       for (const which of ['normal', 'elite']) {
         const text = traitEffectText(e, which, names);
@@ -569,6 +609,11 @@ export function buildTraits(project, ctx, bondTraits = []) {
         }
       }
     }
+    // 交给通用解释器的：说明写在干员的特质 DSL 里（只有文字），排在后面
+    if (parts.generic.length) {
+      const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
+      for (const which of ['normal', 'elite']) formsOf(t.charId)[which].lines.push(...parts.generic.map((r) => ruleText(r, rn)));
+    }
     if (op.diy) continue;
     for (const r of op.pieces) {
       const ids = r.isGolden ? added.elite : added.normal;
@@ -589,7 +634,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
     if (same) operators.push({ op: 1, charId, trait: trait(f.normal) });
     else operators.push({ op: 1, charId, forms: { normal: { trait: trait(f.normal) }, elite: { trait: trait(f.elite) } } });
   }
-  return { entries, ops, operators, problems, warnings };
+  return { entries, ops, operators, problems, warnings, battle, prep };
 }
 
 // ---- 在工程里修改（返回新的工程对象）----

@@ -31,7 +31,8 @@ export function normalizeValue(v, def = 0) {
     if (Number(v.per.eliteEvery) > 0 && Math.trunc(Number(v.per.eliteEvery)) !== (out.per.every ?? 1)) out.per.eliteEvery = Math.trunc(Number(v.per.eliteEvery));
   }
   if (Number(v.max)) out.max = num(v.max, 0);
-  if (v.elite != null && Number.isFinite(Number(v.elite))) out.elite = Number(v.elite);
+  // 精锐和普通一样时不写（同一个数只有一种写法，照搬官方特质时才认得出来）
+  if (v.elite != null && Number.isFinite(Number(v.elite)) && Number(v.elite) !== out.n) out.elite = Number(v.elite);
   return out;
 }
 
@@ -260,6 +261,12 @@ export function ruleText(rule, names = defaultNames) {
   if (r1 && rule.when.t === 'roundStart') {
     head = `第${r1.n}回合开始时`;
     list = list.filter((c) => c !== r1);
+  }
+  // 「第3回合起」+「每回合开始时」读成「第3回合起，每回合开始时」
+  const r3 = list.find((c) => c.t === 'roundFrom');
+  if (r3 && rule.when.t === 'roundStart' && !r1) {
+    head = `第${r3.n}回合起，每回合开始时`;
+    list = list.filter((c) => c !== r3);
   }
   const bench = list.some((c) => c.t === 'inBench');
   list = list.filter((c) => c.t !== 'inBench');

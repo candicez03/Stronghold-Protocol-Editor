@@ -372,14 +372,14 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
 /**
  * 盟约用的积木编辑器（新盟约和官方盟约共用）：把选项整理成积木要的样子。
  */
-export function RuleBlocks({ attach, rules, setRules, thresholds, thisBond, options, summons, createSummon, openSummon }) {
+export function RuleBlocks({ attach, rules, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy }) {
   const chess = useMemo(() => [
     ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
     ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
   ], [options]);
   return html`<${BlockEditor} attach=${attach} rules=${rules} setRules=${setRules} thresholds=${thresholds}
     names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess}
-    summons=${summons} createSummon=${createSummon} openSummon=${openSummon} />`;
+    summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} />`;
 }
 
 // ---- 描述：按效果自动生成，或者自己写 ----

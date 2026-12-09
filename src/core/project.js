@@ -30,7 +30,8 @@ export function changeCount(project) {
     (project.bonds?.length ?? 0) +
     (project.summons?.length ?? 0) +
     (project.traits?.length ?? 0) +
-    (project.joins?.length ?? 0)
+    (project.joins?.length ?? 0) +
+    (project.bondAddons?.length ?? 0)
   );
 }
 

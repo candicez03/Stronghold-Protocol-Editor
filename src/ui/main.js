@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { NewBondEditor, resetBondOptions } from './bonds.js';
 import { OperatorEditor, JoinSection } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
+import { BondAddonSection } from './bondAddon.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
@@ -339,7 +340,7 @@ function EditorScreen({ state, setState }) {
           html`<div class="return-bar">
             <span>正在处理：${returnTo.label}</span>
             ${returnTo.back
-              ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ ...back, focusKey: 'effects' }); }}>返回盟约</button>`
+              ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ focusKey: 'effects', ...back }); }}>返回盟约</button>`
               : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
@@ -364,7 +365,7 @@ function EditorScreen({ state, setState }) {
                   focusSection=${focusKey}
                   onChanged=${onChanged}
                   onDeleted=${(next) => { onChanged(next); setSelected(null); }}
-                  openBond=${(key) => go({ kind: 'bond', id: `new:${key}`, focusKey: 'effects' })} />`
+                  openBond=${(b) => go(b.official ? { kind: 'bond', id: b.key, focusKey: 'addon' } : { kind: 'bond', id: `new:${b.key}`, focusKey: 'effects' })} />`
             : selected && selected.kind === 'operator'
               ? html`<${OperatorEditor}
                   key=${selected.id}
@@ -374,7 +375,13 @@ function EditorScreen({ state, setState }) {
                   openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })} />`
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged}
-                  openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })} />`
+                  openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })}
+                  createSummon=${async () => {
+                    const out = await api.newSummon();
+                    onChanged(out.state);
+                    return out.view.summon.key;
+                  }}
+                  openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id, focusKey: 'addon' } })} />`
               : html`<${Welcome} version=${state.editorVersion} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
@@ -477,7 +484,7 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
 // ---------------------------------------------------------------------------------------------------------------------
 // 一条记录
 
-function RecordView({ target, focusKey, onChanged, openOperator }) {
+function RecordView({ target, focusKey, onChanged, openOperator, createSummon, openSummon }) {
   const [record, setRecord] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -512,6 +519,7 @@ function RecordView({ target, focusKey, onChanged, openOperator }) {
       </header>
       ${record.bond && html`<${BondSummary} bond=${record.bond} />`}
       ${record.kind === 'bond' && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
+      ${record.kind === 'bond' && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon} />`}
       ${record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
       ${record.texts.length > 0 &&
       html`<section class="texts">
@@ -684,7 +692,7 @@ function ChangesPanel({ onClose, onJump, onChanged, version }) {
       ${rows.map(
         (r) => r.isNew
           ? html`<li>
-              <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: null }, r.name)}>
+              <button class="link" onClick=${() => onJump({ kind: r.kind, id: r.id, focusKey: { addon: 'addon', join: 'join' }[r.key.split('|')[0]] ?? null }, r.name)}>
                 <span class="muted small">${r.kindLabel}</span> ${r.name}
               </button>
               <div class="muted small">${r.label}</div>
@@ -764,6 +772,8 @@ function targetOf(where) {
   // 干员特质、加入官方盟约：trait.<charId>.<哪一部分>、join.<盟约>.join
   if (m[1] === 'trait') return { kind: 'operator', id: m[2], focusKey: null };
   if (m[1] === 'join') return { kind: 'bond', id: m[2], focusKey: 'join' };
+  // 官方盟约的新效果：addon.<盟约>.<哪一部分>
+  if (m[1] === 'addon') return { kind: 'bond', id: m[2], focusKey: m[3] === 'desc' ? 'addon-desc' : 'addon' };
   if (!FILE_KIND[m[1]]) return null;
   // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
   if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };

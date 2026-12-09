@@ -1,13 +1,16 @@
 // 新召唤物：工程里的样子 → 原版插件里的一条 tokens 记录（浏览器和服务器共用，不读文件）。
 //
-// 原版的召唤物行为是按召唤物 id 手写的（server/sim/content/tokens.js），新 id 拿不到特殊行为，
-// 只按记录里的属性、攻击范围和攻击方式正常战斗。所以这里只让用户选「攻击方式」和属性，不假装能复制官方召唤物的技能。
-// 召唤物自己不会出场：要由新盟约的效果（战斗开始时出现）放到场上，见 bonds.js 和 script.js。
+// 原版的召唤物行为是按召唤物 id 手写的（server/sim/content/tokens.js），新 id 拿不到官方的特殊行为。
+// 新召唤物按记录里的属性、攻击范围和攻击方式战斗；普通攻击的倍率和技能（技力、开启条件、弹药、穿透）
+// 由生成的沙箱脚本在召唤物出场时交给原版引擎（spawnToken 的 kit），见 script.js。
+// 召唤物自己不会出场：要由盟约的效果（战斗开始时出现）放到场上，见 bonds.js 和 script.js。
 
 /**
+ * @typedef {{ name: string, kind: 'ammo' | 'duration', spCost: number, initSp: number, spPerSec: number, trigger: 'self' | 'members',
+ *   ammo: number, perAttack: number, duration: number, atkPct: number, bat: number, attack: 'normal' | 'pierce', scale: number }} SummonSkill
  * @typedef {{ key: string, name: string, desc: string, style: string,
- *   stats: { maxHp: number, atk: number, def: number, res: number, blockCnt: number, bat: number },
- *   look: { ref?: string, png?: string } | null }} NewSummon
+ *   stats: { maxHp: number, atk: number, def: number, res: number, blockCnt: number, bat: number }, atkScale: number,
+ *   skill: SummonSkill | null, look: { ref?: string, png?: string } | null }} NewSummon
  */
 
 /** 攻击方式：决定站位、攻击范围、伤害类型。rangeGrid 是朝右时的 [行, 列] 偏移。 */
@@ -25,6 +28,11 @@ export const ATTACK_STYLES = Object.freeze({
   arts: {
     label: '远程：法术攻击，能打飞行敌人',
     record: { position: 'RANGED', attackKind: 'ranged', projectile: 'bolt', canHitFly: true, dmgType: 'arts', rangeGrid: grid(-1, 1, 0, 3) },
+    ranged: true,
+  },
+  line: {
+    label: '远程：物理射击前方一整行，能打飞行敌人（机枪）',
+    record: { position: 'RANGED', attackKind: 'ranged', projectile: 'arrow', canHitFly: true, dmgType: 'phys', rangeGrid: grid(0, 0, 0, 9) },
     ranged: true,
   },
   wall: {
@@ -51,6 +59,32 @@ export const SUMMON_STATS = Object.freeze({
   bat: { label: '攻击间隔（秒）', min: 0.2, max: 10, step: 0.1, value: 1.2 },
 });
 
+/** 普通攻击的倍率（「攻击造成攻击力200%的物理伤害」）。 */
+export const ATK_SCALE = Object.freeze({ label: '普通攻击的倍率', min: 0.1, max: 20, step: 0.1, value: 1 });
+
+/** 召唤物技能的可调项。pct：数值是比例，界面上按百分比显示。 */
+export const SKILL_FIELDS = Object.freeze({
+  spCost: { label: '技力上限', min: 1, max: 200, step: 1, value: 50 },
+  initSp: { label: '初始技力', min: 0, max: 200, step: 1, value: 0 },
+  spPerSec: { label: '每秒自动回复技力', min: 0, max: 10, step: 0.1, value: 1 },
+  ammo: { label: '每次开启装填的弹药', min: 1, max: 99, step: 1, value: 5 },
+  perAttack: { label: '每次攻击消耗的弹药', min: 1, max: 50, step: 1, value: 1 },
+  duration: { label: '持续时间（秒）', min: 1, max: 60, step: 1, value: 10 },
+  atkPct: { label: '技能期间攻击力提升', min: 0, max: 10, step: 0.05, value: 0, pct: true },
+  bat: { label: '技能期间的攻击间隔（秒，0 = 不变）', min: 0, max: 10, step: 0.1, value: 0 },
+  scale: { label: '技能攻击的倍率', min: 0.1, max: 20, step: 0.1, value: 1 },
+});
+export const SKILL_TRIGGERS = Object.freeze({
+  self: '自己的攻击范围内有敌人时开启',
+  members: '盟约的任意成员攻击范围内有敌人时开启',
+});
+export const SKILL_ATTACKS = Object.freeze({
+  normal: '和普通攻击一样，打范围内的一个敌人',
+  pierce: '子弹穿透前方一整行，打到这一行的所有敌人',
+});
+/** 技能攻击穿透的格子：朝右时自己这一行往前的 [行, 列] 偏移（够覆盖两名玩家合用的整个战场）。 */
+export const PIERCE_GRID = Object.freeze(grid(0, 0, 0, 20));
+
 const KEY_RE = /^[a-z0-9]{1,12}$/;
 
 /** 插件里这个召唤物的记录 id。 */
@@ -63,7 +97,32 @@ export function newSummon(existing, init = {}) {
   let n = existing.length + 1;
   const taken = new Set(existing.map((s) => s.key));
   while (taken.has(`s${n}`)) n++;
-  return normalizeSummon({ key: `s${n}`, name: '新召唤物', desc: '', style: 'melee', stats: {}, look: null, ...init });
+  return normalizeSummon({ key: `s${n}`, name: '新召唤物', desc: '', style: 'melee', stats: {}, atkScale: 1, skill: null, look: null, ...init });
+}
+
+/** 一个新技能的默认值（弹药型：装填 5 发、每次攻击 1 发，打完结束）。 */
+export function newSummonSkill(init = {}) {
+  return normalizeSummonSkill({ name: '新技能', kind: 'ammo', trigger: 'self', attack: 'normal', ...init });
+}
+
+const clampTo = (def, v, round = false) => {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return def.value;
+  const x = Math.min(def.max, Math.max(def.min, n));
+  return round ? Math.round(x) : Math.round(x * 100) / 100;
+};
+
+/** @returns {SummonSkill | null} */
+export function normalizeSummonSkill(k) {
+  if (!k || typeof k !== 'object') return null;
+  const out = {
+    name: String(k.name ?? '').slice(0, 24),
+    kind: k.kind === 'duration' ? 'duration' : 'ammo',
+    trigger: SKILL_TRIGGERS[k.trigger] ? k.trigger : 'self',
+    attack: SKILL_ATTACKS[k.attack] ? k.attack : 'normal',
+  };
+  for (const [f, def] of Object.entries(SKILL_FIELDS)) out[f] = clampTo(def, k[f] ?? def.value, def.step === 1);
+  return out;
 }
 
 /** 整理成规整的形状：不认识的攻击方式退回近战，属性夹在范围里。 */
@@ -81,6 +140,9 @@ export function normalizeSummon(s) {
     desc: String(s.desc ?? '').slice(0, 500),
     style,
     stats,
+    atkScale: clampTo(ATK_SCALE, s.atkScale ?? 1),
+    // 不攻击的召唤物没有技能
+    skill: ATTACK_STYLES[style].noAttack ? null : normalizeSummonSkill(s.skill),
     look: s.look && (typeof s.look.ref === 'string' || typeof s.look.png === 'string') ? (s.look.ref ? { ref: s.look.ref } : { png: s.look.png }) : null,
   };
 }
@@ -97,28 +159,99 @@ export function checkSummon(s, ctx) {
   if (!s.look) warnings.push(at('look', '还没有选外观：游戏里会显示成没有图片的占位方块。'));
   else if (s.look.ref && !ctx.looks[s.look.ref]) warnings.push(at('look', `这份原版里没有召唤物外观「${s.look.ref}」，游戏里会显示成占位方块。`));
   if (s.look?.png && s.look.png.length > (512 * 1024 * 4) / 3 + 8) problems.push(at('look', '图片太大了，请换一张 512 KB 以内的 PNG。'));
+  const k = s.skill;
+  if (k) {
+    if (!k.name.trim()) problems.push(at('skill', '技能还没有名字。'));
+    if (k.initSp > k.spCost) warnings.push(at('skill', `初始技力（${k.initSp}）比技力上限（${k.spCost}）还高，出场就能开技能。`));
+    if (k.spPerSec === 0) warnings.push(at('skill', '技力不会自动回复：只能靠盟约效果回复技力（例如「成员每消耗1发弹药…回复技力」）。'));
+    if (k.kind === 'ammo' && k.ammo < k.perAttack) {
+      warnings.push(at('skill', `每次开启只装填 ${k.ammo} 发，不够一次攻击（${k.perAttack} 发）：要等盟约效果填充够弹药才会开技能。`));
+    }
+    if (k.bat > 0 && k.bat < 0.1 * s.stats.bat) problems.push(at('skill', `技能期间的攻击间隔最短是平时的十分之一（${Math.round(s.stats.bat * 10) / 100} 秒）。`));
+  }
   return { problems, warnings };
 }
 
-/** 召唤物的说明文字：用户没写时按属性生成。 */
-export function summonDesc(s) {
+const pct = (v) => `${Math.round(v * 1000) / 10}%`;
+const dmgName = (style) => (ATTACK_STYLES[style]?.record.dmgType === 'arts' ? '法术' : '物理');
+
+/**
+ * 技能的说明（官方的写法）。
+ * @param {NewSummon} s
+ * @param {string | null} [bondName] 召唤它的盟约（「盟约的任意成员」写成【盟约名】干员）
+ */
+export function summonSkillText(s, bondName = null) {
+  const k = s.skill;
+  if (!k) return '';
+  const parts = [];
+  if (k.atkPct > 0) parts.push(`攻击力+${pct(k.atkPct)}`);
+  if (k.bat > 0 && Math.abs(k.bat - s.stats.bat) > 1e-9) parts.push(`攻击间隔${k.bat > s.stats.bat ? '增大' : '缩短'}至${k.bat}秒`);
+  if (k.attack === 'pierce') parts.push(`攻击穿透前方一整行的所有敌人，造成攻击力${pct(k.scale)}的${dmgName(s.style)}伤害`);
+  else if (Math.abs(k.scale - 1) > 1e-9) parts.push(`攻击造成攻击力${pct(k.scale)}的${dmgName(s.style)}伤害`);
+  const who = k.trigger === 'members' ? `${bondName ? `任意【${bondName}】干员` : '盟约的任意成员'}攻击范围内存在敌人时开启` : '攻击范围内存在敌人时开启';
+  const sp = `技力0/${k.spCost}${k.initSp ? `（初始${k.initSp}）` : ''}，${k.spPerSec > 0 ? `每秒自动回复${k.spPerSec}点` : '不会自动回复'}，${who}`;
+  const tail =
+    k.kind === 'duration'
+      ? `持续${k.duration}秒`
+      : k.perAttack > 1
+        ? `每次开启装填${k.ammo}发弹药，每次攻击消耗${k.perAttack}发，弹药不够一次攻击时结束（没用完和技能外填充的弹药会留到下次）`
+        : `攻击装有${k.ammo}发弹药，打完后结束（技能外填充的弹药会留到下次）`;
+  return `【${k.name}】${sp}。${parts.length ? `${parts.join('，')}。` : ''}${tail}`;
+}
+
+/** 召唤物的说明文字：用户没写时按攻击方式、普通攻击倍率和技能生成。 */
+export function summonDesc(s, bondName = null) {
   if (s.desc.trim()) return s.desc.trim();
   const style = ATTACK_STYLES[s.style];
-  return style.noAttack ? `不攻击，阻挡${s.stats.blockCnt}名敌人` : `${style.label.split('：')[1]}`;
+  if (style.noAttack) return `不攻击，阻挡${s.stats.blockCnt}名敌人`;
+  const base = style.label.split('：')[1];
+  const lines = [Math.abs(s.atkScale - 1) > 1e-9 ? `${base}；攻击造成攻击力${pct(s.atkScale)}的${dmgName(s.style)}伤害` : base];
+  if (s.skill) lines.push(summonSkillText(s, bondName));
+  return lines.join('\n');
 }
 
 /**
- * 工程里所有新召唤物 → 记录、外观。
+ * 出场时交给原版引擎的 kit 配置（脚本里按它拼出 SkillSpec）。
+ * @param {NewSummon} s
+ */
+export function summonKit(s) {
+  const k = s.skill;
+  const skill = k
+    ? {
+        name: k.name,
+        kind: k.kind,
+        spCost: k.spCost,
+        initSp: k.initSp,
+        trigger: k.trigger,
+        ammo: k.ammo,
+        perAttack: k.perAttack,
+        duration: k.duration,
+        mods: {
+          ...(k.atkPct > 0 ? { atkPct: k.atkPct } : {}),
+          // 原版：攻击间隔 = 基础间隔 × (1 + ΣbatPct)
+          ...(k.bat > 0 && Math.abs(k.bat - s.stats.bat) > 1e-9 ? { batPct: Math.round((k.bat / s.stats.bat - 1) * 10000) / 10000 } : {}),
+        },
+        attack: { atkScale: k.scale, dmgType: ATTACK_STYLES[s.style].record.dmgType },
+        pierce: k.attack === 'pierce',
+      }
+    : null;
+  return { atkScale: s.atkScale, skill };
+}
+
+/**
+ * 工程里所有新召唤物 → 记录、外观、出场时的 kit 配置。
  * @param {{ pluginId: string, summons?: NewSummon[] }} project
- * @param {{ looks: Record<string, unknown> }} tables
+ * @param {{ looks: Record<string, unknown>, bondOf?: (key: string) => string | null }} tables bondOf：召唤它的盟约名（只有一个时）
  */
 export function buildSummons(project, tables) {
   const entries = [];
   const looks = {};
   const pngs = {};
+  const kits = {};
   const problems = [];
   const warnings = [];
-  for (const s of project.summons ?? []) {
+  // 旧工程里的召唤物没有普通攻击倍率和技能：先整理成现在的形状
+  for (const s of (project.summons ?? []).map(normalizeSummon)) {
     const check = checkSummon(s, tables);
     problems.push(...check.problems);
     warnings.push(...check.warnings);
@@ -127,7 +260,8 @@ export function buildSummons(project, tables) {
     const style = ATTACK_STYLES[s.style];
     // 官方外观：记录直接指向官方的模型和头像；上传的图片：记录指向自己，插件的 assets.tokens 给图片
     const art = s.look?.ref && tables.looks[s.look.ref] ? s.look.ref : id;
-    const desc = summonDesc(s);
+    const desc = summonDesc(s, tables.bondOf?.(s.key) ?? null);
+    kits[id] = summonKit(s);
     entries.push({
       file: 'tokens',
       id,
@@ -155,7 +289,7 @@ export function buildSummons(project, tables) {
           bat: s.stats.bat,
           aspd: 100,
           respawnTime: 0,
-          spRecovery: 1,
+          spRecovery: s.skill ? s.skill.spPerSec : 1,
           hpRecoveryPerSec: 0,
           moveSpeed: 1,
           tauntLevel: 0,
@@ -176,7 +310,7 @@ export function buildSummons(project, tables) {
       pngs[rel] = s.look.png;
     }
   }
-  return { entries, looks, pngs, problems, warnings };
+  return { entries, looks, pngs, kits, problems, warnings };
 }
 
 /** 在工程里新建 / 修改 / 删除新召唤物。 */
@@ -189,7 +323,8 @@ export function updateSummon(project, key, patch) {
   const list = project.summons ?? [];
   const i = list.findIndex((s) => s.key === key);
   if (i < 0) throw new Error('找不到这个新召唤物。');
-  const next = normalizeSummon({ ...list[i], ...patch, stats: { ...list[i].stats, ...(patch.stats ?? {}) }, key });
+  const skill = 'skill' in patch ? (patch.skill ? { ...(list[i].skill ?? newSummonSkill()), ...patch.skill } : null) : list[i].skill;
+  const next = normalizeSummon({ ...list[i], ...patch, stats: { ...list[i].stats, ...(patch.stats ?? {}) }, skill, key });
   return { ...project, summons: list.map((s, j) => (j === i ? next : s)), updatedAt: new Date().toISOString() };
 }
 export function removeSummon(project, key) {

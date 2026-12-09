@@ -795,6 +795,29 @@ button.tiny {
   color: var(--warn);
 }
 
+/* ---- 官方盟约的新效果 ---- */
+.official-tier {
+  background: var(--surface-2);
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+}
+.official-tier p {
+  margin: 2px 0;
+}
+.official-tier.dropped p {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+.addon textarea {
+  width: 100%;
+  margin-top: 8px;
+}
+.skill-box {
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
 /* ---- 干员特质 ---- */
 .trait-effect h4 .chip {
   font-weight: normal;

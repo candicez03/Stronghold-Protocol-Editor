@@ -10,7 +10,7 @@ import { buildPlugin } from '../src/server/exporter.js';
 import { validatePlugin } from '../src/server/validate.js';
 import { boundsFor } from '../src/server/bounds.js';
 import { newProject, setNumber, setText } from '../src/core/project.js';
-import { addBond, updateBond } from '../src/core/bonds.js';
+import { addBond, updateBond, setAddon } from '../src/core/bonds.js';
 import { addSummon, updateSummon, summonRecordId } from '../src/core/summons.js';
 import { setJoin, setTrait, newTraitEffect, traitGarrisonId } from '../src/core/traits.js';
 import { execFileSync } from 'node:child_process';
@@ -181,6 +181,148 @@ test('召唤物和寒风', run, async () => {
     const result = await validatePlugin(inst.root, dir);
     assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
     assert.ok(fs.existsSync(path.join(dir, 'plugin.lock.json')));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('官方盟约的新效果：拉特兰 6 人档换成两架「信仰和面机」（技能、填充弹药、攻击力叠加），在原版的战斗引擎里实际跑一场', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本跑战斗（第二期，有拉特兰）
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  assert.ok(inst.table(version, 'bonds').lateranoShip, '根目录的游戏版本里没有拉特兰');
+  // 六名不同的拉特兰干员：新约能天使开技能最早、消耗弹药最快；蕾缪安的技能只有几发，很快打完结束
+  const first = ['chess_char_6_13_a', 'chess_char_6_01_a'];
+  const rank = (r) => (first.includes(r.chessId) ? first.indexOf(r.chessId) : first.length);
+  const members = Object.values(chess)
+    .filter((r) => !r.isDiy && !r.isGolden && r.visible && (r.bonds ?? []).includes('lateranoShip'))
+    .sort((a, b) => rank(a) - rank(b) || a.chessId.localeCompare(b.chessId))
+    .filter((r, i, all) => all.findIndex((x) => x.charId === r.charId) === i)
+    .slice(0, 6)
+    .map((r) => r.chessId);
+  assert.equal(members.length, 6);
+  let p = newProject({ id: 'it6', name: '拉特兰', pluginId: 'sp-editor-laterano', gameVersion: version });
+  const s = addSummon(p, {});
+  p = updateSummon(s.project, s.summon.key, {
+    name: '信仰和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2,
+    skill: { name: '打发', kind: 'ammo', spCost: 50, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, attack: 'pierce', scale: 5, trigger: 'members' },
+  });
+  p = setAddon(p, 'lateranoShip', {
+    dropTiers: [2],
+    effects: [
+      { tier: 2, kind: 'summon', summon: s.summon.key, count: 2, place: 'left', atkPerLayer: 0.02, aspdPerLayer: 1 },
+      { tier: 2, kind: 'ammoSummon', summon: s.summon.key, ammo: 5, sp: 1 },
+      { tier: 2, kind: 'ammoAtk', value: 0.03, cap: 0 },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  assert.equal(built.manifest.class, 'script');
+  const token = summonRecordId(p.pluginId, s.summon.key);
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only' };
+const TOKEN = ${JSON.stringify(token)};
+const MEMBERS = ${JSON.stringify(members)};
+test('拉特兰 6 人档：信仰和面机', run, async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const battle = (tier) => makeBattle({
+    units: MEMBERS.map((c, i) => ({ chessId: c, row: 9 + (i % 3), col: 5 + Math.floor(i / 3) })),
+    bonds: { lateranoShip: { active: true, tier, layers: 10 } },
+    autoFinish: false, timeLimit: 200,
+    // 一路敌人走默认路线；一路走第 10 行（左边中间的召唤物那一行），血厚、走得慢，会挤在一起（看子弹穿透）
+    enemies: [
+      { key: 'enemy_1007_slime', time: 0.5, count: 150, interval: 0.6 },
+      { key: 'enemy_1007_slime', time: 0.7, count: 150, interval: 0.6, mods: { hpMul: 30, speedMul: 0.5 }, route: { motion: 'WALK', start: [10, 10], end: [9, 2], checkpoints: [] } },
+    ],
+  });
+  // 只到 3 人档：没有召唤物，官方的弹药量提升照常
+  const low = battle(1);
+  low.run(1);
+  assert.equal(low.b.allyUnits.filter((u) => u.defId === TOKEN).length, 0);
+
+  const h = battle(2);
+  const starts = [];
+  const ends = [];
+  const tokenAmmo = [];
+  /** 每次命中的伤害是攻击力的几倍：普通攻击 2 倍，打发 5 倍 */
+  const ratios = [];
+  const skillHits = new Map();
+  h.b.on('skillStart', ({ unit }) => starts.push([unit.defId, unit.skill.ammoLeft]));
+  h.b.on('skillEnd', ({ unit }) => ends.push(unit.defId));
+  h.b.on('ammoUsed', ({ unit }) => { if (unit.defId === TOKEN) tokenAmmo.push(unit.skill.ammoLeft); });
+  h.b.on('hit', (c) => {
+    if (c.source?.defId !== TOKEN || !c.dmg) return;
+    const atk = c.source.s.atk;
+    ratios.push(Math.round((c.dmg.amount / atk) * 1000) / 1000);
+    if (c.source.skill?.active) {
+      const k = h.b.time.toFixed(3) + ':' + c.source.id;
+      skillHits.set(k, (skillHits.get(k) ?? 0) + 1);
+    }
+  });
+  h.run(0.2);
+  const toks = h.b.allyUnits.filter((u) => u.defId === TOKEN);
+  // 两架，最左边一列（col 2）的中间两排
+  assert.deepEqual(toks.map((u) => [u.tileR, u.tileC]).sort(), [[10, 2], [11, 2]]);
+  const L = h.b.effectiveBondLayers('p1', 'lateranoShip');
+  assert.ok(L >= 10);
+  for (const u of toks) {
+    assert.ok(Math.abs(u.s.atk - 500 * (1 + 0.02 * L)) < 1e-6, 'atk ' + u.s.atk);
+    assert.ok(Math.abs(u.s.aspd - (100 + L)) < 1e-6, 'aspd ' + u.s.aspd);
+  }
+  // 攻击力叠加：增益的 key 带着消耗弹药的干员；那名干员的技能结束后，所有人身上它带来的叠加都去掉
+  const KEY = /^sp-editor:ammoAtk:[0-9]+:(.+)$/;
+  const boostedBy = new Set();
+  let maxStacks = 0;
+  let cleared = 0;
+  let official = false;
+  for (let i = 0; i < 1000; i++) {
+    h.run(0.1);
+    for (const u of h.b.allyUnits) {
+      for (const b of u.buffs ?? []) {
+        const m = KEY.exec(String(b.key));
+        if (!m) continue;
+        assert.notEqual(String(u.id), m[1], '叠加的攻击力只给其他干员');
+        boostedBy.add(m[1]);
+        maxStacks = Math.max(maxStacks, b.stacks);
+      }
+    }
+    for (const id of [...boostedBy]) {
+      const src = h.b.allyUnits.find((u) => String(u.id) === id);
+      if (!src || src.skill?.active) continue;
+      const left = h.b.allyUnits.some((u) => (u.buffs ?? []).some((b) => String(b.key).startsWith('sp-editor:ammoAtk:') && String(b.key).endsWith(':' + id)));
+      assert.equal(left, false, '技能结束后去掉');
+      boostedBy.delete(id);
+      cleared++;
+    }
+    if (h.b.allyUnits.some((u) => u.findBuff?.('bond:laterano:ammo'))) official = true;
+  }
+  assert.equal(official, false, '官方的 6 人档（每消耗1发全体攻击力+4%）去掉了');
+  assert.ok(maxStacks >= 3, '其他拉特兰干员的攻击力叠加：' + maxStacks);
+  assert.ok(cleared >= 1, '消耗弹药的干员技能结束后，叠加的攻击力去掉');
+  // 普通攻击造成攻击力 200% 的伤害，打发 500%（技能最后一发的子弹可能在技能结束后才命中，所以按倍数数）
+  assert.ok(ratios.filter((x) => x === 2).length >= 5, 'normal ' + ratios.slice(0, 10));
+  assert.ok(ratios.filter((x) => x === 5).length >= 5, 'skill ' + ratios.slice(0, 10));
+  // 打发：成员攻击范围内有敌人时开启；填充的弹药让它能打很多次；每次攻击消耗 5 发（ammoLeft 每次少 1）
+  const tokStart = starts.find(([d]) => d === TOKEN);
+  assert.ok(tokStart && tokStart[1] >= 2, 'token skill ' + JSON.stringify(tokStart));
+  assert.ok(tokenAmmo.length >= 5, 'token attacks ' + tokenAmmo.length);
+  assert.ok(ends.includes(TOKEN), '弹药打完时技能结束');
+  // 子弹穿透：至少有一次攻击打到了两个以上的敌人
+  assert.ok(Math.max(...skillHits.values()) >= 2, 'pierce ' + [...skillHits.values()].slice(0, 10));
+  h.invariants();
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
     const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
     assert.match(out, /pass 1/, out);
   } finally {

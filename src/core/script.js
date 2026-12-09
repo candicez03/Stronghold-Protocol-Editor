@@ -1,36 +1,77 @@
 // 原版的数据和 DSL 做不到的战斗效果，用一段很小的脚本（原版的「脚本（沙箱）」插件）实现：
-//   - 战斗开始时，新盟约达到某一档的玩家，在自己的半场放召唤物（每个玩家各放各的，不是每个成员放一个）
+//   - 战斗开始时，盟约达到某一档的玩家，在自己的半场放召唤物（每个玩家各放各的，不是每个成员放一个）；
+//     可以放在离干员最近的空位，或者最左边一列的中间几排；属性可以随盟约层数提升
+//   - 召唤物的普通攻击倍率和技能：出场时把 kit（SkillSpec）交给原版引擎（battle.spawnToken 的 kit 选项）
 //   - 寒风：每隔几秒，场上所有敌人进入寒冷（再次寒冷会冻结，和官方谢拉格的寒风一样，用官方的寒风特效）
+//   - 成员技能期间每消耗1发弹药（原版的 ammoUsed）：给召唤物填充弹药、回复技力；其他成员攻击力提升到这名成员的技能结束
 //
 // 脚本的内容全部由编辑器按规则生成，规则写在开头的 RULES 里。原版在沙箱里运行它，不能读文件、联网或拿到随机数。
 // 原版要求：插件类型是 script，权限 sim.code，入口 entry.sim；服务器用 --scripts sandbox 启动（编辑器启动游戏时就是这样）。
+// 原版给每个插件每场战斗 8000 次执行预算（钩子、计时器、技能回调和引擎动作都算），所以：
+//   - 每种事件只注册一个钩子；叠攻击力时已有的增益直接加层数（不算引擎动作）
+//   - 技能的开启条件用引擎自己每帧检查的触发范围（addTriggerRange），不用计时器轮询
+
+import { PIERCE_GRID } from './summons.js';
 
 /**
- * @typedef {{ bond: string, tier: number, token: string, count: number, ranged: boolean }} SummonRule
+ * @typedef {{ bond: string, tier: number, core?: boolean, token: string, count: number, ranged: boolean,
+ *   place?: 'near' | 'left', grow?: { atk: number, aspd: number } | null }} SummonRule
  * @typedef {{ bond: string, tier: number, interval: number, duration: number }} WindRule
+ * @typedef {{ bond: string, tier: number, core?: boolean, refill?: { token: string, ammo: number, sp: number },
+ *   atk?: { value: number, maxStacks: number } }} AmmoRule
+ * @typedef {{ summons: SummonRule[], winds: WindRule[], ammo?: AmmoRule[], kits?: Record<string, ReturnType<typeof import('./summons.js').summonKit>> }} ScriptRules
  */
 
 /**
- * @param {{ summons: SummonRule[], winds: WindRule[] }} rules
+ * @param {ScriptRules} rules
  * @returns {string} sim/index.js 的内容
  */
 export function simScript(rules) {
-  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds }, null, 2);
+  const ammo = rules.ammo ?? [];
+  // 只带出场的召唤物要用的 kit
+  const used = new Set(rules.summons.map((r) => r.token));
+  const kits = Object.fromEntries(
+    Object.entries(rules.kits ?? {}).filter(([id, k]) => used.has(id) && (k.skill || Math.abs(k.atkScale - 1) > 1e-9)),
+  );
+  const pierce = Object.values(kits).some((k) => k.skill?.pierce);
+  const data = JSON.stringify({ summons: rules.summons, winds: rules.winds, ammo, kits, ...(pierce ? { pierce: PIERCE_GRID } : {}) }, null, 2);
   return `// 由 Stronghold-Protocol-Editor 生成，请不要手动修改；要改请回到编辑器里修改工程。
-// 战斗开始时：达到新盟约档位的玩家放召唤物、刮寒风。
+// 战斗开始时：达到盟约档位的玩家放召唤物、刮寒风；成员技能期间每消耗1发弹药触发的效果。
 const RULES = ${data};
 
 export default function setup(sp) {
   sp.content.register({
     install(battle) {
+      /** 放到场上的召唤物：{ unit, ps, token, skill, pool }（pool：弹药条里的弹药） */
+      const placed = [];
+      /** 随层数提升属性的召唤物：{ unit, ps, rule } */
+      const growing = [];
+      /** 叠过攻击力的成员：增益的 key */
+      const boosted = new Set();
+
       battle.on('battleStart', () => {
         for (const ps of battle.players) {
           for (const rule of RULES.summons) {
             if (tierOf(ps, rule.bond) < rule.tier) continue;
             let left = rule.count;
-            for (const tile of tilesFor(battle, ps, rule.ranged)) {
+            const tiles = rule.place === 'left' ? leftTiles(battle, ps, rule.ranged) : tilesFor(battle, ps, rule.ranged);
+            for (const tile of tiles) {
               if (left <= 0) break;
-              if (battle.spawnToken(ps.playerId, rule.token, tile[0], tile[1], { dir: ps.dir })) left--;
+              const cfg = RULES.kits[rule.token] || null;
+              const st = { unit: null, ps, token: rule.token, skill: cfg && cfg.skill, pool: 0 };
+              const opts = { dir: ps.dir };
+              if (cfg) opts.kit = kitFor(cfg, st);
+              const u = battle.spawnToken(ps.playerId, rule.token, tile[0], tile[1], opts);
+              if (!u) continue;
+              left--;
+              st.unit = u;
+              placed.push(st);
+              if (st.skill && u.skill) watchTrigger(battle, st, rule);
+              if (rule.grow) {
+                const g = { unit: u, ps, rule };
+                growing.push(g);
+                grow(battle, g);
+              }
             }
           }
           for (const rule of RULES.winds) {
@@ -52,6 +93,74 @@ export default function setup(sp) {
           }
         }
       }, { once: true });
+
+      if (RULES.summons.some((r) => r.grow)) {
+        battle.on('bondLayersChanged', ({ playerId, bondId }) => {
+          for (const g of growing) if (g.ps.playerId === playerId && g.rule.bond === bondId && g.unit.alive) grow(battle, g);
+        });
+      }
+
+      const pooled = Object.values(RULES.kits).some((k) => k.skill && k.skill.kind === 'ammo');
+      if (RULES.ammo.length || pooled) {
+        battle.on('ammoUsed', ({ unit }) => {
+          if (!unit) return;
+          if (unit.kind === 'token') {
+            // 召唤物自己的技能打出一次攻击：从弹药条里扣掉这次攻击的弹药
+            for (const st of placed) if (st.unit === unit && st.skill) st.pool = Math.max(0, st.pool - st.skill.perAttack);
+            return;
+          }
+          if (unit.kind !== 'op') return;
+          const ps = playerOf(battle, unit.ownerId);
+          if (!ps) return;
+          RULES.ammo.forEach((rule, i) => {
+            if (tierOf(ps, rule.bond) < rule.tier || !hasBond(unit, rule, ps)) return;
+            if (rule.refill) {
+              for (const st of placed) {
+                if (st.ps !== ps || st.token !== rule.refill.token || !st.unit.alive) continue;
+                if (rule.refill.ammo > 0 && st.skill && st.skill.kind === 'ammo') {
+                  st.pool += rule.refill.ammo;
+                  const sk = st.unit.skill;
+                  // 技能正在打：多出来的弹药够几次攻击，就加几次（弹药条跟着变长）
+                  if (sk && sk.active) {
+                    const want = Math.floor(st.pool / st.skill.perAttack);
+                    if (want > sk.ammoLeft) sk.addAmmo(want - sk.ammoLeft);
+                  }
+                }
+                if (rule.refill.sp > 0 && st.unit.skill) st.unit.skill.gainSp(rule.refill.sp, 'bond');
+              }
+            }
+            if (rule.atk) {
+              const key = 'sp-editor:ammoAtk:' + i + ':' + unit.id;
+              for (const m of membersOf(battle, ps, rule)) {
+                if (m === unit) continue;
+                const b = m.findBuff(key);
+                if (b) {
+                  if (!rule.atk.maxStacks || b.stacks < rule.atk.maxStacks) {
+                    b.stacks++;
+                    m.markDirty();
+                  }
+                } else {
+                  battle.addBuff(m, { key, source: unit, mods: { atkPct: rule.atk.value }, refresh: 'stack', maxStacks: rule.atk.maxStacks || 100000 });
+                }
+                boosted.add(key);
+              }
+            }
+          });
+        });
+      }
+
+      if (RULES.ammo.some((r) => r.atk)) {
+        // 这名成员的技能结束：其他成员身上因为它叠的攻击力一起去掉
+        battle.on('skillEnd', ({ unit }) => {
+          if (!unit || unit.kind !== 'op') return;
+          RULES.ammo.forEach((rule, i) => {
+            const key = 'sp-editor:ammoAtk:' + i + ':' + unit.id;
+            if (!boosted.has(key)) return;
+            boosted.delete(key);
+            for (const m of battle.allyUnits) if (m.findBuff(key)) battle.removeBuff(m, key);
+          });
+        });
+      }
     },
   });
 }
@@ -62,8 +171,76 @@ function tierOf(ps, bond) {
   return b && b.active ? Math.max(1, Math.floor(Number(b.tier) || 1)) : 0;
 }
 
-/** 这个玩家半场里召唤物能站的格子，离自己的干员近的在前。 */
-function tilesFor(battle, ps, ranged) {
+function playerOf(battle, playerId) {
+  for (const ps of battle.players) if (ps.playerId === playerId) return ps;
+  return null;
+}
+
+/** 干员是不是这个盟约的成员：自己的盟约，或者核心盟约在「调和」激活时（和原版一样）。 */
+function hasBond(u, rule, ps) {
+  const def = u.def || {};
+  const list = Array.isArray(def.bonds) ? def.bonds : def.raw && Array.isArray(def.raw.bonds) ? def.raw.bonds : [];
+  if (list.indexOf(rule.bond) >= 0) return true;
+  return !!rule.core && list.indexOf('maniShip') >= 0 && tierOf(ps, 'maniShip') > 0;
+}
+
+/** 这名玩家场上活着的盟约成员。 */
+function membersOf(battle, ps, rule) {
+  return battle.allyUnits.filter((u) => u.kind === 'op' && u.ownerId === ps.playerId && u.alive && u.deployed && !u.hidden && hasBond(u, rule, ps));
+}
+
+/** 随层数提升属性：每层攻击力 +atk、攻击速度 +aspd。 */
+function grow(battle, g) {
+  const b = g.ps.bonds && g.ps.bonds[g.rule.bond];
+  const raw = typeof battle.effectiveBondLayers === 'function' ? battle.effectiveBondLayers(g.ps.playerId, g.rule.bond) : b && b.layers;
+  const layers = Math.max(0, Number(raw) || 0);
+  battle.addBuff(g.unit, { key: 'sp-editor:grow', mods: { atkPct: g.rule.grow.atk * layers, aspd: g.rule.grow.aspd * layers }, persist: true, refresh: 'replace' });
+}
+
+/**
+ * 召唤物出场时交给引擎的 kit：普通攻击倍率（profile 覆盖）和技能（SkillSpec）。
+ * 开启条件不用引擎的「普通攻击前检查」：trigger.allies 加一个达不到的血量线让它永远不成立，
+ * 真正的条件在 watchTrigger 里用触发范围（引擎每帧检查）。
+ */
+function kitFor(cfg, st) {
+  const kit = { trait: { atkScale: cfg.atkScale } };
+  const k = cfg.skill;
+  if (!k) return kit;
+  const spec = {
+    kind: k.kind,
+    spCost: k.spCost,
+    initSp: k.initSp,
+    spType: 'time',
+    heal: false,
+    trigger: { rule: 'DEFAULT', allies: true, hpAtMost: 1e-9 },
+    mods: k.mods,
+    attack: { atkScale: k.attack.atkScale, dmgType: k.attack.dmgType },
+  };
+  if (k.kind === 'duration') spec.duration = k.duration;
+  else {
+    spec.ammo = 1;
+    // 每次开启装填 k.ammo 发；技能能打的次数 = 弹药条里的弹药 ÷ 每次攻击消耗的弹药
+    spec.onStart = (ctx) => {
+      st.pool += k.ammo;
+      ctx.skill.ammoLeft = Math.max(1, Math.floor(st.pool / k.perAttack));
+    };
+  }
+  if (k.pierce) spec.targeting = { rangeGrid: RULES.pierce, allInRange: true, canHitFly: true, noRangeExtend: true };
+  kit.skill = spec;
+  return kit;
+}
+
+/** 技能的开启条件：自己（或盟约任意成员）的攻击范围内有敌人；弹药型技能还要弹药够打一次。 */
+function watchTrigger(battle, st, rule) {
+  const k = st.skill;
+  st.unit.skill.addTriggerRange(() => {
+    if (k.kind === 'ammo' && st.pool + k.ammo < k.perAttack) return [];
+    return k.trigger === 'members' ? membersOf(battle, st.ps, rule) : [st.unit];
+  });
+}
+
+/** 这名玩家半场的列（多人时只用自己那一半）。 */
+function halfCols(battle, ps) {
   const R = battle.rect;
   let c0 = R.c0;
   let c1 = R.c1;
@@ -71,6 +248,13 @@ function tilesFor(battle, ps, ranged) {
     if (ps.half === 'R') c0 = Math.max(c0, 11);
     else c1 = Math.min(c1, 10);
   }
+  return [c0, c1];
+}
+
+/** 这名玩家半场里召唤物能站的格子，离自己的干员近的在前。 */
+function tilesFor(battle, ps, ranged) {
+  const R = battle.rect;
+  const [c0, c1] = halfCols(battle, ps);
   const mine = battle.allyUnits.filter((u) => u.kind === 'op' && u.ownerId === ps.playerId && u.alive);
   const cr = mine.length ? mine.reduce((s, u) => s + u.tileR, 0) / mine.length : (R.r0 + R.r1) / 2;
   const cc = mine.length ? mine.reduce((s, u) => s + u.tileC, 0) / mine.length : (c0 + c1) / 2;
@@ -82,6 +266,36 @@ function tilesFor(battle, ps, ranged) {
   }
   out.sort((a, b) => a[2] - b[2] || a[0] - b[0] || a[1] - b[1]);
   return out.slice(0, 64);
+}
+
+/**
+ * 最左边一列的中间几排：玩家自己看到的左边（镜像的玩家是战场的右边），从中间的行往外；
+ * 先用玩家自己能部署的格子，没有能站的再用半场里的其他格子。
+ */
+function leftTiles(battle, ps, ranged) {
+  const R = battle.rect;
+  const [c0, c1] = halfCols(battle, ps);
+  const cols = [];
+  for (let c = c0; c <= c1; c++) cols.push(c);
+  if (ps.mirror) cols.reverse();
+  const own = [];
+  const rest = [];
+  // 「中间几排」按玩家自己的棋盘算（Boss 场的战场还有手牌行）
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let r = R.r0; r <= R.r1; r++) {
+    for (const c of cols) {
+      const mine = battle.onOwnBoard(ps, r, c);
+      if (mine) {
+        lo = Math.min(lo, r);
+        hi = Math.max(hi, r);
+      }
+      if (battle.grid.canStand(r, c, { ranged })) (mine ? own : rest).push([r, c]);
+    }
+  }
+  const mid = lo <= hi ? (lo + hi) / 2 : (R.r0 + R.r1) / 2;
+  const order = (a, b) => cols.indexOf(a[1]) - cols.indexOf(b[1]) || Math.abs(a[0] - mid) - Math.abs(b[0] - mid) || a[0] - b[0];
+  return own.sort(order).concat(rest.sort(order)).slice(0, 64);
 }
 `;
 }

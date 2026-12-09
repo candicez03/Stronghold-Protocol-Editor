@@ -156,6 +156,15 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     await diyC.getByText('在商店里').waitFor();
     assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), false);
     assert.equal(await diy.locator('.roster-row', { hasText: '丁' }).locator('input[type=checkbox]').isDisabled(), true);
+    // 也可以直接拖：商店里的「丙」拖到自选，再从自选拖回商店
+    await shop.locator('label.roster-row', { hasText: '丙' }).dragTo(diy);
+    await page.getByText('「丙」换成了自选干员').waitFor();
+    await shop.locator('label.roster-row', { hasText: '丙' }).waitFor({ state: 'detached' });
+    assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), true);
+    await diyC.dragTo(shop);
+    await page.getByText('「丙」换成了商店干员').waitFor();
+    await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
+    assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), false);
 
     const saved = await t.api('GET', 'roster');
     assert.deepEqual(saved.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_b', false], ['shop', 'char_c', true]]);

@@ -586,3 +586,160 @@ test('第三期的拉特兰', async () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('拉特兰测试用例在每一期实际打几个回合：商店里买到放回的干员，特质生效，盟约第一档、第二档解锁，召唤物出场、开技能弹药量提升', { skip, timeout: 1_500_000 }, async () => {
+  const { lateranoCase } = await import('./laterano-case.mjs');
+  const inst = await openInstall(GAME);
+  for (const v of inst.versions) {
+    const c = lateranoCase(inst, v.id, 'sp-editor-lat-play');
+    const built = buildPlugin(c.project, inst);
+    assert.deepEqual(built.problems, [], v.label);
+    const dir = path.join(inst.pluginsDir, c.project.pluginId);
+    writeTo(dir, built.files);
+    const play = `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+const C = ${JSON.stringify({ bond: c.bondId, pieces: c.pieces, added: c.added, tokens: c.tokens, ammo: c.ammo, official: c.official, mode: soloMode(inst, v.id), label: v.label })};
+test('打几个回合', async () => {
+  const { makeMatch, legalTileFor } = await import(HARNESS);
+  const P = C.pieces.slice(0, 6);
+  // 第三期的单人规程每局随机关掉一些盟约：换种子，直到用到的干员都在
+  let h = null;
+  for (let seed = 1; seed <= 300 && !h; seed++) {
+    const t = makeMatch({ mode: 'solo', seed, modeId: C.mode }).start();
+    if (C.pieces.some((id) => t.m.chessExcluded(t.m.gd.chess(id)))) t.m.dispose();
+    else h = t;
+  }
+  assert.ok(h, '找不到这些干员都能用的一局');
+  const m = h.m;
+  try {
+    h.toPrep(1, { band: m.gd.bandIds()[0] });
+    const ps = h.ps('p_0');
+    const gd = m.gd;
+    ps.bandId = null; // 策略也会加层、改弹药：关掉，只看插件的效果
+    ps.deployCapMin = 9;
+    // 每场真的战斗：记下召唤物、开弹药型技能前后的弹药
+    const battles = [];
+    const newBattle = m.newBattle;
+    m.newBattle = function (opts, o = {}) {
+      const b = newBattle.call(this, opts, o);
+      if (o.preview || typeof b?.on !== 'function') return b;
+      const rec = { round: m.round, tokens: {}, firstTiles: {}, ammo: [], tokenSkills: 0 };
+      Object.defineProperty(rec, 'b', { value: b, enumerable: false });
+      battles.push(rec);
+      const before = new Map();
+      const look = () => {
+        const n = {};
+        for (const u of b.allyUnits ?? []) if (u.kind === 'token') {
+          n[u.defId] = (n[u.defId] ?? 0) + 1;
+          (rec.firstTiles[u.defId] ??= new Set()).add(u.tileR + ',' + u.tileC);
+        }
+        for (const [k, x] of Object.entries(n)) rec.tokens[k] = Math.max(rec.tokens[k] ?? 0, x);
+      };
+      rec.done = look; // 打完以后再看一次场上（召唤物不会走动）
+      b.on('skillStart', ({ unit, skill }) => { look(); if (skill?.kind === 'ammo') before.set(unit, skill.ammoLeft); }, { priority: 1000 });
+      b.on('skillStart', ({ unit, skill }) => {
+        if (unit.kind === 'token' && unit.defId === C.tokens.mixer) rec.tokenSkills++;
+        if (unit.kind !== 'op' || skill?.kind !== 'ammo' || !before.has(unit)) return;
+        rec.ammo.push({ id: unit.defId, before: before.get(unit), after: skill.ammoLeft, L: b.effectiveBondLayers(unit.ownerId, C.bond) });
+      }, { priority: -1000 });
+      return b;
+    };
+    const layers = () => ps.bondsView()[C.bond]?.layers ?? 0;
+    const place = (piece) => {
+      const at = legalTileFor(m, ps, piece.id);
+      assert.ok(at, '棋盘上没有地方放 ' + piece.id);
+      const r = ps.move(piece.uid, { area: 'board', row: at[0], col: at[1] });
+      assert.notEqual(r?.ok, false, '放不上场：' + JSON.stringify(r));
+    };
+    const toBattle = (round) => {
+      h.toPrep(round + 1, { band: m.gd.bandIds()[0] });
+      ps.bandId = null;
+      for (const b of battles) b.done();
+    };
+
+    // ---- 第 1 回合 ----
+    ps.funds = 9999;
+    for (let i = 0; i < 10; i++) ps.levelUp?.();
+    // 放回商店的干员：在商店里刷得出来、买得到
+    if (C.added.length) {
+      let bought = null;
+      for (let i = 0; i < 400 && !bought; i++) {
+        const idx = ps.shop.slots.findIndex((s) => s && !s.sold && C.added.includes(s.id));
+        if (idx >= 0) {
+          const r = ps.buy(idx);
+          assert.notEqual(r?.ok, false, '买不到：' + JSON.stringify(r));
+          bought = ps.shop.slots[idx].id;
+        } else {
+          ps.funds = 9999;
+          ps.refresh();
+        }
+      }
+      assert.ok(bought, '刷了 400 次商店也没刷出放回商店的拉特兰干员');
+      ps.funds = 9999;
+    }
+    // 获得时（自定义）：+7 资金；获得时（照着官方）：盟约层数 +3
+    const owned = (id) => ps.allChess().find((x) => x.kind === 'chess' && gd.baseIdOf(x.id) === gd.baseIdOf(id));
+    let f0 = ps.funds;
+    if (!owned(P[0])) ps.acquireChess(P[0], { source: 'grant' });
+    else ps.acquireChess(P[0], { source: 'grant' }); // 第一名就是刚买的：再拿一份也会触发
+    assert.equal(ps.funds - f0, 7, '获得时 +7 资金');
+    const l0 = layers();
+    ps.acquireChess(P[1], { source: 'grant' });
+    assert.ok(layers() - l0 >= 3, '获得时 层数 +3：' + (layers() - l0));
+    for (const id of P.slice(2)) if (!owned(id)) ps.acquireChess(id, { source: 'grant' });
+    // 三名上场：第一档
+    for (const id of P.slice(0, 3)) place(owned(id));
+    assert.equal(ps.bonds[C.bond]?.active, true, '三名成员上场后盟约激活');
+    assert.equal(ps.bonds[C.bond]?.tier, 1);
+    const beforeEnd = layers();
+    toBattle(1);
+
+    // ---- 第 2 回合 ----
+    const r1 = battles.find((b) => b.round === 1);
+    assert.ok(r1, '第 1 回合没有打仗');
+    assert.ok((r1.tokens[C.tokens.ice] ?? 0) >= 1, '第一档：冰淇淋机出场 ' + JSON.stringify(r1.tokens));
+    assert.equal(r1.tokens[C.tokens.mixer] ?? 0, 0, '第一档没有信仰和面机');
+    // 休整期结束时（照着官方）：在场、盟约已激活，+5 层
+    assert.ok(layers() - beforeEnd >= 5, '休整期结束时 +5 层：' + (layers() - beforeEnd));
+    ps.funds = 9999;
+    for (const id of P.slice(3)) place(owned(id));
+    assert.equal(ps.bonds[C.bond]?.tier, 2, '六名成员上场：第二档');
+    toBattle(2);
+
+    // ---- 第 3 回合 ----
+    const r2 = battles.find((b) => b.round === 2);
+    assert.equal(r2.tokens[C.tokens.mixer], 2, '第二档：两架信仰和面机 ' + JSON.stringify(r2.tokens));
+    // 「最左边一列的中间几排」：远程的召唤物只能站高台，真的地图上最左边一列常常没有高台，就用最左边能站的高台
+    const R = r2.b.rect;
+    for (const t of r2.firstTiles[C.tokens.mixer]) assert.ok(Number(t.split(',')[1]) <= (R.c0 + R.c1) / 2, '信仰和面机在左半边：' + t);
+    toBattle(3);
+    // 再打几回合，直到拉特兰干员开过弹药型技能、信仰和面机开过「打发」（最多到第 8 回合）
+    const enough = () => battles.some((b) => b.ammo.length) && battles.some((b) => b.tokenSkills > 0);
+    for (let r = 4; r <= 8 && !enough() && ps.alive; r++) toBattle(r);
+    assert.ok(battles.some((b) => b.round >= 2 && b.tokenSkills > 0), '信仰和面机开了技能「打发」 ' + JSON.stringify(battles.map((b) => [b.round, b.tokens, b.tokenSkills, b.ammo.length])));
+    for (const b of battles.filter((x) => x.round >= 2)) assert.equal(b.tokens[C.tokens.mixer], 2, '第 ' + b.round + ' 回合也有两架信仰和面机');
+
+    // 开弹药型技能：弹药量按盟约层数提升（所有开技能的记录）
+    const ammo = battles.flatMap((b) => b.ammo);
+    assert.ok(ammo.length >= 1, '八个回合里没有拉特兰干员开弹药型技能');
+    for (const a of ammo) assert.equal(a.after, Math.max(a.before, Math.floor(a.before * (1 + C.ammo.base + C.ammo.perLayer * a.L) + 1e-9)), JSON.stringify(a));
+    assert.ok(ammo.some((a) => a.after > a.before), '弹药量提升了 ' + JSON.stringify(ammo));
+    assert.equal(ps.alive, true);
+    assert.deepEqual(h.logs.error, [], '对局里有报错');
+    h.invariants();
+  } finally { m.dispose(); }
+});
+`;
+    try {
+      const result = await validatePlugin(inst.root, dir, { version: v.id });
+      assert.equal(result.ok, true, `${v.label}：${JSON.stringify(result.problems, null, 2)}`);
+      const out = runWithPlugin(inst.root, c.project.pluginId, play, v.id);
+      assert.match(out, /pass 1/, `${v.label}：${out}`);
+    } catch (err) {
+      err.message = `${v.label}：${err.message}`;
+      throw err;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+});

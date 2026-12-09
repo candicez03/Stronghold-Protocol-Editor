@@ -88,6 +88,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
       ${view.bond.thresholds.map((n, i) => html`<div class="tier"><h4>${n} 人时</h4>${tierTop(i + 1, n)}</div>`)}
     </div>
     <h4>新效果</h4>
+    <p class="muted small">想用自己的话写效果、让 AI 翻译：点积木上方的「从说明文字读 · 让 AI 翻译」，每档写一行（例如「${view.bond.thresholds.at(-1) ?? 6}人：战斗开始时在场上放一台冰淇淋机」），再点「复制任务包」贴给任意聊天 AI，或者「直接让 AI 翻译」。</p>
     <${RuleBlocks} attach="addon" rules=${a.rules ?? []} loose=${a.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${view.bond.thresholds}
       thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <div data-section="addon-desc">

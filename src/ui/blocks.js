@@ -670,7 +670,7 @@ export function BlockEditor(props) {
       <div class="bk-toolbar">
         <span class="muted small">${real.length ? `${real.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}${rules.length > real.length ? ` · ${rules.length - real.length} 组还没接「当…时」` : ''}</span>
         ${note && html`<span class="bk-note">${note}</span>`}
-        <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen}>从说明文字读</button>
+        <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen} title="粘贴官方说明读成积木，或者用自己的话写、交给 AI 翻译">从说明文字读 · 让 AI 翻译</button>
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
       </div>
       ${textOpen && html`<${FromText} key=${props.seed?.key ?? 'plain'} attach=${attach} seed=${props.seed} ctx=${parseCtx} check=${checkCtx}

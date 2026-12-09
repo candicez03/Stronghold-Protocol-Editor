@@ -624,6 +624,41 @@ test('策略的备战效果', run, async () => {
   }
 });
 
+test('自动试一下：拉特兰（第三期下半）每一档、策略的新效果、积木写的特质，在原版里各打几场，结果写成白话，试完不留插件', { skip, timeout: 600_000 }, async () => {
+  const { Trial, TRIAL_ID } = await import('../src/server/trial.js');
+  const { lateranoCase } = await import('./laterano-case.mjs');
+  const inst = await openInstall(GAME);
+  const version = 'act3autochess@V3_1_1';
+  if (!inst.versions.some((v) => v.id === version)) return;
+  const c = lateranoCase(inst, version, 'sp-editor-x');
+  let p = c.project;
+  const band = Object.keys(inst.table(version, 'bands'))[0];
+  p = setBandAddon(p, band, { rules: [
+    { id: 'r', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'resFlat', value: { n: 17 } }] },
+    { id: 'f', when: { t: 'roundStart' }, do: [{ t: 'funds', value: { n: 3 } }] },
+  ] });
+  const op = Object.values(inst.table(version, 'chess')).find((r) => isShopRecord(r) && r.tier === 2);
+  p = setTrait(p, op.charId, { rules: [{ id: 'g', when: { t: 'gain', who: 'self' }, do: [{ t: 'funds', value: { n: 5 } }] }] });
+  const t = new Trial({ install: () => inst });
+  t.start(p);
+  while (t.info().status === 'running') await new Promise((r) => setTimeout(r, 200));
+  const info = t.info();
+  assert.equal(info.status, 'done', info.error);
+  assert.match(info.steps.find((s) => s.key === 'battle').note, /^\d+ 场$/);
+  assert.match(info.steps.find((s) => s.key === 'prep').note, /^\d+ 次$/);
+  assert.deepEqual(info.steps.map((s) => s.state), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
+  const text = (title) => info.results.find((r) => r.title.includes(title))?.parts.flatMap((x) => x.lines.map((l) => `${x.side}|${x.label}|${l.level}|${l.text}`)).join('\n') ?? '';
+  const lat = text('拉特兰');
+  assert.match(lat, /battle\|第 1 档（3 人）\|ok\|召唤物「冰淇淋机」出场 1 个/, lat);
+  assert.match(lat, /battle\|第 2 档（6 人）\|ok\|召唤物「信仰和面机」出场 2 个/, lat);
+  assert.match(lat, /battle\|第 1 档（3 人）\|ok\|弹药型技能开启时的弹药平均/, lat);
+  const bandText = text('策略');
+  assert.match(bandText, /battle\|选了这个策略\|ok\|上场干员的法术抗性平均 0 → 17/, bandText);
+  assert.match(bandText, /prep\|选了这个策略\|ok\|回合开始时资金 \+3/, bandText);
+  assert.match(text(op.name), /prep\|获得这名干员、放上场\|ok\|获得这名干员时资金 \+5/, text(op.name));
+  assert.equal(fs.existsSync(path.join(inst.pluginsDir, TRIAL_ID)), false, '试用插件删掉了');
+});
+
 test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, timeout: 150_000 }, async () => {
   const { GameServer, probeGame } = await import('../src/server/gameServer.js');
   const port = 3900 + Math.floor(Math.random() * 90);

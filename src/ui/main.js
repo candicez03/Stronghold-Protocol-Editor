@@ -7,6 +7,7 @@ import { OperatorEditor, JoinSection } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { BondAddonSection } from './bondAddon.js';
 import { BandAddonSection } from './bandAddon.js';
+import { TrialPanel } from './trial.js';
 import { RosterEditor } from './roster.js';
 import { artChanged } from './art.js';
 import { useAutoSave, SaveNote } from './autosave.js';
@@ -319,6 +320,7 @@ function EditorScreen({ state, setState }) {
         html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="AI 的方案和朋友的建议等你决定">
           待批准 <span class="badge">${state.project.pending}</span>
         </button>`}
+        <button onClick=${() => setPanel(panel === 'trial' ? null : 'trial')} class=${panel === 'trial' ? 'active' : ''} title="在原版里把改了的东西各打几场，看效果有没有出来">自动试一下</button>
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
         <button class=${`ghost small${panel === 'plugins' ? ' active' : ''}`} onClick=${() => setPanel(panel === 'plugins' ? null : 'plugins')} title="原版 plugins 文件夹里的插件：查看、删除、恢复">插件…</button>
@@ -407,6 +409,7 @@ function EditorScreen({ state, setState }) {
           rev=${state.project.rev}
         />`}
         ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
+        ${panel === 'trial' && html`<${TrialPanel} Panel=${Panel} onClose=${() => setPanel(null)} onExport=${() => setPanel('export')} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
         ${panel === 'plugins' &&
         html`<${PluginsPanel}

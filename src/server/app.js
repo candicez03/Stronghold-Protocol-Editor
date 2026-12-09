@@ -35,7 +35,7 @@ import {
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
-import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS } from '../core/summons.js';
+import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** 编辑器的版本号（测试版安装包是 x.y.z-dev.N），反馈问题时要写。 */
@@ -965,6 +965,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       skillFields: SKILL_FIELDS,
       skillTriggers: Object.entries(SKILL_TRIGGERS).map(([id, label]) => ({ id, label })),
       skillAttacks: Object.entries(SKILL_ATTACKS).map(([id, label]) => ({ id, label })),
+      rangeView: RANGE_VIEW,
+      rangeFar: RANGE_FAR,
+      rangePresets: RANGE_PRESETS,
+      // 每种攻击方式的默认范围（「用攻击方式的默认范围」时画在编辑器里）
+      styleRanges: Object.fromEntries(Object.entries(ATTACK_STYLES).map(([id, st]) => [id, st.record.rangeGrid])),
     };
   }
 

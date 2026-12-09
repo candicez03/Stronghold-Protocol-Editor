@@ -10,7 +10,9 @@
  *   ammo: number, perAttack: number, duration: number, atkPct: number, bat: number, attack: 'normal' | 'pierce', scale: number }} SummonSkill
  * @typedef {{ key: string, name: string, desc: string, style: string,
  *   stats: { maxHp: number, atk: number, def: number, res: number, blockCnt: number, bat: number }, atkScale: number,
- *   skill: SummonSkill | null, look: { ref?: string, png?: string } | null }} NewSummon
+ *   skill: SummonSkill | null, look: { ref?: string, png?: string } | null, range: SummonRange | null }} NewSummon
+ * @typedef {{ cells: [number, number][], far: number[] }} SummonRange
+ *   自己画的攻击范围（朝右时的 [行, 列] 偏移，都在 RANGE_VIEW 里）；far：这些行往右一直延伸到地图尽头。null = 攻击方式的默认范围
  */
 
 /** 攻击方式：决定站位、攻击范围、伤害类型。rangeGrid 是朝右时的 [行, 列] 偏移。 */
@@ -46,6 +48,46 @@ export const ATTACK_STYLES = Object.freeze({
 function grid(r0, r1, c0, c1) {
   const out = [];
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) out.push([r, c]);
+  return out;
+}
+
+/** 攻击范围编辑器里能画的格子（朝右时的行、列偏移），和「一直延伸到地图尽头」延伸到的列。 */
+export const RANGE_VIEW = Object.freeze({ r0: -3, r1: 3, c0: -2, c1: 9 });
+export const RANGE_FAR = 20;
+
+/** 常用的攻击范围（编辑器里的按钮）。 */
+export const RANGE_PRESETS = Object.freeze([
+  { id: 'front', label: '面前一格', range: { cells: [[0, 0], [0, 1]], far: [] } },
+  { id: 'ranged', label: '前方 3×4', range: { cells: grid(-1, 1, 0, 3), far: [] } },
+  { id: 'row', label: '前方整行（到地图尽头）', range: { cells: grid(0, 0, 0, RANGE_VIEW.c1), far: [0] } },
+  { id: 'rows3', label: '前方三行（到地图尽头）', range: { cells: grid(-1, 1, 0, RANGE_VIEW.c1), far: [-1, 0, 1] } },
+  { id: 'around', label: '周围一圈', range: { cells: grid(-1, 1, -1, 1), far: [] } },
+  { id: 'cross', label: '十字', range: { cells: [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2]], far: [] } },
+]);
+
+/** 整理自己画的攻击范围：去重、排序、去掉编辑器以外的格子；不是对象就是 null（用攻击方式的默认范围）。 */
+export function normalizeRange(r) {
+  if (!r || typeof r !== 'object') return null;
+  const V = RANGE_VIEW;
+  const seen = new Set();
+  const cells = [];
+  for (const x of Array.isArray(r.cells) ? r.cells : []) {
+    if (!Array.isArray(x)) continue;
+    const [dr, dc] = x.map(Number);
+    if (!Number.isInteger(dr) || !Number.isInteger(dc) || dr < V.r0 || dr > V.r1 || dc < V.c0 || dc > V.c1 || seen.has(`${dr},${dc}`)) continue;
+    seen.add(`${dr},${dc}`);
+    cells.push([dr, dc]);
+  }
+  cells.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const far = [...new Set((Array.isArray(r.far) ? r.far : []).map(Number).filter((dr) => Number.isInteger(dr) && dr >= V.r0 && dr <= V.r1))].sort((a, b) => a - b);
+  return { cells, far };
+}
+
+/** 召唤物实际的攻击范围（原版记录的 rangeGrid）：自己画的，加上往右延伸的行；没画就是攻击方式的默认范围。 */
+export function rangeGrid(s) {
+  if (!s.range) return structuredClone(ATTACK_STYLES[s.style]?.record.rangeGrid ?? [[0, 0]]);
+  const out = s.range.cells.map(([r, c]) => [r, c]);
+  for (const dr of s.range.far) for (let c = RANGE_VIEW.c1 + 1; c <= RANGE_FAR; c++) out.push([dr, c]);
   return out;
 }
 
@@ -97,7 +139,7 @@ export function newSummon(existing, init = {}) {
   let n = existing.length + 1;
   const taken = new Set(existing.map((s) => s.key));
   while (taken.has(`s${n}`)) n++;
-  return normalizeSummon({ key: `s${n}`, name: '新召唤物', desc: '', style: 'melee', stats: {}, atkScale: 1, skill: null, look: null, ...init });
+  return normalizeSummon({ key: `s${n}`, name: '新召唤物', desc: '', style: 'melee', stats: {}, atkScale: 1, skill: null, look: null, range: null, ...init });
 }
 
 /** 一个新技能的默认值（弹药型：装填 5 发、每次攻击 1 发，打完结束）。 */
@@ -144,6 +186,8 @@ export function normalizeSummon(s) {
     // 不攻击的召唤物没有技能
     skill: ATTACK_STYLES[style].noAttack ? null : normalizeSummonSkill(s.skill),
     look: s.look && (typeof s.look.ref === 'string' || typeof s.look.png === 'string') ? (s.look.ref ? { ref: s.look.ref } : { png: s.look.png }) : null,
+    // 不攻击的召唤物没有攻击范围
+    range: ATTACK_STYLES[style].noAttack ? null : normalizeRange(s.range),
   };
 }
 
@@ -159,6 +203,7 @@ export function checkSummon(s, ctx) {
   if (!s.look) warnings.push(at('look', '还没有选外观：游戏里会显示成没有图片的占位方块。'));
   else if (s.look.ref && !ctx.looks[s.look.ref]) warnings.push(at('look', `这份原版里没有召唤物外观「${s.look.ref}」，游戏里会显示成占位方块。`));
   if (s.look?.png && s.look.png.length > (512 * 1024 * 4) / 3 + 8) problems.push(at('look', '图片太大了，请换一张 512 KB 以内的 PNG。'));
+  if (s.range && !s.range.cells.length && !s.range.far.length) warnings.push(at('range', '攻击范围是空的：召唤物不会攻击（技能也不会自己开启）。'));
   const k = s.skill;
   if (k) {
     if (!k.name.trim()) problems.push(at('skill', '技能还没有名字。'));
@@ -279,6 +324,7 @@ export function buildSummons(project, tables) {
         ownerRange: false,
         owners: [],
         ...structuredClone(style.record),
+        rangeGrid: rangeGrid(s),
         stats: {
           maxHp: s.stats.maxHp,
           atk: style.noAttack ? 0 : s.stats.atk,

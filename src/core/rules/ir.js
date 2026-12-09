@@ -230,7 +230,7 @@ export function actionText(a, names = defaultNames) {
     case 'ammo': return `${WHO[a.who].label}获得的弹药量${valueText(a.value, { pct: true, signed: true, names: N })}`;
     case 'summon': {
       const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
-      const where = a.place === 'left' ? '（最左边一列的中间几排）' : a.place === 'around' ? '（触发者周围）' : '';
+      const where = a.place === 'left' ? '（地图最左侧）' : a.place === 'around' ? '（触发者周围）' : '';
       return `场上出现${a.count > 1 ? `${a.count}个` : ''}「${N.token(a.token) || '（还没选召唤物）'}」${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
     }
     case 'battleLayers': return `使${[a.bond].flat().includes('ownActive') ? '自身已激活的盟约' : `已激活的${[a.bond].flat().map((b) => bondName(b, N)).join('')}`}${a.temp === 'yes' ? '临时' : ''}层数+${valueText(a.value, { names: N })}${a.cap ? `（每场战斗至多${a.cap}层）` : ''}`;

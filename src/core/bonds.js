@@ -61,7 +61,7 @@ export const EFFECT_KINDS = Object.freeze({
 /** 召唤物出现在哪里。 */
 export const SUMMON_PLACES = Object.freeze({
   near: { label: '离自己的干员最近的空位', text: '' },
-  left: { label: '最左边一列的中间几排', text: '（最左边一列的中间几排）' },
+  left: { label: '地图最左侧（地图外，不占部署格，敌人打不到）', text: '（地图最左侧）' },
 });
 
 /** 每名玩家的自选位数量（原版 docs/DATA.md §18：自选编队有 4 个位置）。 */

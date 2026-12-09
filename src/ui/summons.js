@@ -72,7 +72,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
           ? html`<p>用到它的盟约：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`)}</p>`
           : html`<p class="muted">还没有盟约用它。到新盟约的「效果」，或者官方盟约页面的「在插件里改这个盟约的效果」，加一条「战斗开始时出现召唤物」，选这个召唤物。</p>`}
         ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药之类的效果）：再加一条「战斗开始时出现召唤物」。</p>`}
-        <p class="muted small">召唤物由盟约在战斗开始时放到这名玩家的半场里（离干员最近的空位，或者最左边一列的中间几排），不需要玩家自己摆。</p>
+        <p class="muted small">召唤物由盟约在战斗开始时放到这名玩家的半场里（离干员最近的空位；或者地图最左侧，在地图外面、不占部署格、敌人打不到，攻击范围从那里往前覆盖整行），不需要玩家自己摆。</p>
       </section>
       <section data-section="basic">
         <h3>基本</h3>
@@ -110,6 +110,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
           </label>`}
         </div>
       </section>
+      ${s.style !== 'wall' && html`<${RangeSection} s=${s} save=${save} options=${options} issues=${issues('range')} />`}
       <${SkillSection} s=${s} save=${save} options=${options} issues=${issues('skill')} />
       <${LookSection} s=${s} save=${save} options=${options} issues=${issues('look')} />
       <section class="danger-zone">
@@ -123,6 +124,85 @@ function Issues({ list }) {
   return html`<ul class="inline-issues">
     ${list.map((p) => html`<li class=${p.level}><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</li>`)}
   </ul>`;
+}
+
+// ---- 攻击范围：在格子上点或按住拖着刷，每行可以一直延伸到地图尽头 ----
+
+const cellKey = (r, c) => `${r},${c}`;
+
+function RangeSection({ s, save, options, issues }) {
+  const V = options.rangeView;
+  // 没画过时显示攻击方式的默认范围（画了就变成自己的）
+  const base = s.range ?? { cells: options.styleRanges[s.style] ?? [], far: [] };
+  const [draft, setDraft] = useState(null);
+  const paint = useRef(null); // { on: true / false }：按下时这一格是加还是去掉
+  const cur = draft ?? base;
+  const on = new Set(cur.cells.map(([r, c]) => cellKey(r, c)));
+  const far = new Set(cur.far);
+  const total = cur.cells.length + cur.far.length * (options.rangeFar - V.c1);
+  const latest = useRef(null); // 刷的过程中最新的范围（松开时保存它，不等重画）
+  const setCell = (r, c, value) => {
+    const from = latest.current ?? cur;
+    const next = new Set(from.cells.map(([a, b]) => cellKey(a, b)));
+    if (value) next.add(cellKey(r, c));
+    else next.delete(cellKey(r, c));
+    latest.current = { cells: [...next].map((k) => k.split(',').map(Number)), far: [...from.far] };
+    setDraft(latest.current);
+  };
+  const commit = () => {
+    if (!paint.current) return;
+    paint.current = null;
+    const range = latest.current;
+    latest.current = null;
+    if (range) save({ range }).finally(() => setDraft(null));
+    else setDraft(null);
+  };
+  useEffect(() => {
+    window.addEventListener('pointerup', commit);
+    return () => window.removeEventListener('pointerup', commit);
+  });
+  const rows = [];
+  for (let r = V.r0; r <= V.r1; r++) rows.push(r);
+  const cols = [];
+  for (let c = V.c0; c <= V.c1; c++) cols.push(c);
+  return html`<section data-section="range">
+    <h3>攻击范围</h3>
+    <${Issues} list=${issues} />
+    <p class="muted small">召唤物朝右（敌人从右边来）。◆ 是它自己站的格子。点格子加上或去掉，按住拖着可以一次刷一片；
+      每行最右边的「→」让这一行一直延伸到地图尽头（无限长的直线）。出现在地图最左侧的召唤物配上「前方整行」，可以打穿整个地图。</p>
+    <div class="input-row">
+      ${options.rangePresets.map((p) => html`<button class="small" onClick=${() => save({ range: p.range })}>${p.label}</button>`)}
+      <button class="small ghost" onClick=${() => save({ range: { cells: [], far: [] } })}>清空</button>
+      ${s.range && html`<button class="small ghost" onClick=${() => save({ range: null })}>用攻击方式的默认范围</button>`}
+    </div>
+    <div class="range-grid" role="grid" aria-label="攻击范围" style=${`grid-template-columns: repeat(${cols.length}, 26px) 34px`}
+      onPointerMove=${(e) => {
+        // 按住拖着刷（触屏的指针一直落在按下的那一格上，所以按位置找格子）
+        if (!paint.current) return;
+        const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.range-cell');
+        if (!cell) return;
+        const r = Number(cell.dataset.r);
+        const c = Number(cell.dataset.c);
+        const now = (latest.current ?? cur).cells.some(([a, b]) => a === r && b === c);
+        if (now !== paint.current.on) setCell(r, c, paint.current.on);
+      }}>
+      ${rows.map((r) => html`
+        ${cols.map((c) => {
+          const lit = on.has(cellKey(r, c));
+          const self = r === 0 && c === 0;
+          return html`<button type="button" role="gridcell" class=${`range-cell${lit ? ' on' : ''}${self ? ' self' : ''}`} data-r=${r} data-c=${c}
+            aria-label=${`${r === 0 ? '同一行' : r < 0 ? `上方第 ${-r} 行` : `下方第 ${r} 行`}，${c === 0 ? '同一列' : c > 0 ? `前方第 ${c} 格` : `后方第 ${-c} 格`}`}
+            aria-pressed=${lit ? 'true' : 'false'}
+            onPointerDown=${(e) => { e.preventDefault(); paint.current = { on: !lit }; setCell(r, c, !lit); }}
+          >${self ? '◆' : ''}</button>`;
+        })}
+        <button type="button" class=${`range-far${far.has(r) ? ' on' : ''}`} aria-pressed=${far.has(r) ? 'true' : 'false'}
+          title="这一行一直延伸到地图尽头" aria-label=${`${r === 0 ? '同一行' : r < 0 ? `上方第 ${-r} 行` : `下方第 ${r} 行`}一直延伸到地图尽头`}
+          onClick=${() => save({ range: { cells: cur.cells, far: far.has(r) ? cur.far.filter((x) => x !== r) : [...cur.far, r] } })}>→</button>
+      `)}
+    </div>
+    <p class="muted small">${s.range ? `自己画的范围，共 ${total} 格${cur.far.length ? '（包括延伸到地图尽头的）' : ''}。` : '现在是攻击方式的默认范围；点格子或上面的按钮就改成自己的。'}</p>
+  </section>`;
 }
 
 // ---- 技能：弹药型（装填几发、每次攻击消耗几发，打完结束）或持续型 ----

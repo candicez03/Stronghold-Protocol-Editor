@@ -318,6 +318,38 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     await page.getByRole('button', { name: '用这张' }).click();
     await page.getByText('上传的图片').first().waitFor();
 
+    // 攻击范围：按钮、点格子、按住刷一片、往右延伸到地图尽头、恢复默认
+    const range = page.locator('section[data-section="range"]');
+    const summonKey = 's1';
+    const savedRange = async () => (await t.api('GET', `newsummon?key=${summonKey}`)).summon.range;
+    const settledSummon = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByRole('button', { name: '前方整行（到地图尽头）' }).click();
+    await range.getByText(/自己画的范围，共 21 格/).waitFor();
+    assert.deepEqual((await savedRange()).far, [0]);
+    await range.getByRole('button', { name: '同一行一直延伸到地图尽头' }).click();
+    await range.getByText(/自己画的范围，共 10 格/).waitFor();
+    await range.getByRole('button', { name: '清空' }).click();
+    await range.getByText(/共 0 格/).waitFor();
+    await range.getByRole('gridcell', { name: '上方第 1 行，前方第 1 格' }).click();
+    await range.getByText(/共 1 格/).waitFor();
+    // 等保存完（「攻击范围是空的」的提醒消失，格子会往上挪）再量位置
+    await range.getByText('攻击范围是空的').waitFor({ state: 'detached' });
+    await settledSummon();
+    // 按住从（下 1，前 1）拖到（下 1，前 4）：刷上 4 格
+    const a = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 1 格' }).boundingBox();
+    const b = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 4 格' }).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await range.getByText(/共 5 格/).waitFor();
+    await settledSummon();
+    assert.equal(JSON.stringify(await savedRange()), JSON.stringify({ cells: [[-1, 1], [1, 1], [1, 2], [1, 3], [1, 4]], far: [] }));
+    await range.getByRole('button', { name: '用攻击方式的默认范围' }).click();
+    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    assert.equal(await savedRange(), null);
+
     await page.getByRole('button', { name: '盟约', exact: true }).click();
     await page.getByRole('button', { name: '＋ 新建盟约' }).click();
     await page.getByRole('button', { name: '删除这个新盟约' }).waitFor();
@@ -511,7 +543,7 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     await settled();
 
     const preview = addon.locator('pre.desc-preview');
-    await preview.getByText(/<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（最左边一列的中间几排），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1/).waitFor();
+    await preview.getByText(/<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1/).waitFor();
     const said = await preview.textContent();
     assert.match(said, /为「信仰和面机」填充5发弹药；为「信仰和面机」回复1点技力/);
     assert.match(said, /其他本盟约干员攻击力\+3%，直到这名干员的技能结束/);
@@ -1001,6 +1033,38 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     await page.locator('input[type=file]').setInputFiles(ICON);
     await page.getByRole('button', { name: '用这张' }).click();
     await page.getByText('上传的图片').first().waitFor();
+
+    // 攻击范围：按钮、点格子、按住刷一片、往右延伸到地图尽头、恢复默认
+    const range = page.locator('section[data-section="range"]');
+    const summonKey = 's1';
+    const saved = async () => (await t.api('GET', `newsummon?key=${summonKey}`)).summon.range;
+    const settledSummon = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByRole('button', { name: '前方整行（到地图尽头）' }).click();
+    await range.getByText(/自己画的范围，共 21 格/).waitFor();
+    assert.deepEqual((await saved()).far, [0]);
+    await range.getByRole('button', { name: '同一行一直延伸到地图尽头' }).click();
+    await range.getByText(/自己画的范围，共 10 格/).waitFor();
+    await range.getByRole('button', { name: '清空' }).click();
+    await range.getByText(/共 0 格/).waitFor();
+    await range.getByRole('gridcell', { name: '上方第 1 行，前方第 1 格' }).click();
+    await range.getByText(/共 1 格/).waitFor();
+    // 等保存完（「攻击范围是空的」的提醒消失，格子会往上挪）再量位置
+    await range.getByText('攻击范围是空的').waitFor({ state: 'detached' });
+    await settledSummon();
+    // 按住从（下 1，前 1）拖到（下 1，前 4）：刷上 4 格
+    const a = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 1 格' }).boundingBox();
+    const b = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 4 格' }).boundingBox();
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+    await page.mouse.up();
+    await range.getByText(/共 5 格/).waitFor();
+    await settledSummon();
+    assert.deepEqual(await saved(), { cells: [[-1, 1], [1, 1], [1, 2], [1, 3], [1, 4]], far: [] });
+    await range.getByRole('button', { name: '用攻击方式的默认范围' }).click();
+    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    assert.equal(await saved(), null);
 
     await page.getByRole('button', { name: '盟约', exact: true }).click();
     await page.getByRole('button', { name: '＋ 新建盟约' }).click();

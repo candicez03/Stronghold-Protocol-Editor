@@ -12,7 +12,7 @@
 import http from 'node:http';
 import net from 'node:net';
 
-/** 原版承认的各种「客户端地址」头（server/studio/gate.js FORWARD_HEADERS），转发前都删掉。 */
+/** 原版承认的各种“客户端地址”头（server/studio/gate.js FORWARD_HEADERS），转发前都删掉。 */
 const FORWARD_HEADERS = ['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'true-client-ip', 'x-client-ip', 'x-cluster-client-ip', 'fastly-client-ip', 'forwarded', 'x-forwarded-proto', 'x-forwarded-host'];
 const HOP_HEADERS = ['connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization'];
 
@@ -165,7 +165,7 @@ export class Gateway {
     return this.listeners.get(entrance)?.port ?? null;
   }
 
-  /** 给界面看的流量统计。最近 2 分钟内有请求的地址算「在线」。 */
+  /** 给界面看的流量统计。最近 2 分钟内有请求的地址算“在线”。 */
   info() {
     const out = {};
     const now = Date.now();

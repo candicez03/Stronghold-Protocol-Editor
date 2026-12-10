@@ -1,9 +1,9 @@
-// 积木编辑器：像 Scratch 那样把「当…时」「如果…」「做什么」拼成一条条效果，摆在二维画布上。
+// 积木编辑器：像 Scratch 那样把“当…时”“如果…”“做什么”拼成一条条效果，摆在二维画布上。
 // 盟约（新盟约、官方盟约的新效果）、干员特质、策略共用。数据是 rules/ir.js 的 Rule 列表，改动见 rules/edit.js。
 //
 // 操作：左边的积木拖到画布上（或者点一下，加到选中的那条效果里）；画布上的积木可以拖到别处、拖回左边删除；
-// 「当…时」那一块拖动整条效果。每条效果下面写着它读起来是什么意思，以及问题和提示。
-// 动作和条件单独放到画布上时不自动配「当…时」：成为一组散积木（顶上一个虚线框），拖一块「当…时」进虚线框就接上了，
+// “当…时”那一块拖动整条效果。每条效果下面写着它读起来是什么意思，以及问题和提示。
+// 动作和条件单独放到画布上时不自动配“当…时”：成为一组散积木（顶上一个虚线框），拖一块“当…时”进虚线框就接上了，
 // 也可以把整组拖进别的效果里。散积木不生效、不导出（rules/ir.js 的 isLoose）。
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
@@ -140,7 +140,7 @@ function Select({ value, options, onChange, label }) {
   </select>`;
 }
 
-/** 数值：一个数，展开后可以加「受层数影响」「按数量」「上限」「精锐时」。 */
+/** 数值：一个数，展开后可以加“受层数影响”“按数量”“上限”“精锐时”。 */
 function ValueField({ value, pct, ctx, onChange, label }) {
   const v = normalizeValue(value);
   const [open, setOpen] = useState(false);
@@ -176,7 +176,7 @@ function ValueField({ value, pct, ctx, onChange, label }) {
 }
 
 /**
- * 「受层数影响」算哪几个盟约的层数：一个，或者几个加在一起（和官方「【A】【B】每叠加3层」一样，只算已激活的）。
+ * “受层数影响”算哪几个盟约的层数：一个，或者几个加在一起（和官方“【A】【B】每叠加3层”一样，只算已激活的）。
  * 一个时存成字符串，几个时存成数组（至多 4 个）。
  */
 function LayerBonds({ value, options, onChange }) {
@@ -393,7 +393,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   const hatText = rule.when.t === 'always' ? '一直（常驻）' : tdef.text;
   return html`<div class=${`bk-stack${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>
-    <div class=${`blk blk-hat ${tdef.side}`} title=${tdef.hint ?? '拖这里移动整条效果'} ...${dragProps({ kind: 'rule', rule: rule.id })}
+    <div class=${`blk blk-hat ${tdef.side}`} title=${tdef.hint ?? '拖动此处移动整条效果'} ...${dragProps({ kind: 'rule', rule: rule.id })}
       ...${dropProps((d) => d.src === 'palette' && d.kind === 'when', (d) => ops.setTrigger(rule.id, d.key))}>
       ${tiered && html`<select class="bk-sel bk-tier" aria-label="第几档" value=${rule.tier ?? 1} onChange=${(ev) => ops.patchRule(rule.id, { tier: Number(ev.currentTarget.value) })}>
         ${(ctx.thresholds.length ? ctx.thresholds : [0]).map((n, i) => html`<option value=${i + 1}>第${i + 1}档${n ? `（${n}人）` : ''}</option>`)}
@@ -423,7 +423,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   </div>`;
 }
 
-/** 还没接「当…时」的一组积木：顶上是虚线框，拖一块「当…时」进来就接上；按住虚线框拖动整组。 */
+/** 还没接“当…时”的一组积木：顶上是虚线框，拖一块“当…时”进来就接上；按住虚线框拖动整组。 */
 function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   return html`<div class=${`bk-stack bk-loose${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>
@@ -461,7 +461,7 @@ export function BlockEditor(props) {
   const [note, setNote] = useState(null);
   const [textOpen, setTextOpen] = useState(false);
   const canvasRef = useRef(null);
-  // 外面（例如特质的「照着官方特质改」）带着文字打开「从说明文字读」
+  // 外面（例如特质的“照着官方特质改”）带着文字打开“从说明文字读”
   useEffect(() => { if (props.seed) setTextOpen(true); }, [props.seed?.key]);
   // 服务器传回来的（规整过的）为准，但还有没存完的改动时不用：先发出去的那次保存的结果会盖掉后来的改动
   const pending = useRef(0);
@@ -481,7 +481,7 @@ export function BlockEditor(props) {
     Promise.resolve(setRules(clean)).finally(() => { pending.current -= 1; });
   };
   const tierOf = () => (ATTACH_TIERED.has(attach) ? 1 : undefined);
-  // 特质里「本干员」比「本盟约干员」顺手：新积木的对象和触发者默认是本干员
+  // 特质里“本干员”比“本盟约干员”顺手：新积木的对象和触发者默认是本干员
   const forTrait = (x) => (attach === 'trait' && x && x.who === 'members' ? { ...x, who: 'self' } : x);
   const newWhen = (key) => forTrait(defaults('when', key));
   const newStep = (key, side) => forTrait(E.makeStep(key, side));
@@ -494,7 +494,7 @@ export function BlockEditor(props) {
     patchRule: (id, patch) => commit(E.patchRule(rules, id, patch)),
     removeRule: (id) => commit(E.removeRule(rules, id)),
     setTrigger: (id, key) => {
-      // 散积木接上「当…时」：和新拖出来的「当…时」一样（特质里触发者默认是本干员）
+      // 散积木接上“当…时”：和新拖出来的“当…时”一样（特质里触发者默认是本干员）
       const loose = isLoose(rules.find((r) => r.id === id));
       let next = E.setTrigger(rules, id, key);
       if (loose) next = E.patchTrigger(next, id, forTrait(next.find((r) => r.id === id).when));
@@ -542,7 +542,7 @@ export function BlockEditor(props) {
   const dropOn = (rules, d, at) => {
     if (d.src === 'canvas' && d.kind === 'rule') return commit(E.patchRule(rules, d.rule, { at: { x: Math.max(0, at.x), y: Math.max(0, at.y) } }));
     if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: newWhen(d.key), tier: tierOf(), at })), tooMany);
-    // 动作、条件放到空白处：单独一组，不自动配「当…时」
+    // 动作、条件放到空白处：单独一组，不自动配“当…时”
     if (d.src === 'palette' && d.kind === 'do') {
       const side = d.key === 'if' ? 'battle' : ACTIONS[d.key].side === 'prep' ? 'prep' : 'battle';
       return commit(E.addRule(rules, looseRule({ at, step: newStep(d.key, side) })), tooMany);
@@ -569,7 +569,7 @@ export function BlockEditor(props) {
   const pick = (item) => {
     const target = rules.find((r) => r.id === selected);
     if (item.kind === 'when') {
-      // 选中的是散积木：给它接上这个「当…时」
+      // 选中的是散积木：给它接上这个“当…时”
       if (target && isLoose(target)) return commit(E.setTrigger(rules, target.id, item.key));
       const r = E.makeRule(rules, { when: newWhen(item.key), tier: target?.tier ?? tierOf() });
       setSelected(r.id);
@@ -587,7 +587,7 @@ export function BlockEditor(props) {
     if (target && (!side || side === 'both' || side === sideOfRule(target.id))) {
       return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, newStep(item.key, sideOfRule(target.id))), tooMany);
     }
-    // 没选中效果（或者选中的那条接不了这块）：单独一组，不自动配「当…时」
+    // 没选中效果（或者选中的那条接不了这块）：单独一组，不自动配“当…时”
     const r = looseRule({ tier: target?.tier ?? tierOf(), step: newStep(item.key, s) });
     setSelected(r.id);
     commit(E.addRule(rules, r), tooMany);
@@ -657,7 +657,7 @@ export function BlockEditor(props) {
       else delete one.tier;
       next = [...next, one];
     }
-    // 先告诉外面（特质要顺带改成「不要官方特质」，和这次保存一起发出去）
+    // 先告诉外面（特质要顺带改成“不要官方特质”，和这次保存一起发出去）
     props.seed?.onAdopt?.();
     commit(next);
     setTextOpen(false);

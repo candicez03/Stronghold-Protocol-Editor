@@ -1,4 +1,4 @@
-// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。它自己不会出场，要在盟约（新盟约或官方盟约）的效果里选「战斗开始时出现召唤物」。
+// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。它自己不会出场，要在盟约（新盟约或官方盟约）的效果里选“战斗开始时出现召唤物”。
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -67,7 +67,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       </header>
       ${error && html`<div class="error">${error}</div>`}
       <section data-section="usage">
-        <h3>怎么出场</h3>
+        <h3>出场方式</h3>
         ${view.usedBy.length
           ? html`<p>用到它的盟约：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`)}</p>`
           : html`<p class="muted">还没有盟约使用它。在新盟约的“效果”或官方盟约页面的“在插件里改这个盟约的效果”中，添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}

@@ -76,7 +76,7 @@ function SetupScreen({ state, onDone, onCancel = null }) {
           ${error && html`<div class="error">${error}</div>`}
           <div class="actions">
             <button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button>
-            ${onCancel && html`<button type="button" class="ghost" onClick=${onCancel}>返回，不换了</button>`}
+            ${onCancel && html`<button type="button" class="ghost" onClick=${onCancel}>取消</button>`}
           </div>
           <p class="muted small">编辑器只读取原版的数据。导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
         </form>
@@ -669,7 +669,7 @@ function FieldRow({ field, apply }) {
       ${error && html`<div class="row-note error small">${error}</div>`}
       ${field.mentions.length > 0 &&
       html`<div class="row-note warn small">
-        描述里还写着“${field.mentions.join('”“')}”，修改数值不会自动更新描述。
+        描述中仍写着“${field.mentions.join('”“')}”，修改数值不会自动更新描述。
         ${!syncing && html`<button class="small" onClick=${() => setSyncing({ from: field.mentions[0], to: suggestText(field.mentions[0], field.official, field.value) })}>同步描述</button>`}
         ${syncing &&
         html`<span class="sync">
@@ -742,7 +742,7 @@ function fieldKeyOf(changeKey) {
 }
 
 /**
- * rev：工程现在的版本（每保存一次加一）。上次的检查结果是在别的版本上做的（例如点「去修改」改过了），
+ * rev：工程现在的版本（每保存一次加一）。上次的检查结果是在别的版本上做的（例如点“去修改”改过了），
  * 打开时自动重新导出并检查，不显示过时的问题。
  */
 function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
@@ -820,7 +820,7 @@ function targetOf(where) {
 
 // 原版游戏服务器：启动、停止、打开
 
-// 点了「启动游戏」以后，游戏一能打开就自动在浏览器里打开一次（设置里可以关掉；只记在这台电脑的这个浏览器里）
+// 点了“启动游戏”以后，游戏一能打开就自动在浏览器里打开一次（设置里可以关掉；只记在这台电脑的这个浏览器里）
 const AUTO_OPEN_KEY = 'sp-editor.autoOpenGame';
 function autoOpenGame() {
   try {
@@ -872,7 +872,7 @@ function GameControl({ onShowLog }) {
   const start = async () => {
     setBusy(true);
     try {
-      // 还没有美术和音频：先到「原版游戏」面板里决定下载还是直接开
+      // 还没有美术和音频：先到“原版游戏”面板里决定下载还是直接开
       const assets = await api.assets().catch(() => null);
       if (assets && (!assets.hasAssets || assets.task.state === 'running')) {
         onShowLog();
@@ -986,7 +986,7 @@ function AssetsSection({ gameBusy, onStart }) {
     html`<div>
       <p>正在下载${p ? `：${p.label} ${p.done} / ${p.total}` : '…'}</p>
       ${p && html`<progress max=${p.total || 1} value=${p.done}></progress>`}
-      <p class="muted small">${p ? `已下载 ${p.mb} MB · ${p.speed} MB/秒 · 跳过已有 ${p.skip} 个${p.miss ? ` · 来源里没有 ${p.miss} 个` : ''}${p.err ? ` · 网络错误 ${p.err} 个` : ''}` : '正在检查哪些文件需要下载…'}</p>
+      <p class="muted small">${p ? `已下载 ${p.mb} MB · ${p.speed} MB/秒 · 跳过已有 ${p.skip} 个${p.miss ? ` · 来源中缺少 ${p.miss} 个` : ''}${p.err ? ` · 网络错误 ${p.err} 个` : ''}` : '正在检查哪些文件需要下载…'}</p>
       <div class="actions"><button onClick=${async () => setA({ ...a, task: await api.cancelAssets() })}>取消</button></div>
       <p class="muted small">取消后已下载的文件会保留，下次只下载缺少的文件。</p>
     </div>`}
@@ -1002,7 +1002,7 @@ function AssetsSection({ gameBusy, onStart }) {
 }
 
 function AssetResult({ result }) {
-  if (!result) return html`<p class="ok">已经有美术和音频。</p>`;
+  if (!result) return html`<p class="ok">已有美术和音频。</p>`;
   if (result.requiredMisses > 0) {
     return html`<p class="error">缺 ${result.requiredMisses} 个必需的文件，游戏可能显示异常。可以开启国内加速后重新补全。</p>`;
   }
@@ -1035,7 +1035,7 @@ function SettingsPanel({ project, versions, onClose, onSaved }) {
     license: project.license ?? 'CC-BY-4.0',
     homepage: project.homepage ?? '',
   });
-  // 每一项改完就存（只发这一项）；出错时输入框里保留你写的，改对了再存
+  // 每一项改完就存（只发这一项）；出错时输入框保留已填写的内容，改正后再保存
   const s = useAutoSave(async (patch) => onSaved(await api.updateProject(patch)));
   const bind = (k) => ({
     value: form[k],

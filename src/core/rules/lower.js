@@ -15,7 +15,7 @@ const GENERIC = {
   prep: new Set(['funds', 'nextFunds', 'setIncome', 'layers', 'item', 'randomItem', 'chess', 'randomChess', 'freeRefresh', 'price', 'sellPrice', 'deployCap', 'extraCount', 'promote', 'triggerGain']),
 };
 
-/** 备战的通用解释器接得住的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子里没有「放上场」）。 */
+/** 备战的通用解释器接得住的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子里没有“放上场”）。 */
 const GENERIC_PREP_TRIGGERS = new Set(['roundStart', 'income', 'prepStart', 'prepEnd', 'gain', 'sold', 'buy', 'refresh', 'levelUp', 'merge', 'spend', 'battleEnd', 'layersEvery', 'layersReach']);
 
 const flatId = (f, i) => (i ? `${f.id}.${i}` : f.id);
@@ -35,7 +35,7 @@ export function lowerBondRules(rules, owner) {
   for (const rule of rules) {
     if (rule.official) continue;
     const flats = flatten(rule).map((f) => ({ ...f, tier: rule.tier ?? 1 }));
-    // 「每消耗1发弹药：填充 + 回复技力」是两步：同一个召唤物合成以前的一个效果
+    // “每消耗1发弹药：填充 + 回复技力”是两步：同一个召唤物合成以前的一个效果
     const merged = [];
     flats.forEach((f, i) => {
       const e = flatToBondEffect(f);
@@ -135,7 +135,7 @@ function traitDsl(rule) {
   if (rule.do.length !== 1 || rule.do[0].t === 'if' || rule.limit) return null;
   const when = { gain: 'gain', place: 'deploy', roundStart: 'roundStart', merge: 'merge', levelUp: 'levelUp', battleEnd: 'battleResult' }[rule.when.t];
   if (!when || ((rule.when.t === 'gain' || rule.when.t === 'place') && rule.when.who !== 'self')) return null;
-  // 条件：至多一个「某盟约已激活」加一个「本盟约达到第几档」（DSL 的 bondActive）
+  // 条件：至多一个“某盟约已激活”加一个“本盟约达到第几档”（DSL 的 bondActive）
   const active = rule.if.filter((c) => c.t === 'active');
   const tier = rule.if.filter((c) => c.t === 'tier');
   if (rule.if.length !== active.length + tier.length || active.length > 1 || tier.length > 1 || (tier.length && !active.length)) return null;

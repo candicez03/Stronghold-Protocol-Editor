@@ -1,4 +1,4 @@
-// AI 辅助的界面：盟约页里「用自己的话写效果，让 AI 翻译」，提案卡片，待批准区面板，AI 设置。
+// AI 辅助的界面：盟约页里“用自己的话写效果，让 AI 翻译”，提案卡片，待批准区面板，AI 设置。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -168,7 +168,7 @@ function NoteCard({ p, onDone, onOpen }) {
     ${p.status === 'pending' &&
     html`<div class="actions">
       ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加入这个盟约的“用自己的话写效果”，再交给 AI 翻译" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: 'ai' })}>交给 AI 翻译</button>`}
-      ${target && onOpen && html`<button disabled=${busy} onClick=${() => onOpen(target, p.target?.label)}>去看看</button>`}
+      ${target && onOpen && html`<button disabled=${busy} onClick=${() => onOpen(target, p.target?.label)}>查看</button>`}
       <button disabled=${busy} title="已经看过，或者已经自己改好" onClick=${() => run(() => api.acceptProposal(p.id))}>标记已处理</button>
       <button disabled=${busy} onClick=${() => run(() => api.rejectProposal(p.id))}>不采用</button>
     </div>`}
@@ -222,7 +222,7 @@ function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
     html`<div class="actions">
       <button class="primary" onClick=${() => decide(true)} disabled=${busy || p.missing}>接受</button>
       <button onClick=${() => decide(false)} disabled=${busy}>拒绝</button>
-      ${onTalk && !p.missing && html`<button class=${talking ? 'ghost' : ''} onClick=${() => setTalking(!talking)} aria-expanded=${talking}>${talking ? '收起讨论' : '继续跟 AI 讨论'}</button>`}
+      ${onTalk && !p.missing && html`<button class=${talking ? 'ghost' : ''} onClick=${() => setTalking(!talking)} aria-expanded=${talking}>${talking ? '收起讨论' : '继续与 AI 讨论'}</button>`}
     </div>`}
     ${p.status === 'pending' && onTalk && !p.missing && talking && html`
       ${notice?.problems?.length > 0 && html`<div class="error-box small">
@@ -284,7 +284,7 @@ export function AiSettings({ settings, onSaved }) {
       ${settings.presets.map((p) => html`<button class="chip" onClick=${() => { const next = { ...form, baseUrl: p.baseUrl || form.baseUrl, model: p.model || (p.baseUrl ? '' : form.model) }; setForm(next); s.commit(next); }}>${p.label}</button>`)}
     </div>
     <label class="field small"><span>接口地址（到 /v1 为止）</span><input value=${form.baseUrl} onInput=${set('baseUrl')} onChange=${commit('baseUrl')} placeholder="https://api.example.com/v1" /></label>
-    <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} onChange=${commit('model')} placeholder="服务商文档里写的模型名" /></label>
+    <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} onChange=${commit('model')} placeholder="服务商文档中的模型名" /></label>
     <label class="field small"><span>${settings.hasKey ? 'key（已保存，不修改请留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} onChange=${commit('apiKey')} /></label>
     <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹中，未加密。'}</p>
     <${SaveNote} s=${s} />
@@ -297,7 +297,7 @@ export const fixRequest = (problems, what = '方案') => (problems?.length
   : '');
 
 /**
- * 跟 AI 接着讨论：写意见或者问题 → 直接问 AI，或者复制追问给聊天 AI、把回答粘贴回来。
+ * 继续与 AI 讨论：写意见或者问题 → 直接问 AI，或者复制追问给聊天 AI、把回答粘贴回来。
  * AI 只说话时记进讨论；给出新的完整结果时由外面换掉。要清空输入框时外面换 key。
  * @param {{ log: { who: 'me'|'ai', text: string, plan?: boolean }[], prefill?: string, ready: boolean, model?: string,
  *   ask: (feedback: string) => Promise<void>, copy: (feedback: string, full: boolean) => Promise<string>,
@@ -342,7 +342,7 @@ export function Discuss({ log, prefill = '', ready, model, ask, copy, paste, wha
     setText('');
   });
   return html`<div class="ai-discuss" ref=${box}>
-    <strong class="small">跟 AI 接着讨论</strong>
+    <strong class="small">继续与 AI 讨论</strong>
     ${log.length > 1 || log.some((m) => m.who === 'ai' && m.text)
       ? html`<ol class="ai-log small">${log.map((m) => html`<li class=${m.who}>
           <strong>${m.who === 'me' ? '我' : 'AI'}：</strong>${m.text || (m.plan ? '' : '（没有说话）')}${m.plan && html` <span class="chip">给出了新${what}</span>`}

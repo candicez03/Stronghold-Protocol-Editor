@@ -1,15 +1,15 @@
 // 官方说明 → 积木（规则解析）。浏览器和服务器共用，纯函数。
 //
 // 一行说明要么整行认出来，要么整行留给 AI（parseText 的 rest）：只认一半的积木会让人以为效果就是这样，比认不出来更糟。
-// 认法是一组句式：开头的 <时机> / <在场N名…干员> / <每叠加N层> 标签，句首的「若…，」「每有…，」「开启技能时，」，
-// 句尾的（无需激活盟约）（至多N层）这类括号，中间是一个或几个动作（用「、」「，」隔开）。用「；」隔开的几句各成一条效果。
+// 认法是一组句式：开头的 <时机> / <在场N名…干员> / <每叠加N层> 标签，句首的“若…，”“每有…，”“开启技能时，”，
+// 句尾的（无需激活盟约）（至多N层）这类括号，中间是一个或几个动作（用“、”“，”隔开）。用“；”隔开的几句各成一条效果。
 // 盟约名、装备名按名字找 id（ctx 给），找不到也算认不出来。
 //
 // 覆盖率见 scripts/rule-coverage.mjs（读电脑上的原版，只在本机跑，不进仓库）。
 
 import { normalizeRule } from './ir.js';
 
-/** <时机> 标签 → 触发。'battle' 是「战斗中」，要看后面的句子。 */
+/** <时机> 标签 → 触发。'battle' 是“战斗中”，要看后面的句子。 */
 const TIMING = {
   获得时: { t: 'gain', who: 'self' },
   售出时: { t: 'sold', who: 'self' },
@@ -22,7 +22,7 @@ const TIMING = {
   战斗中: 'battle',
 };
 
-/** 一回合只触发一次的备战时机：「每回合至多叠加N层」就是数值的上限。 */
+/** 一回合只触发一次的备战时机：“每回合至多叠加N层”就是数值的上限。 */
 const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'battleEnd', 'income']);
 
 const NUM_CN = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
@@ -30,7 +30,7 @@ const int = (s) => (s in NUM_CN ? NUM_CN[s] : Number(s));
 const N = '(\\d+(?:\\.\\d+)?|[一两二三四五六])';
 const re = (src) => new RegExp(src.replace(/\{N\}/g, N));
 
-/** 去掉原版的富文本标记（<@ba.vup>+5</>）、「(已获得{showtag_value_1}名)」这类实时计数和多余的空白。 */
+/** 去掉原版的富文本标记（<@ba.vup>+5</>）、“(已获得{showtag_value_1}名)”这类实时计数和多余的空白。 */
 export function cleanText(s) {
   return String(s ?? '')
     .replace(/<@[^>]*>|<\/>|<\$[^>]*>/g, '')
@@ -46,11 +46,11 @@ const BONDS = '((?:【[^】]+】(?:和|、)?)+)';
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
  *   tierOf?: (count: number) => number | null, thisBond?: string | null }} ParseCtx
- *   tierOf：盟约的「在场N名」→ 第几档；thisBond：正在解析的盟约自己的名字（它的层数写成本盟约）
+ *   tierOf：盟约的“在场N名”→ 第几档；thisBond：正在解析的盟约自己的名字（它的层数写成本盟约）
  */
 
 /**
- * 一行说明 → 规则（「；」隔开的几句各一条）。
+ * 一行说明 → 规则（“；”隔开的几句各一条）。
  * @param {string} raw
  * @param {ParseCtx} ctx
  * @returns {any[] | null} 认不出来返回 null
@@ -58,7 +58,7 @@ const BONDS = '((?:【[^】]+】(?:和|、)?)+)';
 export function parseLine(raw, ctx) {
   let s = cleanText(raw);
   if (ctx.attach === 'band') {
-    // 策略说明里只有名字的行、「部分干员缺席时体验可能不完整」这类提示不是效果
+    // 策略说明里只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
     s = s.replace(/^【[^】]+】/, '');
     if (!s || /体验可能不完整$/.test(s)) return [];
     // 策略里的名字写成 <炎>：换成 【炎】，装备名留着 <> 给后面找
@@ -120,7 +120,7 @@ function sentence(s0, head, ctx) {
   }
   s = s.replace(/，此干员在整备区时?也(?:有效|生效)$/, () => ((notes.bench = true), ''));
 
-  // ---- 句首：条件、「每有…」、战斗里的时机 ----
+  // ---- 句首：条件、“每有…”、战斗里的时机 ----
   let per = null;
   let event = null;
   let limit = null;
@@ -158,12 +158,12 @@ function sentence(s0, head, ctx) {
   if (event) {
     if (when && when !== 'battle') return null;
     when = event;
-  } else if (when === 'battle') when = null; // 「战斗中」+ 属性：常驻
+  } else if (when === 'battle') when = null; // “战斗中”+ 属性：常驻
 
   // ---- 动作 ----
   const side = !when ? 'battle' : ['battleStart', 'deploy', 'skillStart', 'death', 'kill', 'enemyStatus'].includes(when.t) ? 'battle' : 'prep';
   if (/^立刻复活[！!]?$/.test(s) && side === 'battle') s = '立刻复活';
-  // 「每回合至多叠加N层」：战斗里是这条效果每场战斗的上限（一回合一场战斗）；一回合一次的备战时机是数值上限
+  // “每回合至多叠加N层”：战斗里是这条效果每场战斗的上限（一回合一场战斗）；一回合一次的备战时机是数值上限
   if (notes.roundCap) {
     if (side === 'battle') notes.battleCap = notes.roundCap;
     else if (when && ONCE_PER_ROUND.has(when.t) && !notes.max) notes.max = notes.roundCap;
@@ -185,7 +185,7 @@ function sentence(s0, head, ctx) {
 
 const STAT = { 攻击力: 'atkPct', 生命值: 'hpPct', 生命上限: 'hpPct', 防御力: 'defPct' };
 
-/** 「攻击力+1%」「攻击力和生命值+2%」「攻击速度+0.5」「技力自然回复速度+0.15/秒」「再部署时间-1.5%」 → 属性提升。 */
+/** “攻击力+1%”“攻击力和生命值+2%”“攻击速度+0.5”“技力自然回复速度+0.15/秒”“再部署时间-1.5%” → 属性提升。 */
 function statSteps(s, who, value) {
   let m;
   if ((m = /^(攻击力|生命值|生命上限|防御力)(?:和(攻击力|生命值|生命上限|防御力))?\+(\d+(?:\.\d+)?)%$/.exec(s))) {
@@ -200,7 +200,7 @@ function statSteps(s, who, value) {
 /** 句子主体 → 动作。认不出来返回 null。 */
 function actions(s, { side, bond, bonds, value, notes, ctx }) {
   let m;
-  // 「【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5」：属性随这几个已激活盟约的层数加
+  // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这几个已激活盟约的层数加
   if ((m = re(`^${BONDS}(?:盟约)?每叠加(\\d+)层，本干员(.+)$`).exec(s)) && side === 'battle') {
     const ids = bonds(namesIn(m[1]));
     if (!ids) return null;
@@ -246,7 +246,7 @@ function actions(s, { side, bond, bonds, value, notes, ctx }) {
   if ((m = /^使随机一个已激活的盟约层数\+(\d+)，重复(\d+)次$/.exec(s))) {
     return Array.from({ length: Number(m[2]) }, () => ({ t: 'layers', which: 'random', value: value(Number(m[1])), needActive: 'yes' }));
   }
-  // 层数：一个或几个（「【炎】层数+6、【奇迹】层数+3」「…，【奇迹】层数+3」）
+  // 层数：一个或几个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）
   const out = [];
   for (const part of s.split(/[、，]/)) {
     const step = layerStep(part.replace(/^使/, ''), { side, bonds, value, notes });
@@ -295,7 +295,7 @@ export function parseText(text, ctx) {
   for (const line of String(text ?? '').split(/\n+/).map((x) => x.trim()).filter(Boolean)) {
     const got = parseLine(line, ctx);
     if (!got) rest.push(cleanText(line));
-    // [] 是「不是效果」的行（策略名、提示），跳过
+    // [] 是“不是效果”的行（策略名、提示），跳过
     else for (const r of got) rules.push({ ...r, id: `r${rules.length + 1}` });
   }
   return { rules, rest };

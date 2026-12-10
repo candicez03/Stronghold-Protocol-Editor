@@ -44,7 +44,7 @@ async function start() {
     secrets: safeStorage.isEncryptionAvailable()
       ? { encrypt: (text) => safeStorage.encryptString(text).toString('base64'), decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')) }
       : null,
-    // 插件管理的「在文件夹中显示」：用系统的访达 / 资源管理器
+    // 插件管理的“在文件夹中显示”：用系统的访达 / 资源管理器
     reveal: (target) => shell.showItemInFolder(target),
   });
   ipcMain.handle('pick-folder', async () => {
@@ -68,7 +68,7 @@ function createWindow() {
     backgroundColor: '#f6f6f4',
     webPreferences: { preload: path.join(here, 'preload.cjs'), contextIsolation: true, sandbox: true },
   });
-  // 编辑器以外的链接（例如「打开游戏」）交给系统浏览器
+  // 编辑器以外的链接（例如“打开游戏”）交给系统浏览器
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };

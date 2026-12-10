@@ -88,7 +88,7 @@ export function installRules(battle, RULES, hooks) {
     if (Array.isArray(u.buffs) && u.buffs.some((b) => b && b.key === st)) return true;
     return !!(u.s && u.s.flags && u.s.flags[st]);
   }
-  /** 一名单位符不符合「对象」（触发者、条件里的谁）。 */
+  /** 一名单位符不符合“对象”（触发者、条件里的谁）。 */
   function matches(u, who, ctx) {
     const { ps, owner, rule } = ctx;
     if (!u) return false;
@@ -183,7 +183,7 @@ export function installRules(battle, RULES, hooks) {
     const elite = unit ? isElite(unit) : ctx.subject ? isElite(ctx.subject) : false;
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
-      // 几个盟约时只算已激活的，层数加在一起（和官方「【A】【B】每叠加3层」一样）
+      // 几个盟约时只算已激活的，层数加在一起（和官方“【A】【B】每叠加3层”一样）
       const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
       let sum = 0;
       for (const b0 of list) {
@@ -475,7 +475,7 @@ export function installRules(battle, RULES, hooks) {
   }
   if (by.skillStart) battle.on('skillStart', ({ unit, skill }) => fire(by.skillStart, unit, { skill }), { priority: -20 });
   battle.on('skillEnd', ({ unit, skill }) => {
-    // 「直到这名干员的技能结束」的增益一起去掉
+    // “直到这名干员的技能结束”的增益一起去掉
     for (let i = skillBuffs.length - 1; i >= 0; i--) {
       const s = skillBuffs[i];
       if (!s.death && s.owner === unit) {
@@ -508,7 +508,7 @@ export function installRules(battle, RULES, hooks) {
 }
 
 /**
- * 召唤物「出现在最左边」的格子：地图的最左侧，像在地图外面一样。
+ * 召唤物“出现在最左边”的格子：地图的最左侧，像在地图外面一样。
  * 每一行从玩家自己棋盘的最左格（镜像的玩家是最右格）再往外找第一个不是敌人道路的格子（禁区、终点外面），
  * 不占部署格、不挡敌人的路，攻击范围从这里往前覆盖整行；从中间的行往外排。
  * 每项是 [行, 列, 离中间几行, 是否在地图外]。外面没有格子（比如两名玩家合用的战场，外面是别人的棋盘）时，

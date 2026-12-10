@@ -1,4 +1,4 @@
-// 编辑器对应的原版版本。CI 的集成测试和「下载原版」都用这里的固定版本。
+// 编辑器对应的原版版本。CI 的集成测试和“下载原版”都用这里的固定版本。
 // 下载的包用这里记下的 SHA-256 校验（取自原版 Release 页面），走镜像下载时也不会被换掉内容。
 export const ORIGINAL = Object.freeze({
   repo: 'sganggs/Stronghold-Protocol',

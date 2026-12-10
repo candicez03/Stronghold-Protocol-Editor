@@ -95,7 +95,7 @@ export function aliasProject(project, alias) {
 
 /**
  * 补进来的自选干员（插件里的 id，char_x_ 开头）要挂特质（盟约效果、自定义特质）时：原版把 char_x_ 开头的特质记录当成
- * 「插件新干员」，要一整份新干员记录。所以给它写一条最简的新干员记录（records.json，排在新盟约后面，特质跟在记录上），
+ * “插件新干员”，要一整份新干员记录。所以给它写一条最简的新干员记录（records.json，排在新盟约后面，特质跟在记录上），
  * 补的资料不再用 merge 新建，改成在记录之后用 set 整份换成照抄来的（records.json 在 patch.json 前面读）。
  * @param {any[]} ops @param {any[]} operators traits.operators @param {Record<string, string>} alias @param {string} pluginId
  */
@@ -281,7 +281,7 @@ export function buildPlugin(project, install) {
 }
 
 /**
- * 积木里的召唤物写的是工程里的 key（「召唤物」对象、「场上出现召唤物」）；交给原版的通用解释器前换成导出的记录 id，
+ * 积木里的召唤物写的是工程里的 key（“召唤物”对象、“场上出现召唤物”）；交给原版的通用解释器前换成导出的记录 id，
  * 不然原版找不到这个召唤物，什么也不出。
  * @param {any[]} rules @param {{ pluginId: string, summons?: { key: string }[] }} project
  */
@@ -297,7 +297,7 @@ export function resolveTokens(rules, project) {
 }
 
 /**
- * 召唤物的说明里「任意【X】干员」用哪个盟约名：只有一个盟约让它出场时用那个盟约的名字。
+ * 召唤物的说明里“任意【X】干员”用哪个盟约名：只有一个盟约让它出场时用那个盟约的名字。
  * @returns {(key: string) => string | null}
  */
 export function summonBondName(project, officialBonds) {
@@ -458,11 +458,11 @@ export function writePlugin(project, install, built) {
 /** 文件系统错误的白话原因。 */
 export function fsReason(err) {
   const code = /** @type {any} */ (err)?.code;
-  if (code === 'EACCES' || code === 'EPERM') return '没有写入权限（文件夹是只读的，或者被别的程序占着）';
+  if (code === 'EACCES' || code === 'EPERM') return '没有写入权限（文件夹为只读，或被其他程序占用）';
   if (code === 'ENOSPC') return '磁盘满了';
   if (code === 'ENOENT') return '文件夹不见了';
   if (code === 'EROFS') return '这个磁盘是只读的';
-  if (code === 'EBUSY') return '文件被别的程序占着，关掉它再试';
+  if (code === 'EBUSY') return '文件被其他程序占用，请关闭该程序后重试';
   return err instanceof Error ? err.message : String(err);
 }
 

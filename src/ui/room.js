@@ -1,4 +1,4 @@
-// 「开房」面板：问两个白话问题，按答案推荐入口，一键打开，给一段能直接转发的分享文字。
+// “开房”面板：问两个白话问题，按答案推荐入口，一键打开，给一段能直接转发的分享文字。
 import { h } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import htm from 'htm';

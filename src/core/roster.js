@@ -5,7 +5,7 @@
 //   - 自选：backups.json 的 diy.ownedPool（干员 id 的列表），每名干员在 backups.units 里要有完整资料（各练度的形态）。
 //     改自选池 = 整个替换这个列表；只能放这一期本来就有完整资料的干员（diy.operators 里的）。
 //   - 加进商店：这一期商店里没有、但别的期商店里有的干员（例如第三期里只能自选的能天使），照着那一期的棋子新建一对
-//     （chess_x_<命名空间>_<干员>_a / _b，add 补丁），练度按这一期同阶的商店干员；做成「特许」棋子（PRESET，
+//     （chess_x_<命名空间>_<干员>_a / _b，add 补丁），练度按这一期同阶的商店干员；做成“特许”棋子（PRESET，
 //     原版要求它的补位是自己），这样不需要另找补位干员。数值、技能等照抄那一期的官方记录（插件里会带这些数据）。
 //     它的召唤物（例如新约能天使的标记）这一期的 tokens.json 里没有时也照抄过来，改名到插件的命名空间
 //     （token_x_<命名空间>_<原来的名字>，原版只许插件新建自己命名空间里的记录），棋子和召唤物里互相引用的 id 一起改。
@@ -185,7 +185,7 @@ function formFromChess(rec, status) {
  * @returns {{ unit: any, operator: any, from: string, exact: boolean } | { problem: string }}
  */
 export function diyUnitFor(charId, statuses, { unitSrc, shopSrc, bondOk, fallbackBond = null }) {
-  // 自选干员至少有一个盟约（原版的自选干员没有阵营盟约时是「协防」）
+  // 自选干员至少有一个盟约（原版的自选干员没有阵营盟约时是“协防”）
   const keep = (list) => { const b = (list ?? []).filter(bondOk); return b.length || !fallbackBond ? b : [fallbackBond]; };
   if (unitSrc?.unit?.forms) {
     const forms = {};

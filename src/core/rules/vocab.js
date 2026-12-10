@@ -1,8 +1,8 @@
-// 原子词表：一条效果 = 「当…时」（触发）+「如果…」（条件）+「对谁」（对象）+「做什么」（动作）+「多少」（数值）。
+// 原子词表：一条效果 = “当…时”（触发）+“如果…”（条件）+“对谁”（对象）+“做什么”（动作）+“多少”（数值）。
 // 盟约、官方盟约的新效果、干员特质、策略都用同一套积木（浏览器和服务器共用，纯数据）。
 //
 // 词表的边界（2026-12-09 定）：能表达所有官方盟约、特质、策略的效果，再加上拉特兰测试用例。
-// 每块积木写明「怎么在原版里跑」（run）：
+// 每块积木写明“怎么在原版里跑”（run）：
 //   script  编辑器生成的沙箱脚本能跑（战斗里的解释器 / 备战阶段的解释器，见 run.js）
 //   dsl     原版的 DSL 就能跑（更省，导出时优先）
 //   official 只有照搬官方的那一条才能跑（官方特质、官方策略的效果；改数字可以，换到别处不行）
@@ -24,7 +24,7 @@ export const ATTACH = Object.freeze({
 
 /**
  * 对象：动作作用在谁身上，或者触发的是谁。side：battle 战斗里的单位；prep 备战阶段的棋子。
- * subject：能不能当触发者（「本盟约干员开启技能时」里的「本盟约干员」）。
+ * subject：能不能当触发者（“本盟约干员开启技能时”里的“本盟约干员”）。
  */
 export const WHO = Object.freeze({
   self: { label: '本干员', side: 'both', subject: true, hint: '特质的主人；盟约里是触发效果的那名干员' },
@@ -114,7 +114,7 @@ export const CONDITIONS = Object.freeze({
 
 // ---- 动作（做什么） ---------------------------------------------------------------------------------------------
 
-/** 属性：动作「属性提升」能改的。pct：数值是百分数。 */
+/** 属性：动作“属性提升”能改的。pct：数值是百分数。 */
 export const STATS = Object.freeze({
   atkPct: { label: '攻击力', pct: true, max: 10 },
   hpPct: { label: '生命值', pct: true, max: 10 },
@@ -135,7 +135,7 @@ export const STATS = Object.freeze({
   layerCap: { label: '战斗中的叠层上限', pct: false, max: 999 },
 });
 
-/** 状态：动作「施加状态」和条件「处于…」。 */
+/** 状态：动作“施加状态”和条件“处于…”。 */
 export const STATUSES = Object.freeze({
   cold: '寒冷', freeze: '冻结', stun: '晕眩', sleep: '沉睡', fear: '恐惧', slow: '减速', bind: '束缚', sluggish: '停顿',
   silence: '沉默', stealth: '隐匿', fragile: '脆弱', artsFragile: '法术脆弱', elemFragile: '元素脆弱', weaken: '虚弱',
@@ -153,7 +153,7 @@ export const DURATIONS = Object.freeze({
 });
 
 /** 召唤物出现在哪。 */
-export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '地图最左侧（地图外，不占部署格，敌人打不到）', around: '触发者周围' });
+export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '地图最左侧（地图外，不占部署格，敌人无法攻击）', around: '触发者周围' });
 
 /** 盟约层数加给谁（备战）。 */
 export const LAYER_BONDS = Object.freeze({
@@ -239,10 +239,10 @@ export const ACTIONS = Object.freeze({
 /**
  * 数值表达式：{ n, layer?, per?, max?, elite? }
  *   n      基础值
- *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再加 add（「受层数影响」）
+ *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再加 add（“受层数影响”）
  *   per    { add, what, every = 1 }：每有 every 个 what 再加 add（what：VALUE_PER 的键）
  *   max    上限（0 或不写是不限）
- *   elite  精锐时改为这个基础值（特质的「普通 / 精锐」）
+ *   elite  精锐时改为这个基础值（特质的“普通 / 精锐”）
  * 也可以直接写数字。
  */
 export const VALUE_PER = Object.freeze({

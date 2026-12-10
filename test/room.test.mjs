@@ -84,7 +84,7 @@ test('分享文字：列出每个入口的链接', () => {
   ]);
   assert.match(t, /· 同一个 Wi-Fi的朋友：\n {2}http:\/\/192\.168\.1\.5:3300\//);
   assert.match(t, /· 海外、大陆的朋友（Cloudflare）：/);
-  assert.match(t, /换另一个试试/);
+  assert.match(t, /请换另一个/);
 });
 
 test('frp 设置检查和配置文件', () => {
@@ -340,7 +340,7 @@ test('入口：Cloudflare 隧道拿到链接后可以关掉；frp 设置不全�
     const port = room.gateway.port('cloudflare');
     assert.equal(calls[0].args.at(-1), `http://127.0.0.1:${port}`);
     assert.equal((await get(port, '/healthz')).status, 200);
-    // 再点一次「打开」不会开第二个
+    // 再点一次“打开”不会开第二个
     room.start('cloudflare');
     assert.equal(calls.length, 1);
     await room.stop('cloudflare');

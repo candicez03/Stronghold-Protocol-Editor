@@ -1,4 +1,4 @@
-// 「自动试一下」面板：一步一步显示进度，试完把每样改动的效果用白话列出来。
+// “自动试一下”面板：一步一步显示进度，试完把每样改动的效果用白话列出来。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';

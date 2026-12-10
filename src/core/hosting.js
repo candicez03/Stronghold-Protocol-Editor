@@ -106,7 +106,7 @@ export function guestUrl(url) {
   return `${String(url).replace(/\/+$/, '')}/editor/`;
 }
 
-/** guests：房主打开了「让朋友提建议」，分享文字里带上房客页的地址。 */
+/** guests：房主打开了“让朋友提建议”，分享文字里带上房客页的地址。 */
 export function shareText(open, { title = '来打卫戍协议', guests = false } = {}) {
   const lines = [`${title}！用浏览器打开下面的链接即可进入房间，无需安装任何软件：`];
   for (const e of open) {
@@ -117,7 +117,7 @@ export function shareText(open, { title = '来打卫戍协议', guests = false }
     lines.push(who ? `· ${who}的朋友${who === name ? '' : `（${name}）`}：` : `· ${name}：`);
     for (const u of e.urls) lines.push(`  ${u}`);
   }
-  if (open.filter((e) => e.urls.length).length > 1) lines.push('如果一个链接打不开或很卡，请换另一个试试。');
+  if (open.filter((e) => e.urls.length).length > 1) lines.push('如果一个链接无法打开或很卡，请换另一个。');
   lines.push('首次进入房间需要下载美术和音频，可能需要等待一段时间，之后会快很多。');
   const first = open.find((e) => e.urls.length)?.urls[0];
   if (guests && first) lines.push(`查看我做的新内容并提建议：在链接后加上 /editor/，例如 ${guestUrl(first)}`);

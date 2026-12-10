@@ -1,4 +1,4 @@
-// 干员特质（获得时、休整期结束时……）和「加入官方盟约」。每次修改立刻保存到工程里。
+// 干员特质（获得时、休整期结束时……）和“加入官方盟约”。每次修改立刻保存到工程里。
 import { h } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -66,7 +66,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       setSaving(false);
     }
   };
-  // 照着官方特质改：普通、精锐两段说明交给积木编辑器的「从说明文字读」，放上画布时顺带去掉官方特质（不然算两遍）
+  // 照着官方特质改：普通、精锐两段说明交给积木编辑器的“从说明文字读”，放上画布时顺带去掉官方特质（不然算两遍）
   const copyOfficial = () => {
     const lines = (which) => view.official.find((f) => f.which === which)?.lines.join('\n') ?? '';
     setSeed({

@@ -1,4 +1,4 @@
-// 官方盟约的新效果（加效果、去掉高档位、重写说明）和召唤物的技能：拉特兰 6 人档换成「信仰和面机」的测试用例。
+// 官方盟约的新效果（加效果、去掉高档位、重写说明）和召唤物的技能：拉特兰 6 人档换成“信仰和面机”的测试用例。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -214,7 +214,7 @@ test('召唤物的技能：整理、说明、交给引擎的 kit、检查', () =
   const w = checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, initSp: 60, spPerSec: 0, ammo: 3, bat: 0.01 } }), { looks: {} });
   assert.ok(w.problems.some((p) => p.section === 'skill' && /十分之一/.test(p.message)));
   for (const re of [/初始技力/, /不会自动回复/, /不足一次攻击/]) assert.ok(w.warnings.some((x) => x.section === 'skill' && re.test(x.message)), String(re));
-  assert.ok(checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, name: ' ' } }), { looks: {} }).problems.some((p) => /技能还没有名字/.test(p.message)));
+  assert.ok(checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, name: ' ' } }), { looks: {} }).problems.some((p) => /技能尚未命名/.test(p.message)));
 });
 
 test('buildSummons：kit、技力回复、说明里写上用它的盟约名', () => {
@@ -251,7 +251,7 @@ test('spawnedSummons / summonUsers：新盟约和官方盟约都算', () => {
   assert.deepEqual(summonUsers(project, 'nope'), []);
 });
 
-// ---- 编辑器接口和导出（测试数据里的「测试盟约」改成拉特兰的样子） ----
+// ---- 编辑器接口和导出（测试数据里的“测试盟约”改成拉特兰的样子） ----
 
 let tmp;
 let game;

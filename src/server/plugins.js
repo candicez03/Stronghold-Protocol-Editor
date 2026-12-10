@@ -107,7 +107,7 @@ function editorProject(dir) {
   }
 }
 
-/** 默认的「在文件夹里显示」：macOS 的 open -R、Windows 的资源管理器、其他系统打开所在文件夹。 */
+/** 默认的“在文件夹里显示”：macOS 的 open -R、Windows 的资源管理器、其他系统打开所在文件夹。 */
 export function defaultReveal(target) {
   return new Promise((resolve, reject) => {
     const done = (err) => (err ? reject(err) : resolve());
@@ -129,7 +129,7 @@ export class PluginShelf {
    *   log?: (line: string) => void,
    * }} o
    *   pluginsDir：当前原版的 plugins/（没选原版时是 null）；gameInfo：游戏服务器的状态和地址；
-   *   projectName：本编辑器里有这个工程时返回名字；reveal：桌面版用系统的「在访达 / 资源管理器中显示」
+   *   projectName：本编辑器里有这个工程时返回名字；reveal：桌面版用系统的“在访达 / 资源管理器中显示”
    */
   constructor({ pluginsDir, gameInfo, versionLabel = () => null, projectName = () => null, reveal = defaultReveal, fetchImpl = fetch, log = () => {} }) {
     Object.assign(this, { pluginsDir, gameInfo, versionLabel, projectName, reveal, fetchImpl, log });

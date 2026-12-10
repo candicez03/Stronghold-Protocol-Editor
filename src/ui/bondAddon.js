@@ -11,7 +11,7 @@ const html = htm.bind(h);
  * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void,
  *   fields?: any[], renderField?: (field: any) => any, recordRev?: any }} props
  *   focusKey：要跳到的部分（addon、addon-desc）；这一部分比记录晚读到，读到以后再滚动
- *   fields / renderField：这条官方记录的数值和画数值输入框的方法（和下面「数值」区是同一份，改了两边一起变）
+ *   fields / renderField：这条官方记录的数值和画数值输入框的方法（和下面“数值”区是同一份，改了两边一起变）
  *   recordRev：记录改过就变，用来重新读说明
  */
 export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], renderField = null, recordRev = null }) {

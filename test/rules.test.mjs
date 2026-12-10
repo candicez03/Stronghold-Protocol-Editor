@@ -230,18 +230,18 @@ test('积木编辑：挪动作（同一层前后、进出「如果」块）、�
   // 同一层从前往后：拿掉以后位置往前挪
   rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [], index: 2 });
   assert.deepEqual(ts(), ['sp', 'heal', 'if']);
-  // 放进「如果」块（它在后面，拿掉前面的以后它的位置变了）
+  // 放进“如果”块（它在后面，拿掉前面的以后它的位置变了）
   rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [2], index: 0 });
   assert.deepEqual(ts(), ['heal', 'if']);
   assert.deepEqual(rules[0].do[1].do.map((s) => s.t), ['sp']);
-  // 「如果」块不能放进它自己
+  // “如果”块不能放进它自己
   assert.equal(E.moveStep(rules, { rule: id, path: [1] }, { rule: id, parent: [1], index: 0 }), rules);
-  // 条件：加到开头，再挪进「如果」块（换掉它原来的条件）
+  // 条件：加到开头，再挪进“如果”块（换掉它原来的条件）
   rules = E.putCond(rules, { rule: id, path: null }, { t: 'chance', p: 0.3 });
   rules = E.moveCond(rules, { rule: id, path: null, i: 0 }, { rule: id, path: [1] });
   assert.equal(rules[0].if.length, 0);
   assert.equal(rules[0].do[1].cond.p, 0.3);
-  // 拿掉「如果」块的条件：块拆掉，里面的动作留在原地
+  // 拿掉“如果”块的条件：块拆掉，里面的动作留在原地
   rules = E.removeCond(rules, { rule: id, path: [1] });
   assert.deepEqual(ts(), ['heal', 'sp']);
   // 套三层可以，四层不放

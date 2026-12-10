@@ -1,12 +1,12 @@
 // 新盟约：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
 //
-// 原版的做法（docs/PLUGINS.md「Other records」、PLUGIN-DSL.md，和它的 Studio 盟约模板一致）：
+// 原版的做法（docs/PLUGINS.md“Other records”、PLUGIN-DSL.md，和它的 Studio 盟约模板一致）：
 //   - 盟约记录：records 文件里 { file: 'bonds', id: 'bond_x_<命名空间>_<名字>', value: { name, desc, thresholds, countMode, isCore } }
 //   - 成员：给商店干员的棋子记录（普通和精英）的 bonds 追加这个 id；自选干员改 backups.diy.operators[charId].bonds
-//   - 战斗效果：给成员加「特性」，DSL 天赋带 bondActive 条件（盟约达到第几档才生效），保留官方技能和特性
+//   - 战斗效果：给成员加“特性”，DSL 天赋带 bondActive 条件（盟约达到第几档才生效），保留官方技能和特性
 //   - 备战效果：一份 dsl 文件的 meta.on，funds / layers / gainItem，同样带 bondActive 条件
 //   - 图标：assets.bonds[盟约 id]，借用一个官方盟约的图标（ref）或者上传的 PNG
-//   - 召唤物出场、寒风、「成员每消耗1发弹药」：原版的数据和 DSL 做不到，生成一段沙箱脚本（script.js）
+//   - 召唤物出场、寒风、“成员每消耗1发弹药”：原版的数据和 DSL 做不到，生成一段沙箱脚本（script.js）
 //
 // 官方盟约（比如拉特兰）也能加同样的效果（BondAddon）：效果挂在官方盟约的档位上，
 // 还可以整档去掉官方的效果（原版用 `*_bond_char_cnt` 判断高档位，设成 64 就达不到），说明文字跟着改。
@@ -61,7 +61,7 @@ export const EFFECT_KINDS = Object.freeze({
 /** 召唤物出现在哪里。 */
 export const SUMMON_PLACES = Object.freeze({
   near: { label: '离自己的干员最近的空位', text: '' },
-  left: { label: '地图最左侧（地图外，不占部署格，敌人打不到）', text: '（地图最左侧）' },
+  left: { label: '地图最左侧（地图外，不占部署格，敌人无法攻击）', text: '（地图最左侧）' },
 });
 
 /** 每名玩家的自选位数量（原版 docs/DATA.md §18：自选编队有 4 个位置）。 */
@@ -195,7 +195,7 @@ function normalizeEffect(e, i) {
   return out;
 }
 
-/** 效果的白话，例如「攻击力 +20%」「每回合开始获得 2 资金」。bondName：盟约名（写进「【拉特兰】干员…」）。 */
+/** 效果的白话，例如“攻击力 +20%”“每回合开始获得 2 资金”。bondName：盟约名（写进“【拉特兰】干员…”）。 */
 export function effectText(e, itemName = (id) => id, summonName = (key) => key, bondName = '本盟约') {
   if (e.kind === 'summon') {
     const where = SUMMON_PLACES[e.place]?.text ?? '';
@@ -228,7 +228,7 @@ export function effectText(e, itemName = (id) => id, summonName = (key) => key, 
 const round = (n) => Math.round(n * 1000) / 1000;
 
 /**
- * 按效果生成盟约描述（官方的写法：「<在场3名不同【X】干员>…」）。
+ * 按效果生成盟约描述（官方的写法：“<在场3名不同【X】干员>…”）。
  * @param {NewBond} b
  */
 export function describeBond(b, itemName, summonName) {
@@ -253,7 +253,7 @@ export function rulesTierText(rules, tier, name, itemName = (id) => id, summonNa
   return rules.filter((r) => (r.tier ?? 1) === tier).map((r) => ruleText(r, names)).join('；');
 }
 
-/** 一档里所有效果连成一句：属性提升合在「【X】干员…」里，其余的用分号隔开。 */
+/** 一档里所有效果连成一句：属性提升合在“【X】干员…”里，其余的用分号隔开。 */
 function tierText(list, name, itemName, summonName) {
   const battle = list.filter((e) => e.kind === 'stat').map((e) => effectText(e, itemName));
   const rest = list.filter((e) => e.kind !== 'stat').map((e) => effectText(e, itemName, summonName, name));
@@ -273,7 +273,7 @@ export function checkBond(b, ctx) {
   const problems = [];
   const warnings = [];
   const at = (section, message) => ({ bond: b.key, section, message });
-  if (!b.name.trim()) problems.push(at('basic', '盟约还没有名字。'));
+  if (!b.name.trim()) problems.push(at('basic', '盟约尚未命名。'));
   else if (ctx.officialNames.has(b.name.trim())) warnings.push(at('basic', `官方已经有一个叫“${b.name}”的盟约，玩家可能分不清。`));
   if (!b.thresholds.length) problems.push(at('basic', '至少要有一个人数档位。'));
   if (b.thresholds.length > BOND_LIMITS.thresholds) problems.push(at('basic', `人数档位最多 ${BOND_LIMITS.thresholds} 个。`));
@@ -289,7 +289,7 @@ export function checkBond(b, ctx) {
   const notPooled = ctx.pool ? b.diyMembers.filter((c) => ctx.diy[c] && !ctx.pool.has(c)) : [];
   if (notPooled.length) warnings.push(at('members', `${notPooled.map(nameOf).join('、')} 不在自选池中，玩家无法选择。可以在“商店和自选”中开启。`));
   const total = b.members.length + b.diyMembers.length;
-  if (!total) problems.push(at('members', '还没有成员。'));
+  if (!total) problems.push(at('members', '尚未添加成员。'));
   if (total > BOND_LIMITS.members) problems.push(at('members', `成员最多 ${BOND_LIMITS.members} 名。`));
   // 一名玩家最多能凑出的不同成员：商店成员 + 自选位（每人 DIY_SLOTS 个）
   const diyHave = b.diyMembers.filter((c) => ctx.diy[c] && (!ctx.pool || ctx.pool.has(c))).length;
@@ -386,7 +386,7 @@ export function checkBondRules(rules, thresholds, ctx, at) {
 
 // ---- 官方盟约的改动 ----
 
-/** 「去掉官方这一档的效果」：把判断高档位的人数改成原版允许的上限（10 × 官方值，至少 64），正常对局达不到。 */
+/** “去掉官方这一档的效果”：把判断高档位的人数改成原版允许的上限（10 × 官方值，至少 64），正常对局达不到。 */
 export const DROP_COUNT = 64;
 
 /**
@@ -415,7 +415,7 @@ export function droppableTiers(record) {
 }
 
 /**
- * 官方说明按档位拆开：「<在场6名…>」开头的行属于那一档，没有前缀的行属于第一档。
+ * 官方说明按档位拆开：“<在场6名…>”开头的行属于那一档，没有前缀的行属于第一档。
  * @param {string} text @param {number[]} thresholds
  */
 export function officialTierLines(text, thresholds) {
@@ -431,8 +431,8 @@ export function officialTierLines(text, thresholds) {
 }
 
 /**
- * 官方盟约 bb 里的数值各属于哪一档：效果说明（effectDesc）某一档的文字里写着这个数（例如「+4%」「+200%」），
- * 就算那一档；哪一档都没写的（例如用「{0:0%}」显示、随层数变化的数）算第一档。判断档位的人数（*_bond_char_cnt）不算。
+ * 官方盟约 bb 里的数值各属于哪一档：效果说明（effectDesc）某一档的文字里写着这个数（例如“+4%”“+200%”），
+ * 就算那一档；哪一档都没写的（例如用“{0:0%}”显示、随层数变化的数）算第一档。判断档位的人数（*_bond_char_cnt）不算。
  * @param {any} record @returns {Record<number, string[]>} 档位 → bb 的键
  */
 export function tierNumberKeys(record) {
@@ -518,7 +518,7 @@ export function checkAddon(a, ctx) {
   return { problems, warnings };
 }
 
-/** 官方盟约记录，应用了工程里对它描述文字的修改（改动清单里的「描述」）。 */
+/** 官方盟约记录，应用了工程里对它描述文字的修改（改动清单里的“描述”）。 */
 export function editedRecord(project, id, record) {
   const out = { ...record };
   for (const c of project.changes ?? []) {
@@ -539,7 +539,7 @@ export function setAddon(project, bond, patch) {
 
 /** 盟约的效果写成积木（以前的写法临时换算）。 */
 export const rulesOf = (b) => b.rules ?? (b.effects ?? []).map(bondEffectToRule).filter(Boolean);
-/** 盟约里所有的动作（「如果」块里的也算）。 */
+/** 盟约里所有的动作（“如果”块里的也算）。 */
 const actsOf = (b) => rulesOf(b).flatMap((r) => flatten(r).map((f) => f.act));
 
 /** 工程里有盟约（新盟约或官方盟约的新效果）让它出场的召唤物。 */

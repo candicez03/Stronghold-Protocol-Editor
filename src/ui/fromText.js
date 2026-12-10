@@ -1,5 +1,5 @@
-// 积木编辑器的「从说明文字读」：粘贴官方说明（或自己的话），先按规则拆成积木，认不出的行可以交给 AI；
-// 读出来的效果先列出来让作者勾选，点「放上画布」才加进去。
+// 积木编辑器的“从说明文字读”：粘贴官方说明（或自己的话），先按规则拆成积木，认不出的行可以交给 AI；
+// 读出来的效果先列出来让作者勾选，点“放上画布”才加进去。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -92,7 +92,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     return nl.length === el.length ? nl.map((l, i) => `${l}（精锐：${el[i]}）`) : [...nl, ...el.map((l) => `精锐：${l}`)];
   };
   const input = (base = found) => ({ ...aiInput, attach, lines: base?.rest ?? [] });
-  // 整段交给 AI：先清空认出来的，所有行都算「没认出来」
+  // 整段交给 AI：先清空认出来的，所有行都算“没认出来”
   const whole = () => {
     const base = { rows: [], rest: allLines(), unsupported: [], notes: [], whole: true };
     setFound(base);
@@ -181,7 +181,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
       <button class="primary" onClick=${read} disabled=${!normal.trim() || !!busy}>读成积木</button>
       <button onClick=${askAiAll} disabled=${!normal.trim() || !!busy || !ready} title=${ready ? `整段交给 ${settings.model} 翻译` : '请先在“AI 设置”中填写接口'}>直接让 AI 翻译</button>
       <button onClick=${() => makePkg(true)} disabled=${!normal.trim() || !!busy} title="不需要 key：整段复制到任意聊天 AI（包括网页版），再把回答粘贴回来">复制任务包</button>
-      ${!found && html`<button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>`}
+      ${!found && html`<button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>`}
     </div>
     ${!found && showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
     ${error && html`<div class="error-box small">${error}</div>`}
@@ -207,7 +207,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
               ${busy === 'run' ? `正在问 AI…${elapsed} 秒` : `让 AI 试这 ${found.rest.length} 行`}
             </button>
             <button onClick=${() => makePkg()} disabled=${!!busy} title="不需要 key：复制到任意聊天 AI，再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制给 AI 的话'}</button>
-            <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>
+            <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>
           </div>
           ${busy === 'run' && html`<p class="muted small" role="status">已把 ${found.rest.length} 行和积木的说明发送给 ${settings.model}，${waitText}。</p>`}
           ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}

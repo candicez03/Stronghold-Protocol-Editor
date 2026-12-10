@@ -14,6 +14,7 @@
 
 import { PIERCE_GRID } from './summons.js';
 import { installRules, edgeTiles } from './rules/runtimeBattle.js';
+import { battleHandlersSource } from './rules/battle/index.js';
 import { prepHandler } from './rules/runtimePrep.js';
 
 /**
@@ -336,7 +337,7 @@ function tilesFor(battle, ps, ranged) {
 
 
 ${edgeTiles.toString()}
-${generic.length ? '\n' + installRules.toString() + '\n' : ''}`;
+${generic.length ? '\n' + battleHandlersSource(generic) + '\n\n' + installRules.toString() + '\n' : ''}`;
 }
 
 /**

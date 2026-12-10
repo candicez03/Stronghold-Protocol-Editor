@@ -8,10 +8,11 @@
 import { flatten, actionText, triggerText } from './ir.js';
 import { ACTIONS, TRIGGERS } from './vocab.js';
 import { flatToBondEffect, ruleToTraitEffect } from './presets.js';
+import { BATTLE_ACTIONS } from './battle/actions.js';
 
-/** 通用解释器可识别的动作（战斗 / 备战）。 */
+/** 通用解释器可识别的动作（战斗 / 备战）：战斗的即处理器表的键。 */
 const GENERIC = {
-  battle: new Set(['buff', 'status', 'damage', 'heal', 'sp', 'ammo', 'refill', 'shield', 'revive', 'redeploy', 'summon', 'wind', 'battleLayers', 'dp']),
+  battle: new Set(Object.keys(BATTLE_ACTIONS)),
   prep: new Set(['funds', 'nextFunds', 'setIncome', 'layers', 'item', 'randomItem', 'chess', 'randomChess', 'freeRefresh', 'price', 'sellPrice', 'deployCap', 'extraCount', 'promote', 'triggerGain']),
 };
 

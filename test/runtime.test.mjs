@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installRules } from '../src/core/rules/runtimeBattle.js';
 import { prepHandler } from '../src/core/rules/runtimePrep.js';
-import { flatRules, op, enemy, skill, fakeBattle, calls, fakePrep } from './fake-runtime.mjs';
+import { flatRules, op, enemy, skill, fakeBattle, calls, fakePrep, compileBattle } from './fake-runtime.mjs';
 
 const BAND = { kind: 'band', band: 'x' };
 const near = (a, b) => Math.abs(a - b) < 1e-9;
@@ -13,286 +13,308 @@ const players = () => [
   { playerId: 'p1', bandId: 'x', bonds: { yan: { active: true, tier: 1, layers: 10 }, kj: { active: false, tier: 0, layers: 30 } } },
   { playerId: 'p2', bandId: 'y', bonds: {} },
 ];
-const setup = (rules, o = {}) => {
-  const battle = fakeBattle({ players: players(), ...o });
-  installRules(battle, { generic: rules }, o.hooks);
-  return battle;
+/** 战斗的每项测试运行两遍：直接调用模块中的解释器，以及用生成脚本的源代码。 */
+const MODES = [
+  (battle, RULES, hooks) => installRules(battle, RULES, hooks),
+  (battle, RULES, hooks) => compileBattle(RULES.generic)(battle, RULES, hooks),
+];
+const both = (fn) => {
+  for (const install of MODES) {
+    const setup = (rules, o = {}) => {
+      const battle = fakeBattle({ players: players(), ...o });
+      install(battle, { generic: rules }, o.hooks);
+      return battle;
+    };
+    fn({ install, setup });
+  }
 };
 
 // ---- 战斗 ------------------------------------------------------------------------------------------------------
 
-test('战斗解释器：常驻属性加给对象，之后上场的单位也获得；只对达到档位的玩家生效', () => {
-  const owner = { kind: 'bond', bond: 'yan', tier: 2, core: false };
-  const rules = flatRules(owner, { when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] });
-  const a = op({ bonds: ['yan'] });
-  const b = op({});
-  const c = op({ owner: 'p2', bonds: ['yan'] });
-  const battle = fakeBattle({
-    players: [{ playerId: 'p1', bonds: { yan: { active: true, tier: 2 } } }, { playerId: 'p2', bonds: { yan: { active: true, tier: 1 } } }],
-    units: [a, b, c],
-  });
-  installRules(battle, { generic: rules });
-  battle.emit('battleStart');
-  assert.deepEqual(calls(battle.log, 'buff').map((x) => [x[0], x[2]]), [[a.id, { atkPct: 0.1 }]]);
-  const d = op({ bonds: ['yan'] });
-  battle.allyUnits.push(d);
-  battle.emit('deploy', { unit: d, initial: false });
-  const key = 'sp-editor:r:r1';
-  assert.deepEqual([a, b, c, d].map((u) => u.buffs.filter((x) => x.key === key).length), [1, 0, 0, 1]);
-});
+test('战斗解释器：常驻属性加给对象，之后上场的单位也获得；只对达到档位的玩家生效', () =>
+  both(({ install, setup }) => {
+    const owner = { kind: 'bond', bond: 'yan', tier: 2, core: false };
+    const rules = flatRules(owner, { when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] });
+    const a = op({ bonds: ['yan'] });
+    const b = op({});
+    const c = op({ owner: 'p2', bonds: ['yan'] });
+    const battle = fakeBattle({
+      players: [{ playerId: 'p1', bonds: { yan: { active: true, tier: 2 } } }, { playerId: 'p2', bonds: { yan: { active: true, tier: 1 } } }],
+      units: [a, b, c],
+    });
+    install(battle, { generic: rules });
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'buff').map((x) => [x[0], x[2]]), [[a.id, { atkPct: 0.1 }]]);
+    const d = op({ bonds: ['yan'] });
+    battle.allyUnits.push(d);
+    battle.emit('deploy', { unit: d, initial: false });
+    const key = 'sp-editor:r:r1';
+    assert.deepEqual([a, b, c, d].map((u) => u.buffs.filter((x) => x.key === key).length), [1, 0, 0, 1]);
+  }));
 
-test('战斗解释器：没有规则时不注册任何钩子；只为用到的触发注册', () => {
-  const none = fakeBattle({ players: players() });
-  installRules(none, { generic: [] });
-  assert.equal(none.hooked('battleStart'), false);
-  const one = setup(flatRules(BAND, { when: { t: 'kill', who: 'allies' }, do: [{ t: 'dp', value: { n: 1 } }] }));
-  assert.equal(one.hooked('kill'), true);
-  assert.equal(one.hooked('attack'), false);
-  assert.equal(one.hooked('damaged'), false);
-});
+test('战斗解释器：没有规则时不注册任何钩子；只为用到的触发注册', () =>
+  both(({ install, setup }) => {
+    const none = fakeBattle({ players: players() });
+    install(none, { generic: [] });
+    assert.equal(none.hooked('battleStart'), false);
+    const one = setup(flatRules(BAND, { when: { t: 'kill', who: 'allies' }, do: [{ t: 'dp', value: { n: 1 } }] }));
+    assert.equal(one.hooked('kill'), true);
+    assert.equal(one.hooked('attack'), false);
+    assert.equal(one.hooked('damaged'), false);
+  }));
 
-test('战斗解释器：数值按层数（一个或几个已激活的盟约）、数量、上限和精锐计算', () => {
-  const buff = (value, who = 'allies') => ({ t: 'buff', who, stat: 'atkPct', value, dur: 'battle' });
-  const rules = flatRules(
-    BAND,
-    { id: 'layer', when: { t: 'battleStart' }, do: [buff({ n: 0.1, layer: { add: 0.01, every: 3, bond: 'yan' } })] },
-    { id: 'multi', when: { t: 'battleStart' }, do: [buff({ n: 0, layer: { add: 0.01, every: 1, bond: ['yan', 'kj'] } })] },
-    { id: 'per', when: { t: 'battleStart' }, do: [buff({ n: 0, per: { add: 0.05, what: 'elite' } })] },
-    { id: 'max', when: { t: 'battleStart' }, do: [buff({ n: 0.5, max: 0.2 })] },
-    { id: 'elite', when: { t: 'deploy', who: 'allies' }, do: [buff({ n: 0.1, elite: 0.2 }, 'self')] },
-  );
-  const a = op({ golden: true });
-  const b = op({ golden: true });
-  const battle = setup(rules, { units: [a, b] });
-  battle.emit('battleStart');
-  const got = (id) => calls(battle.log, 'buff').find((x) => x[0] === a.id && x[1] === `sp-editor:r:${id}`)?.[2].atkPct;
-  assert.ok(near(got('layer'), 0.13));
-  assert.ok(near(got('multi'), 0.1), '只计已激活的【炎】');
-  assert.ok(near(got('per'), 0.1));
-  assert.ok(near(got('max'), 0.2));
-  battle.emit('deploy', { unit: a, initial: true });
-  assert.ok(near(got('elite'), 0.2));
-});
+test('战斗解释器：数值按层数（一个或几个已激活的盟约）、数量、上限和精锐计算', () =>
+  both(({ install, setup }) => {
+    const buff = (value, who = 'allies') => ({ t: 'buff', who, stat: 'atkPct', value, dur: 'battle' });
+    const rules = flatRules(
+      BAND,
+      { id: 'layer', when: { t: 'battleStart' }, do: [buff({ n: 0.1, layer: { add: 0.01, every: 3, bond: 'yan' } })] },
+      { id: 'multi', when: { t: 'battleStart' }, do: [buff({ n: 0, layer: { add: 0.01, every: 1, bond: ['yan', 'kj'] } })] },
+      { id: 'per', when: { t: 'battleStart' }, do: [buff({ n: 0, per: { add: 0.05, what: 'elite' } })] },
+      { id: 'max', when: { t: 'battleStart' }, do: [buff({ n: 0.5, max: 0.2 })] },
+      { id: 'elite', when: { t: 'deploy', who: 'allies' }, do: [buff({ n: 0.1, elite: 0.2 }, 'self')] },
+    );
+    const a = op({ golden: true });
+    const b = op({ golden: true });
+    const battle = setup(rules, { units: [a, b] });
+    battle.emit('battleStart');
+    const got = (id) => calls(battle.log, 'buff').find((x) => x[0] === a.id && x[1] === `sp-editor:r:${id}`)?.[2].atkPct;
+    assert.ok(near(got('layer'), 0.13));
+    assert.ok(near(got('multi'), 0.1), '只计已激活的【炎】');
+    assert.ok(near(got('per'), 0.1));
+    assert.ok(near(got('max'), 0.2));
+    battle.emit('deploy', { unit: a, initial: true });
+    assert.ok(near(got('elite'), 0.2));
+  }));
 
-test('战斗解释器：有触发者的事件只在触发者符合时执行；每场次数和冷却生效', () => {
-  const trait = { kind: 'trait', char: 'c1' };
-  const rules = [
-    ...flatRules(trait, { id: 'k', when: { t: 'kill', who: 'self' }, do: [{ t: 'dp', value: { n: 1 } }], limit: { perBattle: 2 } }),
-    ...flatRules(BAND, { id: 'cd', when: { t: 'attack', who: 'allies' }, do: [{ t: 'dp', value: { n: 5 } }], limit: { cooldown: 5 } }),
-  ];
-  const mine = op({ charId: 'c1' });
-  const other = op({ charId: 'c2' });
-  const battle = setup(rules, { units: [mine, other] });
-  battle.emit('kill', { killer: other, victim: enemy() });
-  for (let i = 0; i < 3; i++) battle.emit('kill', { killer: mine, victim: enemy() });
-  assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 1]]);
-  battle.log.length = 0;
-  for (const t of [0, 3, 6]) {
-    battle.time = t;
-    battle.emit('attack', { attacker: mine, targets: [enemy()] });
-  }
-  assert.deepEqual(calls(battle.log, 'dp'), [['p1', 5], ['p1', 5]]);
-});
+test('战斗解释器：有触发者的事件只在触发者符合时执行；每场次数和冷却生效', () =>
+  both(({ install, setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const rules = [
+      ...flatRules(trait, { id: 'k', when: { t: 'kill', who: 'self' }, do: [{ t: 'dp', value: { n: 1 } }], limit: { perBattle: 2 } }),
+      ...flatRules(BAND, { id: 'cd', when: { t: 'attack', who: 'allies' }, do: [{ t: 'dp', value: { n: 5 } }], limit: { cooldown: 5 } }),
+    ];
+    const mine = op({ charId: 'c1' });
+    const other = op({ charId: 'c2' });
+    const battle = setup(rules, { units: [mine, other] });
+    battle.emit('kill', { killer: other, victim: enemy() });
+    for (let i = 0; i < 3; i++) battle.emit('kill', { killer: mine, victim: enemy() });
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 1]]);
+    battle.log.length = 0;
+    for (const t of [0, 3, 6]) {
+      battle.time = t;
+      battle.emit('attack', { attacker: mine, targets: [enemy()] });
+    }
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 5], ['p1', 5]]);
+  }));
 
-test('战斗解释器：叠加的增益按上限封顶；“直到技能结束”“直到被击倒”的增益按时移除', () => {
-  const owner = { kind: 'bond', bond: 'lat', tier: 1, core: false };
-  const rules = [
-    ...flatRules(owner, { id: 'ammo', when: { t: 'ammoUsed', who: 'members' }, do: [{ t: 'buff', who: 'otherMembers', stat: 'atkPct', value: { n: 0.04 }, dur: 'skill', max: { n: 0.08 } }] }),
-    ...flatRules(BAND, { id: 'd', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'defPct', value: { n: 0.1 }, dur: 'death' }] }),
-  ];
-  const m1 = op({ bonds: ['lat'] });
-  const m2 = op({ bonds: ['lat'] });
-  const battle = fakeBattle({ players: [{ playerId: 'p1', bandId: 'x', bonds: { lat: { active: true, tier: 1 } } }], units: [m1, m2] });
-  installRules(battle, { generic: rules });
-  battle.emit('battleStart');
-  for (let i = 0; i < 3; i++) battle.emit('ammoUsed', { unit: m1, skill: {} });
-  const key = `sp-editor:r:ammo:${m1.id}`;
-  assert.equal(calls(battle.log, 'buff').filter((x) => x[1] === key).length, 1);
-  assert.equal(m2.findBuff(key).stacks, 2);
-  assert.equal(m1.findBuff(key), null, '不加给触发者自己');
-  battle.emit('skillEnd', { unit: m1, skill: {} });
-  assert.equal(m2.findBuff(key), null);
-  battle.emit('death', { unit: m1 });
-  assert.equal(m1.findBuff('sp-editor:r:d'), null);
-  assert.ok(m2.findBuff('sp-editor:r:d'));
-});
+test('战斗解释器：叠加的增益按上限封顶；“直到技能结束”“直到被击倒”的增益按时移除', () =>
+  both(({ install, setup }) => {
+    const owner = { kind: 'bond', bond: 'lat', tier: 1, core: false };
+    const rules = [
+      ...flatRules(owner, { id: 'ammo', when: { t: 'ammoUsed', who: 'members' }, do: [{ t: 'buff', who: 'otherMembers', stat: 'atkPct', value: { n: 0.04 }, dur: 'skill', max: { n: 0.08 } }] }),
+      ...flatRules(BAND, { id: 'd', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'defPct', value: { n: 0.1 }, dur: 'death' }] }),
+    ];
+    const m1 = op({ bonds: ['lat'] });
+    const m2 = op({ bonds: ['lat'] });
+    const battle = fakeBattle({ players: [{ playerId: 'p1', bandId: 'x', bonds: { lat: { active: true, tier: 1 } } }], units: [m1, m2] });
+    install(battle, { generic: rules });
+    battle.emit('battleStart');
+    for (let i = 0; i < 3; i++) battle.emit('ammoUsed', { unit: m1, skill: {} });
+    const key = `sp-editor:r:ammo:${m1.id}`;
+    assert.equal(calls(battle.log, 'buff').filter((x) => x[1] === key).length, 1);
+    assert.equal(m2.findBuff(key).stacks, 2);
+    assert.equal(m1.findBuff(key), null, '不加给触发者自己');
+    battle.emit('skillEnd', { unit: m1, skill: {} });
+    assert.equal(m2.findBuff(key), null);
+    battle.emit('death', { unit: m1 });
+    assert.equal(m1.findBuff('sp-editor:r:d'), null);
+    assert.ok(m2.findBuff('sp-editor:r:d'));
+  }));
 
-test('战斗解释器：条件（层数、已激活、几种盟约、概率、生命、状态、精锐、装备、阻挡、场上人数、第一次）', () => {
-  const rule = (n, c, t = 'battleStart') => ({ id: `c${n}`, when: { t, ...(t === 'attack' ? { who: 'allies' } : {}) }, if: [c], do: [{ t: 'dp', value: { n } }] });
-  const conds = [
-    { t: 'layers', bond: 'yan', n: 10 },
-    { t: 'layers', bond: 'yan', n: 11 },
-    { t: 'active', bond: 'kj' },
-    { t: 'activeBonds', n: 1 },
-    { t: 'chance', p: 0.5 },
-    { t: 'chance', p: 0.3 },
-    { t: 'hpBelow', who: 'allies', p: 0.5 },
-    { t: 'has', who: 'enemies', status: 'cold' },
-    { t: 'isElite', who: 'allies' },
-    { t: 'equipped', who: 'allies' },
-    { t: 'blocking', who: 'allies' },
-    { t: 'onBoard', who: 'allies', n: 2 },
-    { t: 'onlyOne', who: 'allies' },
-  ];
-  const rules = flatRules(BAND, ...conds.map((c, i) => rule(i + 1, c)), rule(99, { t: 'first', per: 'battle' }, 'attack'));
-  const a = op({ hp: 40, items: ['i'] });
-  const b = op({ golden: true, blocking: ['e'] });
-  const cold = enemy();
-  cold.buffs.push({ key: 'cold' });
-  const battle = setup(rules, { units: [a, b], enemies: [cold], rng: () => 0.4 });
-  battle.emit('battleStart');
-  battle.emit('attack', { attacker: a, targets: [cold] });
-  battle.emit('attack', { attacker: a, targets: [cold] });
-  assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [1, 4, 5, 7, 8, 9, 10, 11, 12, 99]);
-});
+test('战斗解释器：条件（层数、已激活、几种盟约、概率、生命、状态、精锐、装备、阻挡、场上人数、第一次）', () =>
+  both(({ install, setup }) => {
+    const rule = (n, c, t = 'battleStart') => ({ id: `c${n}`, when: { t, ...(t === 'attack' ? { who: 'allies' } : {}) }, if: [c], do: [{ t: 'dp', value: { n } }] });
+    const conds = [
+      { t: 'layers', bond: 'yan', n: 10 },
+      { t: 'layers', bond: 'yan', n: 11 },
+      { t: 'active', bond: 'kj' },
+      { t: 'activeBonds', n: 1 },
+      { t: 'chance', p: 0.5 },
+      { t: 'chance', p: 0.3 },
+      { t: 'hpBelow', who: 'allies', p: 0.5 },
+      { t: 'has', who: 'enemies', status: 'cold' },
+      { t: 'isElite', who: 'allies' },
+      { t: 'equipped', who: 'allies' },
+      { t: 'blocking', who: 'allies' },
+      { t: 'onBoard', who: 'allies', n: 2 },
+      { t: 'onlyOne', who: 'allies' },
+    ];
+    const rules = flatRules(BAND, ...conds.map((c, i) => rule(i + 1, c)), rule(99, { t: 'first', per: 'battle' }, 'attack'));
+    const a = op({ hp: 40, items: ['i'] });
+    const b = op({ golden: true, blocking: ['e'] });
+    const cold = enemy();
+    cold.buffs.push({ key: 'cold' });
+    const battle = setup(rules, { units: [a, b], enemies: [cold], rng: () => 0.4 });
+    battle.emit('battleStart');
+    battle.emit('attack', { attacker: a, targets: [cold] });
+    battle.emit('attack', { attacker: a, targets: [cold] });
+    assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [1, 4, 5, 7, 8, 9, 10, 11, 12, 99]);
+  }));
 
-test('战斗解释器：本盟约的档位条件；核心盟约时变形者（maniShip）也算成员', () => {
-  const owner = { kind: 'bond', bond: 'yan', tier: 1, core: true };
-  const rules = flatRules(
-    owner,
-    { id: 't2', when: { t: 'battleStart' }, if: [{ t: 'tier', n: 2 }], do: [{ t: 'dp', value: { n: 2 } }] },
-    { id: 't3', when: { t: 'battleStart' }, if: [{ t: 'tier', n: 3 }], do: [{ t: 'dp', value: { n: 3 } }] },
-    { id: 'm', when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] },
-  );
-  const mani = op({ bonds: ['maniShip'] });
-  const battle = fakeBattle({ players: [{ playerId: 'p1', bonds: { yan: { active: true, tier: 2 }, maniShip: { active: true, tier: 1 } } }], units: [mani] });
-  installRules(battle, { generic: rules });
-  battle.emit('battleStart');
-  assert.deepEqual(calls(battle.log, 'dp'), [['p1', 2]]);
-  assert.deepEqual(calls(battle.log, 'buff').map((x) => x[0]), [mani.id]);
-});
+test('战斗解释器：本盟约的档位条件；核心盟约时变形者（maniShip）也算成员', () =>
+  both(({ install, setup }) => {
+    const owner = { kind: 'bond', bond: 'yan', tier: 1, core: true };
+    const rules = flatRules(
+      owner,
+      { id: 't2', when: { t: 'battleStart' }, if: [{ t: 'tier', n: 2 }], do: [{ t: 'dp', value: { n: 2 } }] },
+      { id: 't3', when: { t: 'battleStart' }, if: [{ t: 'tier', n: 3 }], do: [{ t: 'dp', value: { n: 3 } }] },
+      { id: 'm', when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] },
+    );
+    const mani = op({ bonds: ['maniShip'] });
+    const battle = fakeBattle({ players: [{ playerId: 'p1', bonds: { yan: { active: true, tier: 2 }, maniShip: { active: true, tier: 1 } } }], units: [mani] });
+    install(battle, { generic: rules });
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 2]]);
+    assert.deepEqual(calls(battle.log, 'buff').map((x) => x[0]), [mani.id]);
+  }));
 
-test('战斗解释器：对象（本干员、周围、身前身后、攻击范围内、周围的敌人、整备区、地面、远程、精锐、携带装备）', () => {
-  const whos = ['self', 'around4', 'around8', 'front', 'behind', 'enemiesInRange', 'enemiesAround', 'bench', 'ground', 'ranged', 'elite', 'equipped', 'allies'];
-  const rules = flatRules(BAND, ...whos.map((who, i) => ({ id: who, when: { t: 'deploy', who: 'allies' }, do: [{ t: 'heal', who, value: { n: (i + 1) / 100 } }] })));
-  const s = op({ id: 's', r: 1, c: 1, range: [1 * 21 + 5] });
-  const f = op({ id: 'f', r: 1, c: 2, position: 'RANGED' });
-  const d = op({ id: 'd', r: 2, c: 2, golden: true });
-  const bk = op({ id: 'bk', r: 1, c: 0, items: ['i'] });
-  const dead = op({ id: 'dead', alive: false });
-  const e1 = enemy({ id: 'e1', x: 5, y: 1 });
-  const e2 = enemy({ id: 'e2', x: 7, y: 3 });
-  const battle = setup(rules, { units: [s, f, d, bk, dead], enemies: [e1, e2] });
-  battle.emit('deploy', { unit: s, initial: true });
-  const by = {};
-  for (const [id, amount] of calls(battle.log, 'heal')) (by[whos[Math.round(amount) - 1]] ??= []).push(id);
-  assert.deepEqual(by, {
-    self: ['s'], around4: ['f', 'bk'], around8: ['f', 'd', 'bk'], front: ['f'], behind: ['bk'], enemiesInRange: ['e1'], enemiesAround: ['e1', 'e2'],
-    bench: ['dead'], ground: ['s', 'd', 'bk'], ranged: ['f'], elite: ['d'], equipped: ['bk'], allies: ['s', 'f', 'd', 'bk'],
-  });
-});
+test('战斗解释器：对象（本干员、周围、身前身后、攻击范围内、周围的敌人、整备区、地面、远程、精锐、携带装备）', () =>
+  both(({ install, setup }) => {
+    const whos = ['self', 'around4', 'around8', 'front', 'behind', 'enemiesInRange', 'enemiesAround', 'bench', 'ground', 'ranged', 'elite', 'equipped', 'allies'];
+    const rules = flatRules(BAND, ...whos.map((who, i) => ({ id: who, when: { t: 'deploy', who: 'allies' }, do: [{ t: 'heal', who, value: { n: (i + 1) / 100 } }] })));
+    const s = op({ id: 's', r: 1, c: 1, range: [1 * 21 + 5] });
+    const f = op({ id: 'f', r: 1, c: 2, position: 'RANGED' });
+    const d = op({ id: 'd', r: 2, c: 2, golden: true });
+    const bk = op({ id: 'bk', r: 1, c: 0, items: ['i'] });
+    const dead = op({ id: 'dead', alive: false });
+    const e1 = enemy({ id: 'e1', x: 5, y: 1 });
+    const e2 = enemy({ id: 'e2', x: 7, y: 3 });
+    const battle = setup(rules, { units: [s, f, d, bk, dead], enemies: [e1, e2] });
+    battle.emit('deploy', { unit: s, initial: true });
+    const by = {};
+    for (const [id, amount] of calls(battle.log, 'heal')) (by[whos[Math.round(amount) - 1]] ??= []).push(id);
+    assert.deepEqual(by, {
+      self: ['s'], around4: ['f', 'bk'], around8: ['f', 'd', 'bk'], front: ['f'], behind: ['bk'], enemiesInRange: ['e1'], enemiesAround: ['e1', 'e2'],
+      bench: ['dead'], ground: ['s', 'd', 'bk'], ranged: ['f'], elite: ['d'], equipped: ['bk'], allies: ['s', 'f', 'd', 'bk'],
+    });
+  }));
 
-test('战斗解释器：动作调用原版接口（状态、伤害、治疗、技力、护盾、部署费用、加层数及其上限、属性的特殊写法）', () => {
-  const on = (id, a) => ({ id, when: { t: 'attack', who: 'allies' }, do: [a] });
-  const rules = flatRules(
-    BAND,
-    on('st', { t: 'status', who: 'target', status: 'cold', sec: { n: 3 } }),
-    on('ph', { t: 'damage', who: 'target', dmg: 'phys', value: { n: 1.5 } }),
-    on('tr', { t: 'damage', who: 'target', dmg: 'true', value: { n: 20 }, flat: 'flat' }),
-    on('bu', { t: 'damage', who: 'target', dmg: 'burn', value: { n: 0.5 } }),
-    on('he', { t: 'heal', who: 'self', value: { n: 0.1 } }),
-    on('sp', { t: 'sp', who: 'self', value: { n: 5 } }),
-    on('sh', { t: 'shield', who: 'self', value: { n: 2 } }),
-    on('dp', { t: 'dp', value: { n: 2 } }),
-    on('ly', { t: 'battleLayers', bond: ['yan'], value: { n: 3 }, cap: 4 }),
-    on('tl', { t: 'battleLayers', bond: ['yan'], value: { n: 1 }, temp: 'yes' }),
-    on('own', { t: 'battleLayers', bond: ['ownActive'], value: { n: 1 } }),
-    on('rp', { t: 'buff', who: 'self', stat: 'respawnPct', value: { n: -0.1 }, dur: 'battle' }),
-    on('ig', { t: 'buff', who: 'self', stat: 'ignoreDefPct', value: { n: 0.3 }, dur: 'battle' }),
-    on('is', { t: 'buff', who: 'self', stat: 'initSp', value: { n: 7 }, dur: 'battle' }),
-  );
-  const s = op({ id: 's', bonds: ['yan', 'kj'], skill: skill() });
-  const e = enemy({ id: 'e' });
-  const battle = setup(rules, { units: [s], enemies: [e] });
-  battle.emit('attack', { attacker: s, targets: [e] });
-  battle.emit('attack', { attacker: s, targets: [e] });
-  const log = battle.log;
-  assert.deepEqual(calls(log, 'status')[0], ['e', 'cold', 3, null]);
-  assert.deepEqual(calls(log, 'damage').slice(0, 2), [['e', 'phys', 150], ['e', 'true', 20]]);
-  assert.deepEqual(calls(log, 'element')[0], ['e', 'burn', 50]);
-  assert.deepEqual(calls(log, 'heal')[0], ['s', 10]);
-  assert.equal(s.skill.sp, 5 * 2 + 7 * 2);
-  assert.ok(s.findBuff('sp-editor:shield:sh'));
-  assert.deepEqual(calls(log, 'dp'), [['p1', 2], ['p1', 2]]);
-  assert.deepEqual(calls(log, 'layers'), [['p1', 'yan', 3], ['p1', 'yan', 1], ['p1', 'yan', 1], ['p1', 'yan', 1]], '上限 4：第二次只加 1；“自身已激活的盟约”不含未激活的【谢拉格】');
-  assert.deepEqual(calls(log, 'tempLayers'), [['p1', 'yan', 1], ['p1', 'yan', 1]]);
-  const mods = (k) => calls(log, 'buff').find((x) => x[1] === `sp-editor:r:${k}`)[2];
-  assert.ok(near(mods('rp').redeployMul, 0.9));
-  assert.deepEqual(mods('ig'), { defIgnorePct: 0.3, resIgnorePct: 0.3 });
-});
+test('战斗解释器：动作调用原版接口（状态、伤害、治疗、技力、护盾、部署费用、加层数及其上限、属性的特殊写法）', () =>
+  both(({ install, setup }) => {
+    const on = (id, a) => ({ id, when: { t: 'attack', who: 'allies' }, do: [a] });
+    const rules = flatRules(
+      BAND,
+      on('st', { t: 'status', who: 'target', status: 'cold', sec: { n: 3 } }),
+      on('ph', { t: 'damage', who: 'target', dmg: 'phys', value: { n: 1.5 } }),
+      on('tr', { t: 'damage', who: 'target', dmg: 'true', value: { n: 20 }, flat: 'flat' }),
+      on('bu', { t: 'damage', who: 'target', dmg: 'burn', value: { n: 0.5 } }),
+      on('he', { t: 'heal', who: 'self', value: { n: 0.1 } }),
+      on('sp', { t: 'sp', who: 'self', value: { n: 5 } }),
+      on('sh', { t: 'shield', who: 'self', value: { n: 2 } }),
+      on('dp', { t: 'dp', value: { n: 2 } }),
+      on('ly', { t: 'battleLayers', bond: ['yan'], value: { n: 3 }, cap: 4 }),
+      on('tl', { t: 'battleLayers', bond: ['yan'], value: { n: 1 }, temp: 'yes' }),
+      on('own', { t: 'battleLayers', bond: ['ownActive'], value: { n: 1 } }),
+      on('rp', { t: 'buff', who: 'self', stat: 'respawnPct', value: { n: -0.1 }, dur: 'battle' }),
+      on('ig', { t: 'buff', who: 'self', stat: 'ignoreDefPct', value: { n: 0.3 }, dur: 'battle' }),
+      on('is', { t: 'buff', who: 'self', stat: 'initSp', value: { n: 7 }, dur: 'battle' }),
+    );
+    const s = op({ id: 's', bonds: ['yan', 'kj'], skill: skill() });
+    const e = enemy({ id: 'e' });
+    const battle = setup(rules, { units: [s], enemies: [e] });
+    battle.emit('attack', { attacker: s, targets: [e] });
+    battle.emit('attack', { attacker: s, targets: [e] });
+    const log = battle.log;
+    assert.deepEqual(calls(log, 'status')[0], ['e', 'cold', 3, null]);
+    assert.deepEqual(calls(log, 'damage').slice(0, 2), [['e', 'phys', 150], ['e', 'true', 20]]);
+    assert.deepEqual(calls(log, 'element')[0], ['e', 'burn', 50]);
+    assert.deepEqual(calls(log, 'heal')[0], ['s', 10]);
+    assert.equal(s.skill.sp, 5 * 2 + 7 * 2);
+    assert.ok(s.findBuff('sp-editor:shield:sh'));
+    assert.deepEqual(calls(log, 'dp'), [['p1', 2], ['p1', 2]]);
+    assert.deepEqual(calls(log, 'layers'), [['p1', 'yan', 3], ['p1', 'yan', 1], ['p1', 'yan', 1], ['p1', 'yan', 1]], '上限 4：第二次只加 1；“自身已激活的盟约”不含未激活的【谢拉格】');
+    assert.deepEqual(calls(log, 'tempLayers'), [['p1', 'yan', 1], ['p1', 'yan', 1]]);
+    const mods = (k) => calls(log, 'buff').find((x) => x[1] === `sp-editor:r:${k}`)[2];
+    assert.ok(near(mods('rp').redeployMul, 0.9));
+    assert.deepEqual(mods('ig'), { defIgnorePct: 0.3, resIgnorePct: 0.3 });
+  }));
 
-test('战斗解释器：弹药、补充弹药、复活、再部署、寒风', () => {
-  const owner = { kind: 'bond', bond: 'lat', tier: 1, core: false };
-  const rules = flatRules(
-    owner,
-    { id: 'am', when: { t: 'skillStart', who: 'members' }, do: [{ t: 'ammo', who: 'self', value: { n: 0.25 } }] },
-    { id: 'rf', when: { t: 'ammoUsed', who: 'members' }, do: [{ t: 'refill', who: 'summons', value: { n: 5 } }] },
-    { id: 'rv', when: { t: 'death', who: 'members' }, do: [{ t: 'revive', who: 'self' }, { t: 'redeploy', who: 'bench', value: { n: 3 } }] },
-    { id: 'wd', when: { t: 'every', sec: 5 }, do: [{ t: 'wind', sec: 2 }] },
-  );
-  const sk = skill({ kind: 'ammo', active: true, ammoLeft: 10 });
-  const m = op({ id: 'm', bonds: ['lat'], skill: sk });
-  const tok = op({ id: 'tok', kind: 'token', defId: 'tk', skill: skill({ active: true }) });
-  const other = op({ id: 'other', alive: false, respawnAt: 10 });
-  const refilled = [];
-  const battle = fakeBattle({ players: [{ playerId: 'p1', bonds: { lat: { active: true, tier: 1 } } }], units: [m, tok, other], enemies: [enemy({ id: 'e' })] });
-  installRules(battle, { generic: rules }, { refill: (u, n) => (refilled.push([u.id, n]), false) });
-  battle.emit('battleStart');
-  battle.emit('skillStart', { unit: m, skill: sk });
-  assert.equal(sk.ammoLeft, 12, '10 × 1.25 向下取整');
-  battle.emit('ammoUsed', { unit: m, skill: sk });
-  assert.deepEqual(refilled, [['tok', 5]]);
-  assert.equal(tok.skill.ammoLeft, 5);
-  m.alive = false;
-  battle.emit('death', { unit: m });
-  assert.deepEqual(calls(battle.log, 'revive'), [['m']]);
-  assert.equal(other.respawnAt, 7);
-  battle.tick(11);
-  assert.deepEqual(calls(battle.log, 'fx'), [['coldWind', 1], ['coldWind', 1]]);
-});
+test('战斗解释器：弹药、补充弹药、复活、再部署、寒风', () =>
+  both(({ install, setup }) => {
+    const owner = { kind: 'bond', bond: 'lat', tier: 1, core: false };
+    const rules = flatRules(
+      owner,
+      { id: 'am', when: { t: 'skillStart', who: 'members' }, do: [{ t: 'ammo', who: 'self', value: { n: 0.25 } }] },
+      { id: 'rf', when: { t: 'ammoUsed', who: 'members' }, do: [{ t: 'refill', who: 'summons', value: { n: 5 } }] },
+      { id: 'rv', when: { t: 'death', who: 'members' }, do: [{ t: 'revive', who: 'self' }, { t: 'redeploy', who: 'bench', value: { n: 3 } }] },
+      { id: 'wd', when: { t: 'every', sec: 5 }, do: [{ t: 'wind', sec: 2 }] },
+    );
+    const sk = skill({ kind: 'ammo', active: true, ammoLeft: 10 });
+    const m = op({ id: 'm', bonds: ['lat'], skill: sk });
+    const tok = op({ id: 'tok', kind: 'token', defId: 'tk', skill: skill({ active: true }) });
+    const other = op({ id: 'other', alive: false, respawnAt: 10 });
+    const refilled = [];
+    const battle = fakeBattle({ players: [{ playerId: 'p1', bonds: { lat: { active: true, tier: 1 } } }], units: [m, tok, other], enemies: [enemy({ id: 'e' })] });
+    install(battle, { generic: rules }, { refill: (u, n) => (refilled.push([u.id, n]), false) });
+    battle.emit('battleStart');
+    battle.emit('skillStart', { unit: m, skill: sk });
+    assert.equal(sk.ammoLeft, 12, '10 × 1.25 向下取整');
+    battle.emit('ammoUsed', { unit: m, skill: sk });
+    assert.deepEqual(refilled, [['tok', 5]]);
+    assert.equal(tok.skill.ammoLeft, 5);
+    m.alive = false;
+    battle.emit('death', { unit: m });
+    assert.deepEqual(calls(battle.log, 'revive'), [['m']]);
+    assert.equal(other.respawnAt, 7);
+    battle.tick(11);
+    assert.deepEqual(calls(battle.log, 'fx'), [['coldWind', 1], ['coldWind', 1]]);
+  }));
 
-test('战斗解释器：召唤物放在离棋盘中心最近的空位或地图最左侧，经过 spawn 和 onSummon 钩子', () => {
-  const rules = flatRules(
-    BAND,
-    { id: 'n', when: { t: 'battleStart' }, do: [{ t: 'summon', token: 'tk', count: 2, place: 'near' }] },
-    { id: 'l', when: { t: 'battleStart' }, do: [{ t: 'summon', token: 'tl', count: 2, place: 'left' }] },
-  );
-  const seen = [];
-  const battle = setup(rules, { hooks: { spawn: () => ({ opts: { kit: 1 } }), onSummon: (ps, a, u) => seen.push(u.defId) } });
-  battle.rect = { r0: 0, r1: 3, c0: -1, c1: 8 };
-  battle.emit('battleStart');
-  assert.deepEqual(calls(battle.log, 'spawn'), [['p1', 'tk', 1, 2, false], ['p1', 'tk', 2, 2, false], ['p1', 'tl', 1, -1, true], ['p1', 'tl', 2, -1, true]]);
-  assert.deepEqual(seen, ['tk', 'tk', 'tl', 'tl']);
-});
+test('战斗解释器：召唤物放在离棋盘中心最近的空位或地图最左侧，经过 spawn 和 onSummon 钩子', () =>
+  both(({ install, setup }) => {
+    const rules = flatRules(
+      BAND,
+      { id: 'n', when: { t: 'battleStart' }, do: [{ t: 'summon', token: 'tk', count: 2, place: 'near' }] },
+      { id: 'l', when: { t: 'battleStart' }, do: [{ t: 'summon', token: 'tl', count: 2, place: 'left' }] },
+    );
+    const seen = [];
+    const battle = setup(rules, { hooks: { spawn: () => ({ opts: { kit: 1 } }), onSummon: (ps, a, u) => seen.push(u.defId) } });
+    battle.rect = { r0: 0, r1: 3, c0: -1, c1: 8 };
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'spawn'), [['p1', 'tk', 1, 2, false], ['p1', 'tk', 2, 2, false], ['p1', 'tl', 1, -1, true], ['p1', 'tl', 2, -1, true]]);
+    assert.deepEqual(seen, ['tk', 'tk', 'tl', 'tl']);
+  }));
 
-test('战斗解释器：敌人陷入状态、元素爆发、造成和受到伤害、生命低于、每隔几秒、技能结束的触发', () => {
-  const dp = (id, when) => ({ id, when, do: [{ t: 'dp', value: { n: Number(id.slice(1)) } }] });
-  const rules = flatRules(
-    BAND,
-    dp('d1', { t: 'enemyStatus', who: 'enemiesInRange', status: 'freeze' }),
-    dp('d2', { t: 'elementBurst', who: 'enemiesAround' }),
-    dp('d3', { t: 'hitDealt', who: 'allies' }),
-    dp('d4', { t: 'hitTaken', who: 'allies' }),
-    dp('d5', { t: 'hpBelow', who: 'allies', p: 0.5 }),
-    dp('d6', { t: 'every', sec: 5 }),
-    dp('d7', { t: 'skillEnd', who: 'allies' }),
-  );
-  const s = op({ hp: 40 });
-  const e = enemy();
-  const battle = setup(rules, { units: [s], enemies: [e] });
-  battle.emit('battleStart');
-  battle.emit('statusApplied', { source: s, target: e, status: 'freeze', entered: true });
-  battle.emit('statusApplied', { source: s, target: e, status: 'cold', entered: true });
-  battle.emit('elementBurst', { source: s, target: e });
-  battle.emit('damaged', { source: s, target: e, amount: 5 });
-  battle.emit('damaged', { source: e, target: s, amount: 5 });
-  battle.emit('damaged', { source: s, target: e, amount: 0 });
-  battle.emit('hpChanged', { target: s });
-  battle.emit('hpChanged', { target: s });
-  battle.tick(10);
-  battle.emit('skillEnd', { unit: s, skill: {} });
-  assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 2], ['p1', 3], ['p1', 4], ['p1', 5], ['p1', 6], ['p1', 6], ['p1', 7]], '只对选了该策略的 p1 生效');
-});
+test('战斗解释器：敌人陷入状态、元素爆发、造成和受到伤害、生命低于、每隔几秒、技能结束的触发', () =>
+  both(({ install, setup }) => {
+    const dp = (id, when) => ({ id, when, do: [{ t: 'dp', value: { n: Number(id.slice(1)) } }] });
+    const rules = flatRules(
+      BAND,
+      dp('d1', { t: 'enemyStatus', who: 'enemiesInRange', status: 'freeze' }),
+      dp('d2', { t: 'elementBurst', who: 'enemiesAround' }),
+      dp('d3', { t: 'hitDealt', who: 'allies' }),
+      dp('d4', { t: 'hitTaken', who: 'allies' }),
+      dp('d5', { t: 'hpBelow', who: 'allies', p: 0.5 }),
+      dp('d6', { t: 'every', sec: 5 }),
+      dp('d7', { t: 'skillEnd', who: 'allies' }),
+    );
+    const s = op({ hp: 40 });
+    const e = enemy();
+    const battle = setup(rules, { units: [s], enemies: [e] });
+    battle.emit('battleStart');
+    battle.emit('statusApplied', { source: s, target: e, status: 'freeze', entered: true });
+    battle.emit('statusApplied', { source: s, target: e, status: 'cold', entered: true });
+    battle.emit('elementBurst', { source: s, target: e });
+    battle.emit('damaged', { source: s, target: e, amount: 5 });
+    battle.emit('damaged', { source: e, target: s, amount: 5 });
+    battle.emit('damaged', { source: s, target: e, amount: 0 });
+    battle.emit('hpChanged', { target: s });
+    battle.emit('hpChanged', { target: s });
+    battle.tick(10);
+    battle.emit('skillEnd', { unit: s, skill: {} });
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 2], ['p1', 3], ['p1', 4], ['p1', 5], ['p1', 6], ['p1', 6], ['p1', 7]], '只对选了该策略的 p1 生效');
+  }));
 
 // ---- 备战 ------------------------------------------------------------------------------------------------------
 
@@ -439,4 +461,21 @@ test('备战解释器：购买价格只读不改计数，按对象和条件改�
   h.onPrice(ctx, { kind: 'chess', id: 'b' });
   h.onPrice(ctx, { kind: 'item', id: 'a' });
   assert.deepEqual(ctx.log, [['price', -1], ['setPrice', 1], ['price', -1], ['setPrice', 1]]);
+});
+
+test('词表与战斗处理器表一致：run 含 script 的战斗积木都有处理器，处理器都对应词表中的积木', async () => {
+  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER } = await import('../src/core/rules/vocab.js');
+  const { BATTLE_HANDLERS } = await import('../src/core/rules/battle/index.js');
+  const H = BATTLE_HANDLERS;
+  const script = (def) => def.run.includes('script');
+  const battleSide = (def) => def.side === 'battle' || def.side === 'both';
+  for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'battle') assert.equal(k in H.act, script(def), `动作 ${k}`);
+  for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'battle') assert.equal(k in H.trig, script(def), `触发 ${k}`);
+  for (const [k, def] of Object.entries(CONDITIONS)) if (battleSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
+  for (const [k, def] of Object.entries(WHO)) if (battleSide(def)) assert.ok(H.who[k]?.pick, `对象 ${k}`);
+  for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
+  for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
+  for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
+  for (const k of Object.keys(H.who)) assert.ok(WHO[k], `对象 ${k}`);
+  for (const k of Object.keys(H.per)) assert.ok(VALUE_PER[k], `数量 ${k}`);
 });

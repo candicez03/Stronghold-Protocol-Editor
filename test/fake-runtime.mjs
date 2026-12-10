@@ -2,6 +2,18 @@
 // 每次调用原版接口都记入 log，测试按 log 判断解释器做了什么。真实的原版引擎测试见 integration.test.mjs。
 
 import { normalizeRule, flatten } from '../src/core/rules/ir.js';
+import { installRules, edgeTiles } from '../src/core/rules/runtimeBattle.js';
+import { battleHandlersSource } from '../src/core/rules/battle/index.js';
+
+/**
+ * 与 script.js 相同的方式拼出战斗解释器的源代码，再在没有模块作用域的函数中运行：
+ * 处理器或内核引用了模块中的其他名字时会在运行到时报错。
+ * @param {any[]} rules @returns {typeof installRules}
+ */
+export function compileBattle(rules) {
+  const src = `${edgeTiles.toString()}\n${battleHandlersSource(rules)}\n${installRules.toString()}\nreturn installRules;`;
+  return new Function(src)();
+}
 
 /** 规则（积木）→ 解释器的平铺规则（与 lower.js 交给通用解释器的格式相同）。 */
 export function flatRules(owner, ...rules) {

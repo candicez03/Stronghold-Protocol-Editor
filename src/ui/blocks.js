@@ -74,11 +74,26 @@ function paletteGroups(attach) {
 
 // ---- 左侧：积木盒，兼作垃圾桶 ----
 
+/** 搜索时的近义词：搜索词含左边的字时，也匹配积木上右边的词。 */
+const SEARCH_ALIASES = [
+  ['钱', '资金'], ['金币', '资金'], ['费用', '部署费用'], ['cost', '部署费用'], ['血', '生命'], ['治疗', '回复'], ['奶', '回复'],
+  ['召唤', '召唤物'], ['冰', '寒冷'], ['冻', '冻结'], ['抽', '刷新'], ['商店', '调度中心'], ['商店', '刷新'], ['杀', '击倒'],
+  ['死', '被击倒'], ['盾', '护盾'], ['子弹', '弹药'], ['技能点', '技力'], ['buff', '属性提升'], ['攻速', '攻击速度'], ['开局', '战斗开始时'],
+];
+const SEARCH_KINDS = [['when', '当…时'], ['if', '如果…'], ['do', '做什么']];
+
+/** 积木是否符合搜索词：每个词都要出现在积木文字、说明或类别中（含近义词）。 */
+function searchHit(item, query) {
+  const hay = `${item.text} ${item.hint ?? ''} ${SEARCH_KINDS.find(([k]) => k === item.kind)?.[1] ?? ''}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w) || SEARCH_ALIASES.some(([a, b]) => w.includes(a) && hay.includes(b.toLowerCase())));
+}
+
 function Palette({ attach, onPick, onTrash }) {
   const [tab, setTab] = useState('when');
   const [hot, setHot] = useState(false);
+  const [query, setQuery] = useState('');
   const groups = paletteGroups(attach);
-  const tabs = [['when', '当…时'], ['if', '如果…'], ['do', '做什么']];
+  const tabs = SEARCH_KINDS;
   const start = (item) => (ev) => {
     drag = { src: 'palette', kind: item.kind, key: item.key };
     ev.dataTransfer.effectAllowed = 'copy';
@@ -86,11 +101,38 @@ function Palette({ attach, onPick, onTrash }) {
     document.body.classList.add('bk-dragging');
   };
   const list = groups[tab];
+  const blockItem = (item, side) => html`<div class=${`blk ${blockClass(item.kind, side)}`} draggable="true" title=${item.hint ?? ''}
+    onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`;
+  const ifBlock = { kind: 'do', key: 'if', text: '如果 ◇ 就…', hint: '满足条件时才执行里面的动作，可以嵌套多层' };
+  // 搜索：跨三类列出符合的积木
+  const found = query.trim()
+    ? SEARCH_KINDS.map(([k, label]) => ({
+        k,
+        label,
+        items: [...(k === 'do' ? [{ ...ifBlock, side: 'both' }].filter((x) => searchHit(x, query)) : []),
+          ...['battle', 'prep', 'both'].flatMap((side) => groups[k][side].filter((x) => searchHit(x, query)).map((x) => ({ ...x, side })))],
+      })).filter((g) => g.items.length)
+    : null;
   return html`<div class=${`bk-palette${hot ? ' trash' : ''}`}
       onDragOver=${(ev) => { if (drag?.src === 'canvas') { ev.preventDefault(); setHot(true); } }}
       onDragLeave=${() => setHot(false)}
       onDrop=${(ev) => { ev.preventDefault(); setHot(false); onTrash(); }}>
-    <div class="bk-tabs" role="tablist">
+    <div class="bk-search">
+      <input type="search" placeholder="搜索积木，例如：资金、召唤物、开启技能" aria-label="搜索积木" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
+        onKeyDown=${(e) => { if (e.key === 'Escape') setQuery(''); }} />
+    </div>
+    ${found
+      ? html`<div class="bk-palette-list" role="region" aria-label="搜索结果">
+          ${found.length === 0 && html`<p class="muted small">没有找到符合“${query.trim()}”的积木。换一个词试试，或者清空搜索后按类别浏览。</p>`}
+          ${found.map((g) => html`<div class="bk-group">
+            <div class="bk-group-title">${g.label}</div>
+            ${g.items.map((item) => (item.key === 'if' && item.kind === 'do'
+              ? html`<div class="blk blk-ifp" draggable="true" title=${item.hint} onDragStart=${start({ kind: 'do', key: 'if', text: '如果…就…' })} onDragEnd=${dragEnd}
+                  onClick=${() => onPick({ kind: 'do', key: 'if' })}>如果 ◇ 就…</div>`
+              : blockItem(item, item.side)))}
+          </div>`)}
+        </div>`
+      : html`<div class="bk-tabs" role="tablist">
       ${tabs.map(([k, label]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${label}</button>`)}
     </div>
     <div class="bk-palette-list">
@@ -101,10 +143,9 @@ function Palette({ attach, onPick, onTrash }) {
       </div>`}
       ${['battle', 'prep', 'both'].map((side) => list[side].length > 0 && html`<div class="bk-group">
         <div class="bk-group-title">${SIDE_LABEL[side]}</div>
-        ${list[side].map((item) => html`<div class=${`blk ${blockClass(item.kind, side)}`} draggable="true" title=${item.hint ?? ''}
-          onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`)}
+        ${list[side].map((item) => blockItem(item, side))}
       </div>`)}
-    </div>
+    </div>`}
     <div class="bk-trash-tip muted small">${hot ? '松开即删除' : '把画布上的积木拖到这里即可删除'}</div>
   </div>`;
 }

@@ -55,6 +55,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [seed, setSeed] = useState(null);
   const options = useBondOptions();
   useEffect(() => {
     api.bond(bondKey).then(setView).catch((e) => setError(e.message));
@@ -131,8 +132,14 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
           官方不支持的组合由插件自带的脚本执行。编辑器的“启动游戏”已按此模式启动，房间中这类对局会标记为非正式。</p>
         <${Issues} list=${issues('effects')} />
         ${b.thresholds.length === 0 && html`<p class="muted">请先在上方添加人数档位。</p>`}
+        ${b.intent?.trim() &&
+        html`<div class="plan-note small">
+          <span class="muted">用自己的话写的效果（规则能识别的行可以直接读成积木，其余的自己拼，或者在上方交给 AI 翻译）：</span>
+          <pre>${b.intent}</pre>
+          <button class="small" onClick=${() => setSeed({ key: Date.now(), normal: b.intent })}>读入规划时写的效果</button>
+        </div>`}
         <${RuleBlocks} attach="bond" rules=${b.rules ?? []} loose=${b.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${b.thresholds}
-          thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
+          thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} seed=${seed} />
       </section>
       <${DescSection} b=${b} view=${view} save=${save} />
       <section class="danger-zone">

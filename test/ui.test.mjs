@@ -114,15 +114,54 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     const todo = page.locator('.plan-todos > li', { hasText: '编辑“拉特兰”各档的效果' });
     await todo.getByRole('button', { name: '去做' }).click();
     await page.getByText('正在处理：编辑“拉特兰”各档的效果').waitFor();
+    // 描述也填入了“用自己的话写效果”，但默认跳到积木：不用 AI 也能按规则读成积木
     const ai = page.locator('section[data-section="ai"] textarea').first();
-    await ai.waitFor();
     assert.match(await ai.inputValue(), /3人：所有成员攻击力\+20%/);
+    const effects = page.locator('section[data-section="effects"]');
+    await effects.getByRole('button', { name: '读入规划时写的效果' }).click();
+    await effects.getByRole('button', { name: '读成积木' }).click();
+    await effects.getByText('读出 1 条效果').waitFor();
+    await effects.getByText('还有 1 行未识别').waitFor();
+    await effects.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
     await page.getByRole('button', { name: '返回待办' }).click();
+    // 已有效果：“编辑各档的效果”自动打勾
+    await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
     // 手动勾选一项
     await page.locator('.plan-todos > li', { hasText: '给“拉特兰”设置图标' }).locator('input[type=checkbox]').check();
-    await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
+    await page.getByRole('button', { name: /待办\s*5/ }).waitFor();
     const list = await t.api('GET', 'list?kind=bond');
     assert.ok(list.rows.some((x) => x.name === '拉特兰'));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('积木搜索：按文字和近义词查找，跨类别显示，点击即可添加；清空后恢复按类别浏览', { skip }, async () => {
+  const t = await open('block-search');
+  const { page } = t;
+  try {
+    await newProject(page, '积木搜索');
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    await page.getByRole('button', { name: '删除这个新盟约' }).waitFor();
+    const blocks = page.locator('section[data-section="effects"] .bk-editor');
+    const search = blocks.getByLabel('搜索积木');
+    const results = blocks.getByRole('region', { name: '搜索结果' });
+    // 近义词：“钱”找到资金类积木，“开局”找到“战斗开始时”
+    await search.fill('钱');
+    await results.locator('.blk', { hasText: '资金' }).first().waitFor();
+    assert.equal(await blocks.locator('.bk-tabs').count(), 0);
+    await search.fill('开局');
+    await results.locator('.bk-group-title', { hasText: '当…时' }).waitFor();
+    await results.locator('.blk', { hasText: '战斗开始时' }).click();
+    await blocks.locator('.bk-stack').first().waitFor();
+    // 多个词同时满足；找不到时说明
+    await search.fill('开启 技能');
+    await results.locator('.blk', { hasText: '开启技能时' }).first().waitFor();
+    await search.fill('没有这种积木');
+    await results.getByText('没有找到符合“没有这种积木”的积木').waitFor();
+    await search.press('Escape');
+    await blocks.locator('.bk-tabs').waitFor();
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();

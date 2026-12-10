@@ -66,8 +66,17 @@ export function parseLine(raw, ctx) {
   }
   if (!s) return null;
 
+  // 作者的写法“3人：…”“6 人时：…”：与官方的“<在场N名…干员>”相同，表示该档的效果
+  let tier = null;
+  const tierHead = /^(\d{1,3})\s*(?:人|名)(?:档|时)?\s*[：:]\s*/.exec(s);
+  if (tierHead) {
+    tier = ctx.tierOf?.(Number(tierHead[1])) ?? null;
+    if (!tier) return null;
+    s = s.slice(tierHead[0].length);
+  }
+
   // ---- 开头的标签：整行共用 ----
-  const head = { when: null, tier: null, conds: [] };
+  const head = { when: null, tier, conds: [] };
   for (let m; (m = /^<([^<>]+)>/.exec(s)); s = s.slice(m[0].length)) {
     const tag = m[1];
     let t;
@@ -144,6 +153,7 @@ function sentence(s0, head, ctx) {
       take(/^首次开启技能时，?/, () => ((event = { t: 'skillStart', who: 'self' }), conds.push({ t: 'first', per: 'battle' }))) ||
       take(/^(?:每次)?开启技能时，?/, () => (event = { t: 'skillStart', who: 'self' })) ||
       take(/^部署时，?/, () => (event = { t: 'deploy', who: 'self' })) ||
+      take(/^战斗开始时，?/, () => (event = { t: 'battleStart' })) ||
       take(/^自身被击倒时，?/, () => (event = { t: 'death', who: 'self' })) ||
       take(/^首次击倒敌人时，?/, () => ((event = { t: 'kill', who: 'self' }), conds.push({ t: 'first', per: 'battle' }))) ||
       take(/^每击倒一名敌人，?/, () => (event = { t: 'kill', who: 'self' })) ||
@@ -217,6 +227,14 @@ function actions(s, { side, bond, bonds, value, notes, ctx }) {
   if ((m = /^所有干员(.+)$/.exec(s))) {
     const got = statSteps(m[1], 'allies', (n) => ({ n }));
     if (got) return got;
+  }
+  // 盟约中的写法：“所有成员”“本盟约干员”“【本盟约名】干员”指本盟约的干员
+  if (ctx.attach === 'bond' || ctx.attach === 'addon') {
+    const own = /^(?:所有|全体)?(?:成员|盟约成员|本盟约干员)(.+)$/.exec(s) ?? (ctx.thisBond ? /^【([^】]+)】干员(.+)$/.exec(s) : null);
+    if (own && (own.length === 2 || own[1] === ctx.thisBond)) {
+      const got = statSteps(own[own.length - 1], 'members', (n) => ({ n }));
+      if (got) return got;
+    }
   }
   {
     const got = statSteps(s, 'self', (n) => ({ n }));

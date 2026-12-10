@@ -1,17 +1,17 @@
-name: 编辑器出问题了
-description: 编辑器打不开、导出失败、插件过不了原版检查、开房连不上、界面写错了等
+name: 编辑器问题
+description: 编辑器无法打开、导出失败、插件无法通过原版检查、开房连不上、界面文字错误等
 labels: [bug]
 body:
   - type: markdown
     attributes:
       value: |
-        谢谢反馈！提交前请确认这是**编辑器**的问题：别人做的插件的内容请找插件作者，原版本身的问题请报到原版仓库（见[支持范围](https://github.com/candicez03/Stronghold-Protocol-Editor#维护者和支持范围)）。
-        请不要贴出你的真名、邮箱、电脑上的用户名路径和开房链接。
+        提交前请确认问题出在编辑器本身。他人制作的插件内容请联系插件作者，原版本身的问题请报告到原版仓库，详见[反馈渠道](https://github.com/candicez03/Stronghold-Protocol-Editor#反馈)。
+        请勿贴出真实姓名、邮箱、包含用户名的本机路径和开房链接。
   - type: input
     id: editor
     attributes:
       label: 编辑器版本
-      description: 打开工程后，右边空白处下方写着「编辑器版本 …」；测试版形如 0.0.0-dev.12
+      description: 打开工程后，欢迎页底部显示“编辑器版本 …”。开发版形如 0.0.0-dev.12
       placeholder: 0.0.0-dev.12
     validations:
       required: true
@@ -19,14 +19,14 @@ body:
     id: original
     attributes:
       label: 原版版本和游戏版本
-      description: 原版的版本号（例如 0.4.2）和工程用的游戏版本（例如 第三期下半）
+      description: 原版的版本号（例如 0.4.2）和工程使用的游戏版本（例如第三期下半）
       placeholder: 0.4.2，第三期下半
     validations:
       required: true
   - type: dropdown
     id: os
     attributes:
-      label: 系统
+      label: 操作系统
       options:
         - macOS（Apple 芯片）
         - macOS（Intel）
@@ -38,41 +38,41 @@ body:
   - type: dropdown
     id: area
     attributes:
-      label: 哪一部分
+      label: 相关功能
       multiple: true
       options:
-        - 安装、打开编辑器
+        - 安装和启动编辑器
         - 选择或下载原版
-        - 改数值、改描述
-        - 新建盟约、召唤物
-        - 导出、原版检查
+        - 修改数值和描述
+        - 新建盟约和召唤物
+        - 导出和原版检查
         - 启动游戏、美术和音频
         - 开房（局域网、Cloudflare、frp）
-        - 朋友的建议页（/editor/）
+        - 朋友建议页（/editor/）
         - AI 辅助
         - 插件管理
         - 其他
   - type: textarea
     id: steps
     attributes:
-      label: 怎么重现
-      description: 一步一步写你做了什么
+      label: 复现步骤
+      description: 按顺序写出操作步骤
       placeholder: |
-        1. 新建盟约「拉特兰」
-        2. 6 人档加「战斗开始时出现召唤物」
-        3. 点「导出到游戏」
+        1. 新建盟约“拉特兰”
+        2. 在 6 人档添加“战斗开始时”+“场上出现召唤物”
+        3. 点击“导出到游戏”
     validations:
       required: true
   - type: textarea
     id: result
     attributes:
-      label: 结果和你期望的
-      description: 实际发生了什么，你本来以为会怎样。有报错就把报错文字原样贴上；截图可以直接拖进来
+      label: 实际结果和预期结果
+      description: 写明实际发生了什么，以及预期应该怎样。有报错时请原样贴出报错文字，截图可以直接拖入
     validations:
       required: true
   - type: textarea
     id: log
     attributes:
       label: 日志（可选）
-      description: 启动游戏、开房的问题，可以把「原版…」或「开房」面板里的日志贴上来。贴之前删掉里面的链接和你的用户名路径
+      description: 启动游戏或开房的问题，可以贴出“原版…”或“开房”面板中的日志。贴出前请删除其中的链接和包含用户名的路径
       render: text

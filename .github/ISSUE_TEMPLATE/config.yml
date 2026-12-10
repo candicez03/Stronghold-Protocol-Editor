@@ -1,11 +1,11 @@
 blank_issues_enabled: false
 contact_links:
-  - name: 安全漏洞（不要公开提）
+  - name: 安全漏洞（请勿公开提交）
     url: https://github.com/candicez03/Stronghold-Protocol-Editor/security/advisories/new
-    about: 开房入口、朋友的建议页、编辑器接口的安全问题，请在这里私下报告。
-  - name: 别人用编辑器做的插件有问题
-    url: https://github.com/candicez03/Stronghold-Protocol-Editor#维护者和支持范围
-    about: 插件的内容、数值和平衡由插件作者维护。插件文件夹里的 README.md 写了作者和反馈地址。
-  - name: 原版游戏本身的问题（不装插件也能重现）
+    about: 开房入口、朋友建议页、编辑器接口的安全问题，请在此私下报告。
+  - name: 他人用编辑器制作的插件
+    url: https://github.com/candicez03/Stronghold-Protocol-Editor#反馈
+    about: 插件的内容、数值和平衡由插件作者维护。作者和反馈地址见插件文件夹中的 README.md。
+  - name: 原版游戏本身的问题（不装插件也能复现）
     url: https://github.com/sganggs/Stronghold-Protocol/issues
-    about: 请按原版的「设置 → 问题反馈」附上诊断信息。和编辑器有关的问题不要报到那里。
+    about: 请按原版“设置 → 问题反馈”中的说明附上诊断信息。与编辑器有关的问题请勿报告到原版仓库。

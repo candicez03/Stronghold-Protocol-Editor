@@ -1,9 +1,9 @@
-## 改了什么
+## 改动内容
 
-## 怎么测的
+## 测试方式
 
 ## 检查
 
-- [ ] 标题能直接当提交信息：`feat: …`、`fix(bonds): …` 这类格式；发版 PR 写 `Release vX.Y.Z`
-- [ ] 用户能感知的改动（feat / fix）已写进 CHANGELOG.md 的 `[Unreleased]`
-- [ ] 没有提交游戏素材、原版代码、密钥或本机路径
+- [ ] 标题可以直接作为提交信息，格式如 `feat: …`、`fix(bonds): …`；发版 PR 标题为 `Release vX.Y.Z`
+- [ ] 用户可感知的改动（feat、fix）已写入 CHANGELOG.md 的 `[Unreleased]`
+- [ ] 未提交游戏素材、原版代码、密钥或本机路径

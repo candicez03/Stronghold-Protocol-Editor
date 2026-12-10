@@ -6,7 +6,13 @@
 
 在 [Releases](https://github.com/candicez03/Stronghold-Protocol-Editor/releases) 下载安装包（macOS 是 `.dmg`，Windows 是 `.exe`）。安装包没有买开发者证书签名，系统第一次会拦一下：
 
-- **macOS**：把应用拖进「应用程序」后打开。提示「无法验证开发者」时点「完成」，再打开「系统设置 → 隐私与安全性」，在页面下方点「仍要打开」，输入开机密码。
+- **macOS**：把应用拖进「应用程序」。直接打开会提示「已损坏，无法打开」或者「无法验证开发者」（文件没有坏，是没经过苹果公证）。打开「终端」（「应用程序 → 实用工具」里），粘贴这一行按回车：
+
+  ```sh
+  xattr -dr com.apple.quarantine "/Applications/Stronghold Protocol Editor.app" && open "/Applications/Stronghold Protocol Editor.app"
+  ```
+
+  以后双击就能打开。每次下载新版本覆盖安装以后，要再运行一次。
 - **Windows**：出现「Windows 已保护你的电脑」时点「更多信息 → 仍要运行」。安装时可以改安装位置。
 
 第一次打开要告诉编辑器原版在哪：

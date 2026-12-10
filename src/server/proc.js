@@ -32,11 +32,14 @@ export function readLines(child, onLine) {
       const parts = (rest + d).split(/\r?\n|\r/);
       rest = parts.pop() ?? '';
       for (const line of parts) {
+        // 去掉终端颜色码（ESC 开头，故意写在正则里）
+        // eslint-disable-next-line no-control-regex
         const clean = line.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
         if (clean.trim()) onLine(clean);
       }
     });
     stream.on('end', () => {
+      // eslint-disable-next-line no-control-regex
       if (rest.trim()) onLine(rest.replace(/\x1b\[[0-9;]*[A-Za-z]/g, ''));
       rest = '';
     });

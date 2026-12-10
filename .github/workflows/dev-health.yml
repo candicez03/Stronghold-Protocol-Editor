@@ -1,0 +1,48 @@
+name: Dev health
+
+# dev 的 PR 检查通过就自动合并。两个 PR 各自通过、合在一起才出问题时，合并后 dev 上的 CI 会挂：
+# 这时开一个 issue（标签 dev-red）提醒；dev 的 CI 又通过了就在 issue 里说一声并关掉。
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [dev]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dev-health
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Report
+    # 只看推送到 dev 以后跑的 CI（PR 上的不算）；被新的一次取消的不算
+    if: github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+          TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          gh label create dev-red --color B60205 --description "dev 上的 CI 挂了" 2>/dev/null || true
+          open=$(gh issue list --label dev-red --state open --json number --jq '.[0].number // empty')
+          if [ "$CONCLUSION" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body "dev 的 CI 又通过了（${SHA:0:7}：$TITLE）：$RUN_URL"
+              gh issue close "$open"
+            fi
+            exit 0
+          fi
+          body=$(printf 'dev 上的 CI 没通过（结果：%s）。\n\n- 提交：%s（%s）\n- 运行记录：%s\n\n修好之前，新的 PR 合并进来也可能接着是红的。修复的 PR 合并、dev 的 CI 通过以后这个 issue 会自动关掉。' "$CONCLUSION" "${SHA:0:7}" "$TITLE" "$RUN_URL")
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --body "$body"
+          else
+            gh issue create --title "dev 的 CI 挂了" --label dev-red --body "$body"
+          fi

@@ -30,7 +30,9 @@
     "smoke": "node scripts/smoke-app.mjs",
     "release:prepare": "node scripts/release.mjs prepare",
     "fetch-node": "node scripts/fetch-node.mjs",
-    "dist": "node scripts/fetch-node.mjs && electron-builder --publish never"
+    "dist": "node scripts/fetch-node.mjs && electron-builder --publish never",
+    "lint": "eslint .",
+    "test:ci": "node scripts/test-guard.mjs run"
   },
   "dependencies": {
     "htm": "^3.1.1",
@@ -38,8 +40,11 @@
     "yauzl": "3.4.0"
   },
   "devDependencies": {
+    "@eslint/js": "9.39.5",
     "electron": "^45.6.1",
     "electron-builder": "^26.18.0",
+    "eslint": "9.39.5",
+    "globals": "17.15.0",
     "playwright": "^1.57.0"
   },
   "main": "electron/main.js",

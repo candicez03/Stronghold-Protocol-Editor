@@ -1,6 +1,6 @@
 // AI 兜底：规则解析认不出的说明行，交给 AI 翻译成积木（规则 IR）。
 // 给 AI 的规则背景完全由词表生成，和编辑器能拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
-import { ATTACH, WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
+import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });

@@ -40,7 +40,9 @@ export class GuestError extends Error {
 export function cleanText(value, max) {
   return String(value ?? '')
     .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f​-‏‪-‮⁦-⁩]/g, '')
+    // 控制字符、零宽字符和方向控制符（故意写在正则里）
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
     .slice(0, max);
 }

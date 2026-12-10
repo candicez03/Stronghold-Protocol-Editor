@@ -3,8 +3,8 @@ name: CI
 on:
   # 所有 PR 都检查：叠在别的功能分支上的 PR 也一样（见 CONTRIBUTING.md「叠起来的 PR」）
   pull_request:
-    # edited：改了 PR 标题或目标分支也要重新检查
-    types: [opened, synchronize, reopened, edited]
+    # edited：改了 PR 标题或目标分支也要重新检查；labeled / unlabeled：维护者加了「允许…」标签（scripts/test-guard.mjs）
+    types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [dev, main]
 
@@ -37,8 +37,75 @@ jobs:
           BASE_REPO: ${{ github.repository }}
           PR_TITLE: ${{ github.event.pull_request.title }}
 
+  # dev 的 PR 检查通过就自动合并（CONTRIBUTING.md「自动合并」），下面这些就是合并前的全部关卡。
+
+  # 静态检查：ESLint（拼错的变量名、没用到的变量……）、不含游戏素材；PR 还要过测试关卡的改动检查：
+  # 不许删测试、不许新加 .only / 跳过，改测试规则本身要维护者加标签
+  static:
+    name: Static checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - name: ESLint
+        run: npx eslint .
+      - name: 不含游戏素材
+        run: npm run check
+      - name: 测试关卡（改动）
+        if: github.event_name == 'pull_request'
+        run: node scripts/test-guard.mjs diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          OWNER: ${{ github.repository_owner }}
+          GH_TOKEN: ${{ github.token }}
+
+  # 改到打包相关的文件时，PR 上也打一次安装包并冒烟测试（平时只在合并进 dev 以后打）
+  changes:
+    name: Changed files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      desktop: ${{ steps.diff.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          files=$(git diff --name-only "$(git merge-base "origin/$BASE_REF" HEAD)" HEAD)
+          echo "$files"
+          if echo "$files" | grep -Eq '^(electron/|package\.json$|package-lock\.json$|scripts/(fetch-node|smoke-app|start-desktop)\.mjs$|src/server/runtime\.js$|\.github/workflows/build\.yml$)'; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  desktop:
+    name: Desktop build
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    uses: ./.github/workflows/build.yml
+
   # 测试在三个系统上都跑：Windows 的路径、子进程、换行和 macOS 的差别只有在那上面才测得出来。
   # 原版放在带中文和空格的路径里（很多人的用户名是中文）。
+  # 所有测试（单元、界面、联网、接原版的集成）一次跑完，由 scripts/test-guard.mjs 把关：
+  # 一个都不许失败、不许跳过（没装 Chrome、没下到原版都算失败）；Linux 上还要过覆盖率下限。
   tests:
     name: Tests (${{ matrix.name }})
     strategy:
@@ -67,11 +134,7 @@ jobs:
       - run: npm ci
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      # 单元测试、界面测试（用机器上装好的 Chrome）、真实网络测试（真的 cloudflared、frpc、frps）
-      - run: npm test
-        env:
-          SP_NET_TESTS: '1'
-      # 集成测试：导出的插件要能通过原版自己的检查器。原版只下载到临时目录，不进仓库
+      # 集成测试要用原版：导出的插件要能通过原版自己的检查器。原版只下载到临时目录，不进仓库
       - name: 准备原版
         run: |
           tag=$(node --input-type=module -e "const { ORIGINAL } = await import('./src/server/original.js'); console.log(ORIGINAL.tag)")
@@ -79,23 +142,22 @@ jobs:
           git clone --quiet --depth 1 --branch "$tag" https://github.com/sganggs/Stronghold-Protocol.git "$dir"
           npm ci --omit=dev --prefix "$dir"
           echo "SP_GAME_DIR=$dir" >> "$GITHUB_ENV"
-      - name: 集成测试（含界面的完整流程）
-        run: npm run test:integration
+      # 单元测试、界面测试（用机器上装好的 Chrome）、真实网络测试（真的 cloudflared、frpc、frps）、集成测试
+      - name: 全部测试（测试关卡）
+        run: node scripts/test-guard.mjs run ${{ runner.os == 'Linux' && '--coverage' || '' }}
+        env:
+          SP_NET_TESTS: '1'
 
-  # 分支规则要求的检查：素材检查 + 三个系统的测试都通过
+  # 分支规则要求的检查：静态检查、三个系统的测试都通过；改到打包时安装包也要打得出来、冒烟测试通过
   checks:
     name: Checks
     if: always()
-    needs: tests
+    needs: [static, tests, desktop]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - name: 不含游戏素材
-        run: npm run check
-      - name: 三个系统的测试都通过
+      - name: 关卡都通过
         run: |
-          echo "tests: ${{ needs.tests.result }}"
+          echo "static: ${{ needs.static.result }}  tests: ${{ needs.tests.result }}  desktop: ${{ needs.desktop.result }}"
+          test "${{ needs.static.result }}" = success
           test "${{ needs.tests.result }}" = success
+          case "${{ needs.desktop.result }}" in success|skipped) ;; *) exit 1 ;; esac

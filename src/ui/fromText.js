@@ -4,7 +4,7 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { copyText, AiSettings } from './ai.js';
+import { copyText, AiSettings, Discuss, fixRequest } from './ai.js';
 import { parseText, mergeElite } from './core/rules/parse.js';
 import { ruleText, checkRule } from './core/rules/ir.js';
 
@@ -56,6 +56,8 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
   const [copied, setCopied] = useState(false);
   const [reply, setReply] = useState('');
   const [bad, setBad] = useState(null); // AI 回答没法用时：{ text, reply }
+  // 跟 AI 的讨论：{ thread, discussion, sent（交给 AI 的那几行，接着说时还是这几行）, problems }
+  const [talk, setTalk] = useState(null);
   const box = useRef(null);
   useEffect(() => { api.aiSettings().then(setSettings).catch(() => {}); }, []);
   useEffect(() => {
@@ -78,6 +80,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
       return { rule, from, on: !c.problems.length, ...c };
     });
     setFound({ rows, rest: got.rest, unsupported: [], notes: got.notes });
+    setTalk(null);
   };
 
   // 交给 AI 的行：没认出来的那些；直接整段交给 AI 时是写的每一行
@@ -95,9 +98,17 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     setFound(base);
     setPkg(null);
     setReply('');
+    setTalk(null);
     return base;
   };
-  const takeAi = (out, base = found) => {
+  // AI 的回答：只说话时记进讨论；给了结果时换掉上一版 AI 读出来的（接着讨论时 base 已经去掉了上一版）
+  const takeAi = (out, base = found, sent = base?.rest ?? []) => {
+    if (out.thread) setTalk({ thread: out.thread, discussion: out.discussion ?? [], sent, problems: out.error ? [out.error] : [] });
+    if (out.talk) {
+      setPkg(null);
+      setReply('');
+      return;
+    }
     if (!out.ok) {
       setBad({ text: out.error, reply: out.reply });
       return;
@@ -137,6 +148,14 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     setTimeout(async () => setCopied(await copyText(out.package, box.current?.querySelector('textarea.ai-package'))), 0);
   });
   const checkPasted = () => run('check', async () => takeAi(await api.aiBlocksReply(input(), reply)));
+  // 接着讨论：还是那几行，带上之前的讨论
+  const followBase = () => ({ ...found, rows: found.rows.filter((r) => r.from !== 'ai'), rest: talk.sent, unsupported: [], notes: [] });
+  const talkInput = (feedback, extra = {}) => ({ ...aiInput, attach, lines: talk.sent, thread: talk.thread, feedback, ...extra });
+  const followed = (out) => {
+    setBad(null);
+    takeAi(out, followBase(), talk.sent);
+  };
+  const aiProblems = [...(talk?.problems ?? []), ...(found?.rows ?? []).filter((r) => r.from === 'ai').flatMap((r) => r.problems)];
 
   const picked = found?.rows.filter((r) => r.on) ?? [];
   const add = () => {
@@ -151,7 +170,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
       <strong>从文字读积木，或者交给 AI</strong>
       <button class="ghost small" onClick=${onClose} aria-label="关掉">关掉</button>
     </div>
-    <p class="muted small">一行一条效果。照官方说明的写法认得最准（例如「&lt;休整期结束时&gt;使已激活的【炎】层数+4」），点「读成积木」；用自己的话写的，可以整段交给 AI（「直接让 AI 翻译」，或者「复制任务包」贴给任意聊天 AI 再把回答粘贴回来）。读出来的先列在下面，勾上的才放上画布。</p>
+    <p class="muted small">一行一条效果。照官方说明的写法认得最准（例如「${'<休整期结束时>使已激活的【炎】层数+4'}」），点「读成积木」；用自己的话写的，可以整段交给 AI（「直接让 AI 翻译」，或者「复制任务包」贴给任意聊天 AI 再把回答粘贴回来）。读出来的先列在下面，勾上的才放上画布。</p>
     ${hasElite
       ? html`<div class="bk-fromtext-two">
           <label>普通<textarea rows="4" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)}></textarea></label>
@@ -198,11 +217,15 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
             <textarea rows="5" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
             <div class="actions"><button class="primary" onClick=${checkPasted} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '读 AI 的回答'}</button></div>
           </div>`}
-          ${bad && html`<div class="error-box small">
-            <strong>AI 的回答用不了：</strong>${bad.text}
-            ${bad.reply && html`<details><summary>AI 的原话</summary><pre class="log">${bad.reply}</pre></details>`}
-          </div>`}
         </div>`}
+        ${bad && html`<div class="error-box small">
+          <strong>AI 的回答用不了：</strong>${bad.text}
+          ${bad.reply && html`<details><summary>AI 的原话</summary><pre class="log">${bad.reply}</pre></details>`}
+        </div>`}
+        ${talk && html`<${Discuss} key=${talk.thread.length} log=${talk.discussion} prefill=${fixRequest([...new Set(aiProblems)], '结果')} ready=${!!ready} model=${settings?.model} what="结果"
+          ask=${async (feedback) => followed(await api.aiBlocksRun(talkInput(feedback)))}
+          copy=${async (feedback, full) => (await api.aiBlocksTask(talkInput(feedback, { full }))).package}
+          paste=${async (feedback, text) => followed(await api.aiBlocksReply(talkInput(feedback), text))} />`}
         <div class="actions">
           <button class="primary" onClick=${add} disabled=${!picked.length || !!busy}>${picked.length ? `把勾上的 ${picked.length} 条放上画布` : '没有勾上的效果'}</button>
           ${seed?.adopt && picked.length > 0 && html`<span class="muted small">${seed.adopt}</span>`}

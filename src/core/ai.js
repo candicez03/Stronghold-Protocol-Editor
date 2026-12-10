@@ -183,7 +183,7 @@ export function parseReply(text) {
   if (!s.trim()) return { error: '回复是空的。' };
   const fenced = [...s.matchAll(/```(?:json)?\s*([\s\S]*?)```/gi)].map((m) => m[1].trim()).filter((x) => x.startsWith('{'));
   const candidates = fenced.length ? fenced : s.includes('{') ? [s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)] : [];
-  if (!candidates.length) return { error: '回复里找不到 JSON。请让 AI 按任务包最后的格式回答，或者把整段回复都粘贴进来。' };
+  if (!candidates.length) return { error: '回复里找不到 JSON。请让 AI 按任务包最后的格式回答，或者把整段回复都粘贴进来。', noJson: true };
   for (const c of candidates) {
     try {
       const data = JSON.parse(c);
@@ -193,6 +193,117 @@ export function parseReply(text) {
     }
   }
   return { error: '回复里的 JSON 格式不对（可能被截断了）。请让 AI 重新回答，只回答一个完整的 JSON。' };
+}
+
+// ---- 反复讨论 ----
+// 一次讨论（thread）：AI 的第一个回答之后，作者的意见和 AI 的回答一来一回：[AI, 作者, AI, 作者, AI …]。
+// 第一条「作者」消息（任务包）不存：每次按工程现在的样子重新生成。作者的消息只存原话，发出去时再套上 followupText。
+
+export const THREAD_LIMITS = Object.freeze({ messages: 13, replyMax: 20_000, feedbackMax: 2000, proseMax: 2000 });
+
+/** AI 回答里 JSON 以外的话（讨论记录里显示）。 */
+export function replyProse(text) {
+  const s = String(text ?? '');
+  let out = s.replace(/```[\s\S]*?(```|$)/g, ' ');
+  if (out === s && s.includes('{') && s.lastIndexOf('}') > s.indexOf('{')) out = s.slice(0, s.indexOf('{')) + s.slice(s.lastIndexOf('}') + 1);
+  return out.replace(/\n{3,}/g, '\n\n').trim().slice(0, THREAD_LIMITS.proseMax);
+}
+
+/** 回答里有没有 JSON（有就当成一版方案，没有就只是说话）。 */
+export const replyHasJson = (text) => !parseReply(text).noJson;
+
+/**
+ * 浏览器传回来的讨论：只留 AI / 作者两种消息，要从 AI 开始、一来一回，太长的截掉。不对时返回 null。
+ * @returns {{ role: 'assistant'|'user', content: string }[] | null}
+ */
+export function cleanThread(v) {
+  if (!Array.isArray(v) || !v.length) return null;
+  const t = [];
+  for (const [i, m] of v.entries()) {
+    const role = i % 2 === 0 ? 'assistant' : 'user';
+    if (!m || m.role !== role || typeof m.content !== 'string') return null;
+    t.push({ role, content: m.content.slice(0, role === 'assistant' ? THREAD_LIMITS.replyMax : THREAD_LIMITS.feedbackMax) });
+  }
+  return trimThread(t);
+}
+
+/** 讨论太长时留下 AI 的第一个回答和最近几轮（中间整轮去掉，保持一来一回）。 */
+export function trimThread(t) {
+  if (t.length <= THREAD_LIMITS.messages) return t;
+  let tail = t.slice(-(THREAD_LIMITS.messages - 1));
+  if (tail[0].role !== 'user') tail = tail.slice(1);
+  return [t[0], ...tail];
+}
+
+/** 接上一来一回：作者这次的意见（可以没有，第一次回答时）和 AI 的回答。 */
+export function extendThread(thread, feedback, reply) {
+  return trimThread([
+    ...(thread ?? []),
+    ...(feedback ? [{ role: 'user', content: String(feedback).slice(0, THREAD_LIMITS.feedbackMax) }] : []),
+    { role: 'assistant', content: String(reply ?? '').slice(0, THREAD_LIMITS.replyMax) },
+  ]);
+}
+
+/** 讨论记录（界面显示）：作者的原话，AI 说的话和有没有给出方案。 */
+export function threadView(t) {
+  return (t ?? []).map((m) => (m.role === 'user'
+    ? { who: 'me', text: m.content }
+    : { who: 'ai', text: replyProse(m.content), plan: replyHasJson(m.content) }));
+}
+
+const FORMAT_HINT = {
+  bond: '一个 ```json 代码块，包含 summary、effects、summons、unsupported、balance，effects 是完整的效果清单',
+  blocks: '一个 ```json 代码块，包含 rules 和 unsupported，rules 是所有行完整的翻译',
+};
+
+/**
+ * 作者的一条意见，接着上一版说（发给 AI 的样子）。
+ * @param {string} feedback 作者的原话
+ * @param {{ kind: 'bond'|'blocks', last?: string }} o last：AI 最近一次给了结果的回答
+ */
+export function followupText(feedback, { kind, last = '' }) {
+  const got = last ? parseReply(last) : { noJson: true };
+  const prev = 'data' in got
+    ? ['上一版（你最近给的结果）：', '```json', JSON.stringify(got.data, null, 1).slice(0, THREAD_LIMITS.replyMax), '```', '']
+    : [];
+  return [
+    '## 作者的意见（接着上面说）',
+    '',
+    ...prev,
+    '作者说：',
+    '"""',
+    String(feedback ?? '').slice(0, THREAD_LIMITS.feedbackMax),
+    '"""',
+    '',
+    '如果作者在提问或者想先商量，用几句话直接回答，不用写 JSON。',
+    `如果要改，按规则里的格式回答改好以后的**完整**结果：${FORMAT_HINT[kind] ?? FORMAT_HINT.bond}，不要只写改了的部分；代码块外面可以用一两句话说明改了什么。`,
+  ].join('\n');
+}
+
+/**
+ * 直接调用接口时的消息：任务，然后是整段讨论，最后是作者这次的意见（规则背景放在 system 里）。
+ */
+export function threadMessages(task, thread, feedback, kind) {
+  const msgs = [{ role: 'user', content: task }];
+  let last = '';
+  for (const m of thread) {
+    if (m.role === 'assistant') {
+      msgs.push({ role: 'assistant', content: m.content });
+      // 「上一版」是最近一次给了结果的回答（AI 中间可能只说了话）
+      if (replyHasJson(m.content)) last = m.content;
+    } else msgs.push({ role: 'user', content: followupText(m.content, { kind, last }) });
+  }
+  msgs.push({ role: 'user', content: followupText(feedback, { kind, last }) });
+  return msgs;
+}
+
+/** 复制给聊天 AI 的追问；full：开了新对话时用，前面带上规则背景、任务和之前说过的意见。 */
+export function followupPackage({ doc, task, thread, feedback, kind, full = false }) {
+  const last = [...thread].reverse().find((m) => m.role === 'assistant' && replyHasJson(m.content))?.content ?? '';
+  const now = followupText(feedback, { kind, last });
+  if (!full) return `${now}\n`;
+  const said = thread.filter((m) => m.role === 'user').map((m) => `- ${m.content.replace(/\s+/g, ' ')}`);
+  return [doc, '', task, '', ...(said.length ? ['## 之前作者说过的意见', '', ...said, ''] : []), now, ''].join('\n');
 }
 
 const strList = (v, max = AI_LIMITS.notes) =>

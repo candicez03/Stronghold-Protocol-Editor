@@ -20,7 +20,8 @@ import { Room, RoomError } from './room.js';
 import { GuestDesk, GuestError } from './guest.js';
 import { PluginShelf, PluginError } from './plugins.js';
 import { chatComplete, checkBaseUrl, AiError } from './ai.js';
-import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS } from '../core/ai.js';
+import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
+  THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
@@ -823,20 +824,69 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return bond;
   }
 
-  /** 检查 AI 的回答；没问题就放进待批准区。 */
-  function addProposal(project, bond, reply, meta) {
+  const proposalRows = (p) => (p.proposals ?? []).map((x) => proposalView(p, x)).reverse();
+
+  /**
+   * 检查 AI 的回答；没问题就放进待批准区。回答里没有 JSON 时当成 AI 在说话（讨论接着往下走）。
+   * @param {{ thread?: any[]|null, feedback?: string, replaces?: string|null }} talk
+   *   thread：之前的讨论；feedback：作者这次说的话；replaces：接着哪条待批准的方案说（成了新方案时，旧的标成「已改成新方案」）
+   */
+  function addProposal(project, bond, reply, meta, { thread = null, feedback = '', replaces = null } = {}) {
+    const nextThread = extendThread(thread, feedback, reply);
+    const now = new Date().toISOString();
+    // 没成新方案：讨论记在原来的方案上（有的话），浏览器也拿一份，好接着说
+    const keepTalking = (extra) => {
+      let p = project;
+      if (replaces) {
+        p = { ...project, proposals: project.proposals.map((x) => (x.id === replaces ? { ...x, thread: nextThread } : x)), updatedAt: now };
+        store.save(p);
+      }
+      const rec = replaces ? p.proposals.find((x) => x.id === replaces) : null;
+      return { ok: false, problems: [], ...extra, thread: nextThread, discussion: threadView(nextThread), ...(rec ? { proposal: proposalView(p, rec), rows: proposalRows(p) } : {}) };
+    };
     const parsed = parseReply(reply);
-    if ('error' in parsed) return { ok: false, problems: [parsed.error] };
+    if ('error' in parsed) {
+      return parsed.noJson ? keepTalking({ talk: replyProse(reply) || String(reply).trim().slice(0, THREAD_LIMITS.proseMax) }) : keepTalking({ problems: [parsed.error] });
+    }
     const t = bondTables(project);
     // 别的盟约让哪些召唤物出场（这个盟约的效果会被方案替换，不算）
     const spawned = spawnedSummons({ ...project, bonds: (project.bonds ?? []).filter((b) => b.key !== bond.key) });
     const checkCtx = { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)), spawned };
     const { problems, proposal } = checkReply(parsed.data, { bond, summons: project.summons ?? [], checkCtx });
-    if (problems.length) return { ok: false, problems };
-    const record = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, status: 'pending', createdAt: new Date().toISOString(), ...meta, ...proposal };
-    const next = { ...project, proposals: trimProposals([...(project.proposals ?? []), record]), updatedAt: new Date().toISOString() };
+    if (problems.length) return keepTalking({ problems, said: replyProse(reply) });
+    const record = { id: `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, status: 'pending', createdAt: now, ...meta, ...proposal, thread: nextThread };
+    let list = [...(project.proposals ?? []), record];
+    if (replaces) list = list.map((x) => (x.id === replaces ? { ...x, status: 'replaced', decidedAt: now, replacedBy: record.id } : x));
+    const next = { ...project, proposals: trimProposals(list), updatedAt: now };
     store.save(next);
-    return { ok: true, proposal: proposalView(next, record) };
+    return { ok: true, proposal: proposalView(next, record), rows: proposalRows(next) };
+  }
+
+  /** 旧的方案没有存讨论：把方案本身写回成 AI 的回答，好接着说。 */
+  function planAsReply(rec, bond) {
+    const plan = {
+      summary: rec.summary ?? '',
+      effects: (rec.effects ?? []).map(({ id, tier, newSummon, ...e }) => ({ at: bond.thresholds[tier - 1], ...e, ...(newSummon ? { summon: newSummon } : {}) })),
+      summons: (rec.summons ?? []).map(({ ref, ...s }) => ({ id: ref, ...s })),
+      unsupported: rec.unsupported ?? [],
+      balance: rec.balance ?? [],
+    };
+    return `\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``;
+  }
+
+  /** 接着哪段讨论说：待批准的方案（id），或者浏览器手里的那段（AI 的回答没成方案时）。 */
+  function talkBase(project, body) {
+    const bond = findBond(project, String(body.key));
+    const feedback = String(body.feedback ?? '').trim().slice(0, THREAD_LIMITS.feedbackMax);
+    if (!feedback) throw new HttpError(400, '先写想跟 AI 说的话。');
+    if (body.id) {
+      const rec = (project.proposals ?? []).find((x) => x.id === body.id);
+      if (!rec || rec.status !== 'pending' || rec.kind === 'note' || rec.bondKey !== bond.key) throw new HttpError(404, '找不到这条待批准的方案，可能已经处理过了。');
+      return { bond, feedback, text: rec.text ?? bond.intent, thread: rec.thread?.length ? rec.thread : [{ role: 'assistant', content: planAsReply(rec, bond) }], replaces: rec.id };
+    }
+    const thread = cleanThread(body.thread);
+    if (!thread) throw new HttpError(400, '没有可以接着说的讨论。');
+    return { bond, feedback, text: bond.intent, thread, replaces: null };
   }
 
   function proposalView(project, p) {
@@ -861,6 +911,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       balance: p.balance,
       editorNotes: p.editorNotes,
       text: p.text ?? '',
+      // 讨论记录：作者说的话、AI 说的话（第一条是给出第一版方案的回答）
+      discussion: threadView(p.thread),
+      replacedBy: p.replacedBy ?? null,
     };
   }
 
@@ -1033,13 +1086,25 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       bonds: (id) => bondIds.has(id), chess: (id) => chessIds.has(id), tokens: ids(o.summons, 'key'),
       items: Object.fromEntries(o.items.map((x) => [x.id, x])),
     };
-    return { task: blocksTask(o), check };
+    // 接着讨论：之前的讨论（浏览器手里的）和作者这次说的话
+    let talk = null;
+    if (body.feedback != null) {
+      const feedback = String(body.feedback).trim().slice(0, THREAD_LIMITS.feedbackMax);
+      const thread = cleanThread(body.thread);
+      if (!feedback) throw new HttpError(400, '先写想跟 AI 说的话。');
+      if (!thread) throw new HttpError(400, '没有可以接着说的讨论。');
+      talk = { feedback, thread };
+    }
+    return { task: blocksTask(o), check, talk };
   }
 
-  function blocksAnswer(reply, check) {
+  /** AI 的回答：没有 JSON 时是在说话；有的话逐条检查。都带上接好的讨论，浏览器接着说时传回来。 */
+  function blocksAnswer(reply, check, talk = null) {
+    const thread = extendThread(talk?.thread, talk?.feedback, reply);
+    const more = { thread, discussion: threadView(thread), said: replyProse(reply) };
     const got = parseReply(reply);
-    if ('error' in got) return { ok: false, error: got.error };
-    return { ok: true, ...checkBlocksReply(got.data, check) };
+    if ('error' in got) return got.noJson ? { ok: false, talk: more.said || String(reply).trim().slice(0, THREAD_LIMITS.proseMax), ...more } : { ok: false, error: got.error, ...more };
+    return { ok: true, ...checkBlocksReply(got.data, check), ...more };
   }
 
   function aiKey() {
@@ -1327,29 +1392,59 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/ai/reply': (body) => {
       const project = requireProject();
+      // 带着作者的话：是接着讨论粘贴回来的回答
+      if (body.feedback) {
+        const base = talkBase(project, body);
+        const out = addProposal(project, base.bond, String(body.reply ?? ''), { source: 'paste', text: base.text }, base);
+        return { ...out, state: state() };
+      }
       const bond = findBond(project, String(body.key));
       const out = addProposal(project, bond, String(body.reply ?? ''), { source: 'paste', text: bond.intent });
       return { ...out, state: state() };
     },
-    'POST /api/ai/blocks/task': (body) => {
-      const { task } = blocksInput(body);
-      return { package: `${blocksDoc()}\n\n${task}\n` };
+    // 接着讨论：复制给聊天 AI 的追问（full：开了新对话时用的完整版）
+    'POST /api/ai/talk/task': (body) => {
+      const project = requireProject();
+      const base = talkBase(project, body);
+      const task = aiTask(project, base.bond, base.text);
+      return { package: followupPackage({ doc: rulesDoc(), task, thread: base.thread, feedback: base.feedback, kind: 'bond', full: !!body.full }) };
     },
-    'POST /api/ai/blocks/reply': (body) => {
-      const { check } = blocksInput(body);
-      return blocksAnswer(String(body.reply ?? ''), check);
-    },
-    'POST /api/ai/blocks/run': async (body) => {
-      const { task, check } = blocksInput(body);
+    'POST /api/ai/talk/run': async (body) => {
+      const project = requireProject();
+      const base = talkBase(project, body);
       const settings = config.ai ?? {};
       let reply;
       try {
-        reply = await chatComplete({ baseUrl: settings.baseUrl, model: settings.model, apiKey: aiKey(), system: blocksDoc(), user: task });
+        reply = await chatComplete({ baseUrl: settings.baseUrl, model: settings.model, apiKey: aiKey(), system: rulesDoc(),
+          messages: threadMessages(aiTask(project, base.bond, base.text), base.thread, base.feedback, 'bond') });
       } catch (err) {
         if (err instanceof AiError) throw new HttpError(400, err.message, { code: err.code });
         throw err;
       }
-      const out = blocksAnswer(reply, check);
+      const out = addProposal(requireProject(), base.bond, reply, { source: 'api', model: settings.model, text: base.text }, base);
+      return { ...out, reply: out.ok ? undefined : reply.slice(0, 20000), state: state() };
+    },
+    'POST /api/ai/blocks/task': (body) => {
+      const { task, talk } = blocksInput(body);
+      if (talk) return { package: followupPackage({ doc: blocksDoc(), task, thread: talk.thread, feedback: talk.feedback, kind: 'blocks', full: !!body.full }) };
+      return { package: `${blocksDoc()}\n\n${task}\n` };
+    },
+    'POST /api/ai/blocks/reply': (body) => {
+      const { check, talk } = blocksInput(body);
+      return blocksAnswer(String(body.reply ?? ''), check, talk);
+    },
+    'POST /api/ai/blocks/run': async (body) => {
+      const { task, check, talk } = blocksInput(body);
+      const settings = config.ai ?? {};
+      let reply;
+      try {
+        reply = await chatComplete({ baseUrl: settings.baseUrl, model: settings.model, apiKey: aiKey(), system: blocksDoc(),
+          ...(talk ? { messages: threadMessages(task, talk.thread, talk.feedback, 'blocks') } : { user: task }) });
+      } catch (err) {
+        if (err instanceof AiError) throw new HttpError(400, err.message, { code: err.code });
+        throw err;
+      }
+      const out = blocksAnswer(reply, check, talk);
       return { ...out, model: settings.model, reply: out.ok ? undefined : reply.slice(0, 20000) };
     },
     'POST /api/ai/run': async (body) => {

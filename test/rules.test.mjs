@@ -218,7 +218,7 @@ test('备战解释器：花费、层数里程碑、售价、购买价格', () =>
   assert.deepEqual(ctx.log, [['price', -1]], '只有本盟约干员便宜');
 });
 
-test('积木编辑：挪动作（同一层前后、进出「如果」块）、条件、拆块、套太深时不放', async () => {
+test('积木编辑：挪动作（同一层前后、进出“如果”块）、条件、拆块、套太深时不放', async () => {
   const E = await import('../src/core/rules/edit.js');
   const { normalizeRules } = await import('../src/core/rules/ir.js');
   let rules = [E.makeRule([], { when: 'always', step: E.makeStep('heal') })];
@@ -387,7 +387,7 @@ test('导出：交给通用解释器的规则里，召唤物的工程 key 换成
   assert.equal(rules[0].act.token, 's1', '不改原来的规则');
 });
 
-test('白话：「获得{value}资金」这类积木里受层数影响的数值，盟约写名字（几个盟约连着写），不写 id', async () => {
+test('白话：“获得{value}资金”这类积木里受层数影响的数值，盟约写名字（几个盟约连着写），不写 id', async () => {
   const { ruleText } = await import('../src/core/rules/ir.js');
   const names = { thisBond: '拉特兰', bond: (id) => ({ a1: '甲盟约', b1: '乙盟约' })[id] ?? id };
   const one = { id: 'r', when: { t: 'roundStart' }, if: [], do: [{ t: 'funds', value: { n: 2, layer: { add: 1, every: 3, bond: 'a1' } } }] };
@@ -397,7 +397,7 @@ test('白话：「获得{value}资金」这类积木里受层数影响的数值�
   assert.doesNotMatch(ruleText(two, names), /a1|b1/);
 });
 
-test('散积木（还没接「当…时」）：单独存在 loose 里，不生效、不进说明、不导出', async () => {
+test('散积木（还没接“当…时”）：单独存在 loose 里，不生效、不进说明、不导出', async () => {
   const { splitRules, isLoose } = await import('../src/core/rules/ir.js');
   const { normalizeBandAddon, setBandAddon } = await import('../src/core/bands.js');
   const { normalizeTrait } = await import('../src/core/traits.js');

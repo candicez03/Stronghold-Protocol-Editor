@@ -1,4 +1,4 @@
-// ESLint：只开「几乎一定是错」的规则（没定义的变量、没用到的变量、写错的比较……），不管代码风格。
+// ESLint：只开“几乎一定是错”的规则（没定义的变量、没用到的变量、写错的比较……），不管代码风格。
 // 浏览器代码（src/ui）在 Chrome 里跑，测试只点到一部分：拼错的变量名靠这里拦下。
 import js from '@eslint/js';
 import globals from 'globals';

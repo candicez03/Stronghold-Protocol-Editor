@@ -1,9 +1,9 @@
 name: CI
 
 on:
-  # 所有 PR 都检查：叠在别的功能分支上的 PR 也一样（见 CONTRIBUTING.md「叠起来的 PR」）
+  # 所有 PR 都检查：叠在别的功能分支上的 PR 也一样（见 CONTRIBUTING.md 的“堆叠 PR”）
   pull_request:
-    # edited：改了 PR 标题或目标分支也要重新检查；labeled / unlabeled：维护者加了「允许…」标签（scripts/test-guard.mjs）
+    # edited：改了 PR 标题或目标分支也要重新检查；labeled / unlabeled：维护者加了“允许…”标签（scripts/test-guard.mjs）
     types: [opened, synchronize, reopened, edited, labeled, unlabeled]
   push:
     branches: [dev, main]
@@ -37,7 +37,7 @@ jobs:
           BASE_REPO: ${{ github.repository }}
           PR_TITLE: ${{ github.event.pull_request.title }}
 
-  # dev 的 PR 检查通过就自动合并（CONTRIBUTING.md「自动合并」），下面这些就是合并前的全部关卡。
+  # dev 的 PR 检查通过就自动合并（CONTRIBUTING.md 的“自动合并”），下面这些就是合并前的全部关卡。
 
   # 静态检查：ESLint（拼错的变量名、没用到的变量……）、不含游戏素材；PR 还要过测试关卡的改动检查：
   # 不许删测试、不许新加 .only / 跳过，改测试规则本身要维护者加标签

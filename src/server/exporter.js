@@ -276,7 +276,7 @@ export function buildPlugin(project, install) {
   }
   if (permissions.size) manifest.permissions = ['sim.code', 'meta.code', 'data.add', 'data.patch', 'dsl', 'assets.add'].filter((p) => permissions.has(p));
   files['plugin.json'] = json(manifest);
-  files['README.md'] = pluginReadme(project, meta, label);
+  files['README.md'] = pluginReadme(project, meta, label, manifest.class === 'script');
   return { manifest, files, ops, problems, warnings, script: !!script || prep.length > 0 };
 }
 
@@ -345,8 +345,9 @@ export function otherGarrisons(install, current) {
  * @param {import('../core/project.js').Project} project
  * @param {ReturnType<typeof pluginMeta>} meta
  * @param {string} label 游戏版本的名字
+ * @param {boolean} scripted 插件带脚本：原版默认不运行，要告诉拿到插件的人怎么打开
  */
-function pluginReadme(project, meta, label) {
+function pluginReadme(project, meta, label, scripted) {
   const who = meta.authors.length ? meta.authors.join('、') : '（作者没有填写）';
   const contact = meta.homepage ? `请到 ${meta.homepage} 联系作者` : meta.authors.length ? '请联系上面的作者' : '请联系把插件发给你的人';
   return [
@@ -359,6 +360,22 @@ function pluginReadme(project, meta, label) {
     `- 许可证：${meta.license}`,
     ...(meta.homepage ? [`- 主页：${meta.homepage}`] : []),
     '',
+    '## 怎么装',
+    '',
+    '把整个文件夹放进原版的 `plugins/` 里，开房后在房间的「原版 / 插件」面板里选上它。插件改了以后替换文件夹就行，不用重启游戏。',
+    '',
+    ...(scripted
+      ? [
+          '这个插件带脚本（召唤物、寒风、弹药或者官方没有的效果组合），原版默认不运行脚本插件，房间里会选不上。下面三种办法任选一种：',
+          '',
+          `- 装一个 [Stronghold-Protocol-Editor](${EDITOR_REPO})，用它的「启动游戏」打开原版；`,
+          '- Windows：双击原版的 `scripts\\start-windows-sandbox.bat`；',
+          '- macOS、Linux：在原版文件夹里运行 `scripts/start.sh --scripts sandbox`。',
+          '',
+          '脚本在原版的沙箱里运行，读不了你电脑上的文件。',
+          '',
+        ]
+      : []),
     '## 有问题找谁',
     '',
     `这是非官方插件，由上面的作者自己维护。插件里的内容、数值和平衡有问题，${contact}。`,

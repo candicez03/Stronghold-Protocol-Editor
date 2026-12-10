@@ -30,7 +30,11 @@ before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-ui-test-'));
 });
 after(async () => {
-  await browser?.close();
+  // Chrome 偶尔关得很慢（机器忙的时候）：最多等 30 秒，别让整个文件卡到超时
+  let timer;
+  const slow = new Promise((r) => { timer = setTimeout(() => r('slow'), 30_000); });
+  if ((await Promise.race([browser?.close(), slow])) === 'slow') console.warn('Chrome 30 秒还没关掉，先继续');
+  clearTimeout(timer);
   if (tmp) fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 

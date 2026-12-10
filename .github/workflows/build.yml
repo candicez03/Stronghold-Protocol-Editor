@@ -12,9 +12,10 @@ on:
   workflow_call:
     inputs:
       version:
-        description: 正式版本号（x.y.z）
+        description: 正式版本号（x.y.z）；不填就是开发版（CI 在改到打包的 PR 上调用）
         type: string
-        required: true
+        required: false
+        default: ''
 
 permissions:
   contents: read

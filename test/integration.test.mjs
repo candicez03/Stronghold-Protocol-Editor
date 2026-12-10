@@ -1044,7 +1044,7 @@ test('打几个回合', async () => {
 });
 
 test('全干员：第三期里把只有别的期才有的干员放进自选（补自选资料）、把只有自选资料的干员加进商店，原版检查，对局里真的上场', { skip, timeout: 300_000 }, async () => {
-  const { shopSource, unitSource, diyAliases } = await import('../src/server/exporter.js');
+  const { shopSource, diyAliases } = await import('../src/server/exporter.js');
   const inst = await openInstall(GAME);
   const version = inst.versions.map((v) => v.id).find((id) => inst.table(id, 'config').version?.family === 'regulation') ?? inst.versions.at(-1).id;
   const chess = inst.table(version, 'chess');
@@ -1052,7 +1052,6 @@ test('全干员：第三期里把只有别的期才有的干员放进自选（�
   const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
   const pool = new Set(backups.diy.ownedPool);
   const sourceOf = shopSource(inst, version);
-  const unitOf = unitSource(inst, version);
   const summons = (f) => (f?.tokens?.length ?? 0) > 0 || (f?.skills ?? []).some((s) => s.overrideTokenKey) || (f?.talents ?? []).some((t) => t?.tokenKey);
   // 放进自选：这一期既不在商店、也没有自选资料，别的期商店里有、不召唤东西（例如隐现）
   const toDiy = ['char_498_inside', ...inst.versions.flatMap((v) => Object.values(inst.table(v.id, 'chess')).filter(isShopRecord).map((r) => r.charId))]

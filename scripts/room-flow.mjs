@@ -159,7 +159,6 @@ async function runCase(k, c) {
 
 async function window_(cl, k, c, shot) {
   const page = cl.page;
-  const store = (fn) => page.evaluate(fn);
   // 房间顶上的「原版」→ 插件面板 → 打开我们的插件
   await cl.click('button, .plugtag', '原版');
   await page.waitForSelector(`li[data-plugin="${c.pluginId}"] .plugrow__switch`, { timeout: 20000 });

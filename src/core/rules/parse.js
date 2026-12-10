@@ -35,7 +35,7 @@ export function cleanText(s) {
   return String(s ?? '')
     .replace(/<@[^>]*>|<\/>|<\$[^>]*>/g, '')
     .replace(/\([^()]*\{showtag_[^}]*\}[^()]*\)/g, '')
-    .replace(/[ 　]+/g, '')
+    .replace(/[ \u3000]+/g, '')
     .trim();
 }
 

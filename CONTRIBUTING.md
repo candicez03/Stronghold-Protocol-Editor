@@ -55,7 +55,38 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 
 功能分支里的提交怎么写都可以，合并时会压成一个。
 
-## 版本号
+## 自动合并
+
+进 `dev` 的 PR 检查一通过就自动合并，维护者不在的时候开发也不用停：
+
+- 维护者（和替维护者干活的 AI）开 PR 后马上打开自动合并：
+
+  ```sh
+  gh pr create --base dev …
+  gh pr merge <编号> --auto --squash --delete-branch
+  ```
+
+  也可以在 PR 页面点「Enable auto-merge」。还不想合并的 PR 开成草稿（draft），或者不打开自动合并。
+- 只有对仓库有写权限的人能打开自动合并：别人发来的 PR 照常由维护者看过再合并。
+- 合并前的关卡就是 CI 的 `PR rules` 和 `Checks`（见下面的 [CI](#ci) 和[测试关卡](#测试关卡)），所以测试必须拦得住问题：新功能、修 bug 都要带测试。
+- 不要求 PR「和 dev 同步」：两个 PR 各自通过、合在一起才出问题时，合并后 dev 上的 CI 会挂，`Dev health` 会开一个带 `dev-red` 标签的 issue；修好、dev 又通过以后自动关掉。
+- 自动合并用开 PR 的人自己的账号打开（不是在 workflow 里用 `GITHUB_TOKEN` 打开）：GitHub 不会为 `GITHUB_TOKEN` 做的合并触发后续 workflow，那样 dev 上的 CI、开发版安装包和 `Dev health` 都不会跑。
+
+### 测试关卡
+
+`scripts/test-guard.mjs` 管着测试本身，防止测试被悄悄放宽：
+
+| 关卡 | 什么时候算没通过 |
+|---|---|
+| 全部测试（`node scripts/test-guard.mjs run`） | 任何一个测试失败；任何一个测试被跳过（CI 里没装 Chrome、没下到原版、没开联网测试都算失败；只有 Cloudflare 这次没给隧道这种外部原因可以跳过）；有 `todo` |
+| 覆盖率（Linux 上 `run --coverage`） | 行 / 分支 / 函数覆盖率低于 `COVERAGE` 里的下限。只算在 Node 里跑的代码（服务端、core）；界面代码由界面测试和 ESLint 管。下限只往上调 |
+| 改动检查（PR 上 `diff`） | 删掉或改了标题的测试；新加 `.only`（永远不行）、写死的 `skip` / `todo` / `t.skip()`；改到测试规则本身（workflow、`CODEOWNERS`、关卡脚本、`release.mjs`、`github-settings.mjs`、ESLint 配置、`package.json` 的 `scripts`） |
+| ESLint（`npx eslint .`） | 没定义的变量、没用到的变量这类几乎一定是错的写法（不管代码风格） |
+
+确实要删测试、跳过测试或者改测试规则时，**维护者本人**在 PR 上加标签：`允许删测试` 或 `允许改测试规则`。关卡会查是谁加的标签，别人加的不算。这类 PR 改的是关卡本身，维护者看过再合并。
+
+替维护者自动干活的 AI（例如以后从 issue 自动修 bug）最好用单独的 GitHub 账号：它加的标签不会被当成维护者同意。
+
 
 `X.Y.Z`，遵循[语义化版本](https://semver.org/lang/zh-CN/)：
 
@@ -82,9 +113,10 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 
 | Workflow | 触发 | 内容 |
 |---|---|---|
-| `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则、素材检查；Linux、macOS、Windows 上各跑一遍全部测试（含界面测试、真实网络测试、用真的原版跑的集成测试）。分支规则要求的是汇总结果 `Checks` |
+| `CI` | 进 `dev` / `main` 的 PR，推送到 `dev` / `main` | PR 规则；静态检查（ESLint、素材检查、测试关卡的改动检查）；Linux、macOS、Windows 上各用测试关卡跑一遍全部测试（含界面测试、真实网络测试、用真的原版跑的集成测试；不许失败、不许跳过，Linux 上查覆盖率）；改到打包相关的文件时也打安装包、冒烟测试。分支规则要求的是 `PR rules` 和汇总结果 `Checks` |
 | `Build` | 推送到 `dev`（PR 合并进来时），或手动运行（可以选任意分支，PR 想先试安装包时用） | 打 macOS / Windows 测试安装包（版本号 `x.y.z-dev.N`），然后装上、启动、建工程、导出、启动游戏走一遍（冒烟测试），在这次运行的 Artifacts 里下载 |
 | `Release` | 推送到 `main` | 新版本号还没有 tag 时打正式安装包、打 tag 并发布，安装包挂在 Release 上 |
+| `Dev health` | `dev` 上的 CI 跑完 | 没通过时开（或更新）一个 `dev-red` issue，通过了就关掉 |
 
 workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 PR 来升级。
 
@@ -93,7 +125,14 @@ workflow 里的 action 都钉在具体提交上，Dependabot 每月合成一个 
 ```sh
 npm ci
 npm run check   # 仓库里没有游戏素材
+npm run lint    # ESLint
 npm test        # 单元测试 + 界面测试
+```
+
+和 CI 一样的全部测试（需要一份原版、能上网）：
+
+```sh
+SP_GAME_DIR=<原版目录> SP_NET_TESTS=1 node scripts/test-guard.mjs run --coverage
 ```
 
 测试分几层，越往下越接近真实使用，也越慢：

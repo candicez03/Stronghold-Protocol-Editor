@@ -65,6 +65,9 @@ test('导出：写入 plugins/，不覆盖别人的插件', async () => {
   assert.equal(built.manifest.authors, undefined);
   assert.ok(built.warnings.some((w) => w.key === 'settings|authors'));
   assert.match(built.files['README.md'], /作者没有填写/);
+  // 只改数值的插件不带脚本，放进 plugins/ 就能用，不提沙箱
+  assert.match(built.files['README.md'], /## 怎么装/);
+  assert.doesNotMatch(built.files['README.md'], /sandbox/);
   const signed = buildPlugin({ ...p, authors: ['小明', 'xiaohong'], license: 'CC0-1.0', homepage: 'https://example.com/me' }, inst);
   assert.deepEqual(signed.manifest.authors, ['小明', 'xiaohong']);
   assert.equal(signed.manifest.license, 'CC0-1.0');

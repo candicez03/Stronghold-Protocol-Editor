@@ -81,7 +81,7 @@ class HttpError extends Error {
  *   secrets?: ConstructorParameters<typeof Room>[0]['secrets'], room?: Partial<ConstructorParameters<typeof Room>[0]>,
  *   reveal?: (target: string) => Promise<void> | void }} o
  *   downloader：测试时换掉下载地址和包信息；secrets：桌面版用系统钥匙串加密开房的令牌；room：测试时换掉开房用的工具和端口；
- *   reveal：桌面版用系统的「在访达 / 资源管理器中显示」
+ *   reveal：桌面版用系统的“在访达 / 资源管理器中显示”
  */
 export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {}, secrets = null, room: roomOptions = {}, reveal = undefined }) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -96,7 +96,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   const store = new ProjectStore(dataDir);
   const game = new GameServer({ port: gamePort, log });
-  // 「自动试一下」：一次只试一个
+  // “自动试一下”：一次只试一个
   const trial = new Trial({ install: () => install });
   // 美术和音频单独下载；每份原版上次的结果记在 config.assets 里
   const assets = new AssetTask({
@@ -333,7 +333,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   function targetVersion(to) {
     const v = install.versions.find((x) => x.id === to);
-    if (!v) throw new HttpError(400, `这份原版里没有游戏版本“${to}”。`);
+    if (!v) throw new HttpError(400, `这份原版中没有游戏版本“${to}”。`);
     return v;
   }
 
@@ -407,7 +407,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       name: o.name ?? charId,
       rarity: o.rarity,
       factions: o.powers ?? [],
-      // 在自选池里（玩家选得到）；工程的「商店和自选」可以改
+      // 在自选池里（玩家选得到）；工程的“商店和自选”可以改
       obtainable: pool.has(charId),
       hasTraitData: !!units[charId],
       // 能不能拖到商店那一行：这一期商店里有（被撤下了也算），或者别的期的商店里有
@@ -684,7 +684,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return out;
   }
 
-  /** 侧栏的「干员」：商店干员按费用，自选干员在后面。 */
+  /** 侧栏的“干员”：商店干员按费用，自选干员在后面。 */
   function operatorRows(project, q) {
     const ctx = traitCtx(project);
     const traits = new Map((project.traits ?? []).map((t) => [t.charId, t]));
@@ -729,7 +729,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function operatorView(project, charId) {
     const ctx = traitCtx(project);
     const op = operatorOf(charId, ctx);
-    if (!op) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
+    if (!op) throw new HttpError(404, `这个游戏版本中没有干员“${charId}”。`);
     const saved = (project.traits ?? []).find((t) => t.charId === charId);
     const trait = saved ?? normalizeTrait({ charId, effects: [] });
     const names = { bondName: (id) => ctx.bonds[id]?.name ?? ctx.newBonds.get(id) ?? id, itemName: (id) => ctx.items[id]?.name ?? id };
@@ -789,7 +789,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 每名干员能不能换到另一边（商店 ⇄ 自选）：不能时是原因
       switchTo: Object.fromEntries([...shop.map((o) => o.charId), ...diy.map((o) => o.charId), ...join.members, ...join.diyMembers].map((c) => {
         const op = operatorOf(c, ctx);
-        return [c, op ? switchBlock(project, op) : '这个游戏版本里没有这名干员'];
+        return [c, op ? switchBlock(project, op) : '这个游戏版本中没有这名干员'];
       })),
       join,
       reach,
@@ -829,7 +829,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /**
    * 检查 AI 的回答；没问题就放进待批准区。回答里没有 JSON 时当成 AI 在说话（讨论接着往下走）。
    * @param {{ thread?: any[]|null, feedback?: string, replaces?: string|null }} talk
-   *   thread：之前的讨论；feedback：作者这次说的话；replaces：接着哪条待批准的方案说（成了新方案时，旧的标成「已改成新方案」）
+   *   thread：之前的讨论；feedback：作者这次说的话；replaces：接着哪条待批准的方案说（成了新方案时，旧的标成“已改成新方案”）
    */
   function addProposal(project, bond, reply, meta, { thread = null, feedback = '', replaces = null } = {}) {
     const nextThread = extendThread(thread, feedback, reply);
@@ -1134,7 +1134,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       rangeView: RANGE_VIEW,
       rangeFar: RANGE_FAR,
       rangePresets: RANGE_PRESETS,
-      // 每种攻击方式的默认范围（「用攻击方式的默认范围」时画在编辑器里）
+      // 每种攻击方式的默认范围（“用攻击方式的默认范围”时画在编辑器里）
       styleRanges: Object.fromEntries(Object.entries(ATTACK_STYLES).map(([id, st]) => [id, st.record.rangeGrid])),
     };
   }
@@ -1181,7 +1181,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       editorVersion: EDITOR_VERSION,
       install: install ? { ...install.summary(), missing: !fs.existsSync(path.join(install.root, 'package.json')) } : null,
       installError,
-      // 「干员」不是一张官方数据表：列出商店和自选干员，用来编辑特质
+      // “干员”不是一张官方数据表：列出商店和自选干员，用来编辑特质
       kinds: KIND_ORDER.flatMap((k) => [{ kind: k, label: KINDS[k].label }, ...(k === 'bond' ? [{ kind: 'operator', label: '干员' }] : [])]),
       ...(() => {
         const { projects, broken } = store.scan();
@@ -1490,7 +1490,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
       return decide(p, record.id, 'rejected');
     },
-    // 把朋友对某个新盟约的建议加进「用自己的话写效果」，房主再交给 AI
+    // 把朋友对某个新盟约的建议加进“用自己的话写效果”，房主再交给 AI
     'POST /api/proposals/to-ai': (body) => {
       let p = requireProject();
       const record = (p.proposals ?? []).find((x) => x.id === body.id);
@@ -1625,7 +1625,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const patch = { ...(body.patch ?? {}) };
       if (patch.look?.png) {
         const problem = pngProblem(new Uint8Array(Buffer.from(String(patch.look.png), 'base64')));
-        if (problem) throw new HttpError(400, `这张图片用不了：${problem}`);
+        if (problem) throw new HttpError(400, `无法使用这张图片：${problem}`);
       }
       let project;
       try {
@@ -1699,7 +1699,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/operator/update': (body) => {
       const p = requireProject();
       const charId = String(body.charId);
-      if (!operatorOf(charId, traitCtx(p))) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
+      if (!operatorOf(charId, traitCtx(p))) throw new HttpError(404, `这个游戏版本中没有干员“${charId}”。`);
       const project = setTrait(p, charId, body.patch ?? {});
       store.save(project);
       return { state: state(), view: operatorView(project, charId) };
@@ -1715,7 +1715,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const charId = String(body.charId);
       const ctx = traitCtx(p);
       const op = operatorOf(charId, ctx);
-      if (!op) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
+      if (!op) throw new HttpError(404, `这个游戏版本中没有干员“${charId}”。`);
       const project = setOperatorBond(p, op, String(body.bond ?? ''), body.member !== false, ctx);
       store.save(project);
       return { state: state(), view: operatorView(project, charId) };
@@ -1765,7 +1765,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const patch = { ...(body.patch ?? {}) };
       if (patch.icon?.png) {
         const problem = pngProblem(new Uint8Array(Buffer.from(String(patch.icon.png), 'base64')));
-        if (problem) throw new HttpError(400, `这张图片用不了：${problem}`);
+        if (problem) throw new HttpError(400, `无法使用这张图片：${problem}`);
       }
       let project;
       try {

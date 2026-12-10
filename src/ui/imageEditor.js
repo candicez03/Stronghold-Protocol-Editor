@@ -205,7 +205,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     return { px, canvas: canvasOf(px, src.w, src.h), cutout: transparentShare(px) > 0.02 };
   }, [src, key.on, key.color, key.tolerance, key.edgeOnly]);
 
-  // 输出的正方形（预览用；「用这张」时再按同样的方法画一次）
+  // 输出的正方形（预览用；“用这张”时再按同样的方法画一次）
   const square = useMemo(() => {
     if (!keyed || !view) return null;
     const c = document.createElement('canvas');
@@ -363,7 +363,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     }
   };
 
-  // 缩放条：相对「整张图正好放进来」的百分比，对数刻度
+  // 缩放条：相对“整张图正好放进来”的百分比，对数刻度
   const fit = src ? Math.max(src.w, src.h) : 1;
   const zoom = view ? fit / view.side : 1;
   const bondOpaque = target === 'bond' && keyed && !keyed.cutout;

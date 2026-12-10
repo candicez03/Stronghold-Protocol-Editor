@@ -46,7 +46,7 @@ export function VersionSwitch({ versions, project, fromList = false, onDone }) {
   };
 
   return html`<div class="version-switch">
-    ${!known && html`<p class="warn-box small">这份原版里没有这个工程用的游戏版本（${project.gameVersion}），因此无法打开。换到这份原版中存在的一期即可继续编辑。</p>`}
+    ${!known && html`<p class="warn-box small">这份原版中没有这个工程使用的游戏版本（${project.gameVersion}），因此无法打开。换到这份原版中存在的一期即可继续编辑。</p>`}
     <label class="field">
       <span>换到</span>
       <select value=${to} onChange=${(e) => setTo(e.currentTarget.value)} aria-label="换到哪个游戏版本">

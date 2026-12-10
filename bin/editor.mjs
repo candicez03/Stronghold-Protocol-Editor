@@ -22,5 +22,5 @@ const editor = await createEditor({
   log: (msg) => console.log(msg),
 });
 console.log(`编辑器已启动：${editor.url}`);
-if (!editor.install) console.log('还没有选择原版目录：打开上面的地址，在页面里填写；或者用 --game 指定。');
+if (!editor.install) console.log('尚未选择原版目录。请打开上面的地址并在页面中填写，或者使用 --game 指定。');
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => editor.close().then(() => process.exit(0)));

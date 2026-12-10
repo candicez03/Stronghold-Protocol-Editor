@@ -1,4 +1,4 @@
-// 官方策略在插件里的新效果：官方效果照旧（数值在下面的「数值」里改），再用积木加效果；只在玩家选了这个策略时生效。
+// 官方策略在插件里的新效果：官方效果照旧（数值在下面的“数值”里改），再用积木加效果；只在玩家选了这个策略时生效。
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
@@ -55,7 +55,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
     <${Issues} list=${issues} />
     <${RuleBlocks} attach="band" rules=${view.addon.rules} loose=${view.addon.loose} setRules=${(rules, loose) => save({ rules, loose })} thresholds=${[]}
       thisBond="本盟约" options=${options} summons=${[]} />
-    <h4>游戏里显示的说明</h4>
+    <h4>游戏中显示的说明</h4>
     <pre class="desc-preview">${view.preview || '（没有说明）'}</pre>
     <p class="muted small">新效果的说明接在官方说明之后，随积木自动更新。</p>
     ${view.saved && html`<div class="actions"><button class="ghost small" onClick=${() => confirm(`去掉【${view.band.name}】的所有新效果？`) && save({}, true)}>去掉所有新效果</button></div>`}

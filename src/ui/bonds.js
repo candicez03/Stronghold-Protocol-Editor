@@ -188,7 +188,7 @@ function BasicSection({ b, save, options, issues }) {
         </span>
       </div>
       <label class="field">
-        <span>怎么数人数</span>
+        <span>人数计算方式</span>
         <select value=${b.countMode} onChange=${(e) => save({ countMode: e.currentTarget.value })}>
           ${(options?.countModes ?? [{ id: b.countMode, label: b.countMode }]).map((m) => html`<option value=${m.id}>${m.label}</option>`)}
         </select>
@@ -342,7 +342,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
         <label class="choice inline">
           <input type="checkbox" checked=${has(side, o.charId)} onChange=${() => toggle(side, o.charId)} />
           ${o.name}
-          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}阶 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}${o.obtainable ? '' : ' · 平时选不到'}`}</span>
+          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}阶 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}${o.obtainable ? '' : ' · 平时无法选择'}`}</span>
         </label>
       </li>`)}
     </ul>`}
@@ -360,7 +360,7 @@ export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBon
     ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
     ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
   ], [options]);
-  // 还没接「当…时」的散积木和效果摆在同一块画布上，存的时候分开（setRules(效果, 散积木)）
+  // 还没接“当…时”的散积木和效果摆在同一块画布上，存的时候分开（setRules(效果, 散积木)）
   const all = useMemo(() => [...(rules ?? []), ...(loose ?? [])], [rules, loose]);
   const save = (list) => setRules(list.filter((r) => !isLoose(r)), list.filter(isLoose));
   return html`<${BlockEditor} attach=${attach} rules=${all} setRules=${save} thresholds=${thresholds}
@@ -379,7 +379,7 @@ function DescSection({ b, view, save }) {
       <label class="choice inline"><input type="radio" checked=${!b.autoDesc} onChange=${() => { setDraft(b.desc || view.generatedDesc); save({ autoDesc: false, desc: b.desc || view.generatedDesc }); }} />自己写</label>
     </span>
     ${b.autoDesc
-      ? html`<pre class="desc-preview">${view.generatedDesc || '（还没有效果）'}</pre>`
+      ? html`<pre class="desc-preview">${view.generatedDesc || '（尚无效果）'}</pre>`
       : html`<textarea rows="5" value=${draft} onInput=${(e) => setDraft(e.currentTarget.value)} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
           <p class="muted small">自己写的说明不会随效果自动更新，修改效果后请同步修改文字。</p>`}
   </section>`;

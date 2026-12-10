@@ -197,7 +197,7 @@ export function parseReply(text) {
 
 // ---- 反复讨论 ----
 // 一次讨论（thread）：AI 的第一个回答之后，作者的意见和 AI 的回答一来一回：[AI, 作者, AI, 作者, AI …]。
-// 第一条「作者」消息（任务包）不存：每次按工程现在的样子重新生成。作者的消息只存原话，发出去时再套上 followupText。
+// 第一条“作者”消息（任务包）不存：每次按工程现在的样子重新生成。作者的消息只存原话，发出去时再套上 followupText。
 
 export const THREAD_LIMITS = Object.freeze({ messages: 13, replyMax: 20_000, feedbackMax: 2000, proseMax: 2000 });
 
@@ -289,7 +289,7 @@ export function threadMessages(task, thread, feedback, kind) {
   for (const m of thread) {
     if (m.role === 'assistant') {
       msgs.push({ role: 'assistant', content: m.content });
-      // 「上一版」是最近一次给了结果的回答（AI 中间可能只说了话）
+      // “上一版”是最近一次给了结果的回答（AI 中间可能只说了话）
       if (replyHasJson(m.content)) last = m.content;
     } else msgs.push({ role: 'user', content: followupText(m.content, { kind, last }) });
   }

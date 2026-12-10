@@ -1,4 +1,4 @@
-// 代玩家跑一遍「测试房间」：编辑器做拉特兰测试用例 → 导出到原版 → 用编辑器的方式启动游戏（SP_TEST_MODE=1，沙箱脚本）
+// 代玩家跑一遍“测试房间”：编辑器做拉特兰测试用例 → 导出到原版 → 用编辑器的方式启动游戏（SP_TEST_MODE=1，沙箱脚本）
 // → 真浏览器（原版自带的 puppeteer-core 和 test/e2e/client.mjs）：进大厅、建测试房间、在房间里打开插件、干员调配换技能、
 // 开始 → 测试面板拿钱拿干员 → 拖上场（第 1 回合 3 名开第一档，第 2 回合升级调度中心、再上 3 名真干员开第二档）→ 打几回合，
 // 每回合看盟约条、召唤物、弹药、层数、资金。
@@ -8,8 +8,8 @@
 //   （也可以用环境变量 SP_GAME_DIR 指定原版目录；要有 Chrome，原版装过开发依赖）
 //
 // 结果写到 <系统临时目录>/sp-room-flow/（report.txt、截图、game.log）。跑完删掉导出的测试插件，不改原版的其他东西。
-// 一局开始时原版会随机禁用盟约和干员：挡住测试用例时换核心盟约组或「重刷本局」（30 秒冷却）。
-// 第二期上半的「标准模拟」不载入拉特兰，脚本改选「险境模拟」。
+// 一局开始时原版会随机禁用盟约和干员：挡住测试用例时换核心盟约组或“重刷本局”（30 秒冷却）。
+// 第二期上半的“标准模拟”不载入拉特兰，脚本改选“险境模拟”。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,8 +57,8 @@ for (const [k, v] of Object.entries(VERSIONS)) {
   const pluginId = `sp-editor-roomflow-${k}`;
   const c = lateranoCase(inst, ver.id, pluginId);
   c.project.id = pluginId;
-  // 积木写的新效果：每个官方策略「战斗开始时场上多 1 台冰淇淋机」（只在选了这个策略时生效）；
-  // 第三名拉特兰干员的特质换成积木「获得时 +5 资金」（不留官方特质，好算账）
+  // 积木写的新效果：每个官方策略“战斗开始时场上多 1 台冰淇淋机”（只在选了这个策略时生效）；
+  // 第三名拉特兰干员的特质换成积木“获得时 +5 资金”（不留官方特质，好算账）
   const iceKey = c.project.summons.find((s) => s.name === '冰淇淋机').key;
   for (const band of Object.keys(inst.table(ver.id, 'bands'))) {
     c.project = setBandAddon(c.project, band, { rules: [{ id: 'ice', when: { t: 'battleStart' }, if: [], do: [{ t: 'summon', token: iceKey, count: 1, place: 'near' }] }] });
@@ -125,9 +125,9 @@ async function runCase(k, c) {
     await cl.page.waitForSelector('[data-testid="create-test"] input', { timeout: 15000 });
     const checked = await cl.page.$eval('[data-testid="create-test"] input', (el) => el.checked);
     if (!checked) await cl.click('[data-testid="create-test"]');
-    // 这个模式不载入拉特兰（第二期上半「标准模拟」就是）：换一个难度
+    // 这个模式不载入拉特兰（第二期上半“标准模拟”就是）：换一个难度
     const offText = () => cl.page.$eval('[data-testid="proto-off-bonds"]', (e) => e.textContent).catch(() => '');
-    // 盟约大厅的难度卡不写「未载入的盟约」，直接看这一期的数据
+    // 盟约大厅的难度卡不写“未载入的盟约”，直接看这一期的数据
     const cfgPath = `${GAME}/data/versions/${c.version.toLowerCase().replace('@', '-')}/config.json`;
     const cfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : { modes: {} };
     const offInData = (cfg.modes?.mode_single_funny?.inactiveBondIds || []).includes(c.bondId);
@@ -159,7 +159,7 @@ async function runCase(k, c) {
 
 async function window_(cl, k, c, shot) {
   const page = cl.page;
-  // 房间顶上的「原版」→ 插件面板 → 打开我们的插件
+  // 房间顶上的“原版”→ 插件面板 → 打开我们的插件
   await cl.click('button, .plugtag', '原版');
   await page.waitForSelector(`li[data-plugin="${c.pluginId}"] .plugrow__switch`, { timeout: 20000 });
   await sleep(300);
@@ -183,7 +183,7 @@ async function window_(cl, k, c, shot) {
   await playRounds(cl, k, c, shot);
 }
 
-/** 房间里的「干员调配」：找到测试用例的干员（有新加的就找新加的），换成另一个技能。返回 { chessId, skill }。 */
+/** 房间里的“干员调配”：找到测试用例的干员（有新加的就找新加的），换成另一个技能。返回 { chessId, skill }。 */
 async function loadoutCheck(cl, k, c, shot) {
   const page = cl.page;
   const target = (c.added && c.added[0]) || c.pieces[0];
@@ -226,7 +226,7 @@ async function gotoPrep(cl, k, round, shot, c = null) {
     if (s.phase === 'PREP' && s.round === round && !s.ready) return s;
     if (s.result || s.phase === 'RESULT') return s;
     if (s.phase === 'INFO_CHECK' && c) {
-      // 这局随机禁用的盟约、干员：挡住了测试用例就换核心盟约组，还不行就「重刷本局」（单人马上生效，30 秒冷却）
+      // 这局随机禁用的盟约、干员：挡住了测试用例就换核心盟约组，还不行就“重刷本局”（单人马上生效，30 秒冷却）
       const pub = await cl.page.evaluate(() => { const p = globalThis.__SP__.store.get().match.public; return { off: p.disabledBonds || [], banned: p.bannedChess || [], choice: p.bondChoice || null, rev: p.setupRevision, vote: !!p.rerollVote }; });
       const needBonds = c.bondId.startsWith('bond_x_') ? [] : [c.bondId];
       const blocked = [...needBonds.filter((b) => pub.off.includes(b)), ...c.pieces.slice(0, 3).filter((p) => pub.banned.includes(p))];
@@ -268,7 +268,7 @@ async function gotoPrep(cl, k, round, shot, c = null) {
     } else if (s.phase === 'CUSTOM_CHECK') {
       await cl.click('.brief__foot button', '确认编队', { optional: true, timeout: 3000 });
     } else if (s.phase && !['PREP', 'COMBAT', 'UNITE', 'FINAL_ASSAULT', 'HIDDEN_CORE', 'RESULT', 'INFO_CHECK', 'BAND_DRAFT', 'CUSTOM_CHECK', 'SP_DRAFT'].includes(s.phase)) {
-      // 关了计时，回合结算（SETTLE）这类阶段会停住：测试面板「继续被暂停的阶段」
+      // 关了计时，回合结算（SETTLE）这类阶段会停住：测试面板“继续被暂停的阶段”
       if (stuckPhase !== s.phase) { stuckPhase = s.phase; stuckAt = Date.now(); }
       else if (Date.now() - stuckAt > 4000) {
         await openConsole(cl);
@@ -475,7 +475,7 @@ async function playRounds(cl, k, c, shot) {
       log(`[${k}] 第 ${round} 回合休整期：盟约条 ${JSON.stringify(lb)?.slice(0, 200)}`);
       if (round === 2) {
         want('休整期结束时盟约层数增加', L(lb) >= L(b2) + 5, `${L(b2)} → ${L(lb)}`);
-        // 第二档要 6 名真成员上场：升级调度中心到能上 6 人，再拿 3 名拉特兰干员拖上去（不用测试面板的「额外盟约人数」）
+        // 第二档要 6 名真成员上场：升级调度中心到能上 6 人，再拿 3 名拉特兰干员拖上去（不用测试面板的“额外盟约人数”）
         for (let i = 0; i < 8 && (await cl.st()).deployCap < 6; i++) await testCmd(cl, 'level', []);
         log(`[${k}] 升级调度中心：可上场 ${(await cl.st()).deployCap} 人`);
         if (P.length < 6) throw new Error('测试用例的拉特兰干员不到 6 名：' + P.length);

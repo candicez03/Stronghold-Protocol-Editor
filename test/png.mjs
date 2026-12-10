@@ -52,7 +52,7 @@ export function makePng(w, h, color) {
   ]);
 }
 
-/** 白底上一个红色的「人形」（圆头 + 长方形身体），在 120×200 的图里偏左上：用来测去背景和自动摆放。 */
+/** 白底上一个红色的“人形”（圆头 + 长方形身体），在 120×200 的图里偏左上：用来测去背景和自动摆放。 */
 export function whiteFigure() {
   return makePng(120, 200, (x, y) => {
     const head = (x - 40) ** 2 + (y - 40) ** 2 <= 18 ** 2;

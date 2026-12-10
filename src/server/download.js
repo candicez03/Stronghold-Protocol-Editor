@@ -147,7 +147,7 @@ export class OriginalDownloader {
       this.state = 'extracting';
       await this.extract(part, tmp, signal);
       const extracted = path.join(tmp, this.folder);
-      if (!fs.existsSync(path.join(extracted, 'package.json'))) throw new DownloadError('DOWNLOAD_LAYOUT', '压缩包里没有找到原版的文件。');
+      if (!fs.existsSync(path.join(extracted, 'package.json'))) throw new DownloadError('DOWNLOAD_LAYOUT', '压缩包中没有找到原版的文件。');
       if (fs.existsSync(target)) throw new DownloadError('DOWNLOAD_EXISTS', `${target} 在下载期间被占用了，请换一个位置。`);
       fs.renameSync(extracted, target);
       fs.rmSync(tmp, { recursive: true, force: true });

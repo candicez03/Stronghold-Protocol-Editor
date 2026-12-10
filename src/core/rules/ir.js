@@ -3,7 +3,7 @@
 // 一条效果（Rule）：
 //   { id, tier?, when: { t, ...参数 }, if: Cond[], do: Step[], limit?: { perBattle?, perRound?, cooldown? }, at?: { x, y } }
 //   Cond = { t, ...参数 }（CONDITIONS 的键）
-//   Step = 动作 { t, ...参数 }（ACTIONS 的键），或者「如果」块 { t: 'if', cond: Cond, do: Step[] }（可以套几层）
+//   Step = 动作 { t, ...参数 }（ACTIONS 的键），或者“如果”块 { t: 'if', cond: Cond, do: Step[] }（可以套几层）
 //   tier：写在盟约档位上的效果属于第几档（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（只给编辑界面用）
 
@@ -21,7 +21,7 @@ export function normalizeValue(v, def = 0) {
   if (!v || typeof v !== 'object') return { n: num(def, 0) };
   const out = { n: num(v.n, num(def, 0)) };
   if (v.layer && Number(v.layer.add)) {
-    // bond 是一个盟约，或者几个（几个已激活盟约的层数加在一起算，和官方「【A】【B】每叠加3层」一样）
+    // bond 是一个盟约，或者几个（几个已激活盟约的层数加在一起算，和官方“【A】【B】每叠加3层”一样）
     const b = Array.isArray(v.layer.bond) ? [...new Set(v.layer.bond.map(String).filter(Boolean))].slice(0, 4) : null;
     out.layer = { add: num(v.layer.add, 0), every: Math.max(1, Math.trunc(num(v.layer.every, 1))), bond: b && b.length > 1 ? b : b ? b[0] ?? 'this' : String(v.layer.bond || 'this') };
   }
@@ -82,14 +82,14 @@ function normalizeStep(s, depth = 0) {
   const def = ACTIONS[s?.t];
   if (!def) return null;
   const out = { t: s.t, ...params(def.params, s) };
-  // 对象是「召唤物」时要选是哪一种
+  // 对象是“召唤物”时要选是哪一种
   if (out.who === 'summons' && !('token' in out)) out.token = String(s.token ?? '');
   return out;
 }
 
 /**
- * 还没接「当…时」的一组积木（拖到画布上的动作、条件，或者从效果里拖出来的）：触发写成 { t: 'none' }。
- * 存在 loose 里，不生效、不导出，也不算进效果条数；接上「当…时」以后才回到 rules（splitRules）。
+ * 还没接“当…时”的一组积木（拖到画布上的动作、条件，或者从效果里拖出来的）：触发写成 { t: 'none' }。
+ * 存在 loose 里，不生效、不导出，也不算进效果条数；接上“当…时”以后才回到 rules（splitRules）。
  */
 export const LOOSE = 'none';
 export const isLoose = (r) => r?.when?.t === LOOSE;
@@ -131,7 +131,7 @@ export function normalizeRules(list) {
 }
 
 /**
- * 存进工程时分开放：接好了的效果在 rules，还没接「当…时」的在 loose（空的就不写）。
+ * 存进工程时分开放：接好了的效果在 rules，还没接“当…时”的在 loose（空的就不写）。
  * 编辑器里两种摆在同一块画布上，存的时候一起发过来，在这里分开；id 在两边之间也不重复。
  * 什么都没有的散积木（动作和条件都拿走了）不留。
  */
@@ -149,7 +149,7 @@ export function newRuleId(existing) {
   for (let i = 1; ; i++) if (!used.has(`r${i}`)) return `r${i}`;
 }
 
-/** 一条效果拆成「触发 + 条件 + 一个动作」的平铺列表（「如果」块的条件加到它里面的动作上）。 */
+/** 一条效果拆成“触发 + 条件 + 一个动作”的平铺列表（“如果”块的条件加到它里面的动作上）。 */
 export function flatten(rule) {
   const out = [];
   const walk = (steps, conds) => {
@@ -177,7 +177,7 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
   const val = normalizeValue(v);
   const f = (x) => (pct ? pctText(x) : `${round(x)}`);
   const parts = [];
-  // 只有「每…再加」时不写 +0
+  // 只有“每…再加”时不写 +0
   if (val.n !== 0 || (!val.layer && !val.per)) {
     let s = `${signed ? sign(val.n) : ''}${f(val.n)}`;
     if (val.elite != null) s += `（精锐${signed ? sign(val.elite) : ''}${f(val.elite)}）`;
@@ -211,9 +211,9 @@ function fill(text, p, names) {
       case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
       case 'p': return pctText(v);
-      case 'token': return `“${names.token(v) || '（还没选召唤物）'}”`;
-      case 'item': return `“${names.item(v) || '（还没选装备）'}”`;
-      case 'chess': return names.chess(v) || '（还没选干员）';
+      case 'token': return `“${names.token(v) || '（未选择召唤物）'}”`;
+      case 'item': return `“${names.item(v) || '（未选择装备）'}”`;
+      case 'chess': return names.chess(v) || '（未选择干员）';
       case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
       case 'dmg': return DAMAGE[v] ?? v;
       default: return typeof v === 'object' && v ? valueText(v, { names }) : String(v ?? '');
@@ -252,11 +252,11 @@ export function actionText(a, names = defaultNames) {
     case 'summon': {
       const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
       const where = a.place === 'left' ? '（地图最左侧）' : a.place === 'around' ? '（触发者周围）' : '';
-      return `场上出现${a.count > 1 ? `${a.count}个` : ''}“${N.token(a.token) || '（还没选召唤物）'}”${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
+      return `场上出现${a.count > 1 ? `${a.count}个` : ''}“${N.token(a.token) || '（未选择召唤物）'}”${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
     }
     case 'battleLayers': return `使${[a.bond].flat().includes('ownActive') ? '自身已激活的盟约' : `已激活的${[a.bond].flat().map((b) => bondName(b, N)).join('')}`}${a.temp === 'yes' ? '临时' : ''}层数+${valueText(a.value, { names: N })}${a.cap ? `（每场战斗至多${a.cap}层）` : ''}`;
     case 'layers': {
-      const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（还没选盟约）') : a.which === 'this' ? bondName('this', N) : LAYER_BONDS[a.which];
+      const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（未选择盟约）') : a.which === 'this' ? bondName('this', N) : LAYER_BONDS[a.which];
       const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
       const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors'].includes(a.which);
       const dir = '';
@@ -266,7 +266,7 @@ export function actionText(a, names = defaultNames) {
     }
     case 'price': return `${WHO[a.who].label}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
-    case 'item': return `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（还没选装备）'}”`;
+    case 'item': return `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
     case 'randomItem': return `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`;
     case 'randomChess': return `获得1名${a.bond ? bondName(a.bond, N) : ''}干员（${ACTIONS.randomChess.params.tier.options[a.tier]}）`;
     case 'official': return a.text || '官方效果';
@@ -277,19 +277,19 @@ export function actionText(a, names = defaultNames) {
   }
 }
 
-/** 一条效果的白话，例如「拉特兰干员开启技能时，获得的弹药量+5%，【拉特兰】每有1层再+1.5%」。 */
+/** 一条效果的白话，例如“拉特兰干员开启技能时，获得的弹药量+5%，【拉特兰】每有1层再+1.5%”。 */
 export function ruleText(rule, names = defaultNames) {
   if (rule.official) return rule.official;
   const N = { ...defaultNames, ...names };
   let head = triggerText(rule.when, N);
   let list = rule.if;
-  // 「第4回合」+「每回合开始时」读成「第4回合开始时」
+  // “第4回合”+“每回合开始时”读成“第4回合开始时”
   const r1 = list.find((c) => c.t === 'round');
   if (r1 && rule.when.t === 'roundStart') {
     head = `第${r1.n}回合开始时`;
     list = list.filter((c) => c !== r1);
   }
-  // 「第3回合起」+「每回合开始时」读成「第3回合起，每回合开始时」
+  // “第3回合起”+“每回合开始时”读成“第3回合起，每回合开始时”
   const r3 = list.find((c) => c.t === 'roundFrom');
   if (r3 && rule.when.t === 'roundStart' && !r1) {
     head = `第${r3.n}回合起，每回合开始时`;
@@ -308,7 +308,7 @@ export function ruleText(rule, names = defaultNames) {
   walk(rule.do, '');
   let lim = rule.limit ? [rule.limit.perBattle ? `每场战斗至多${rule.limit.perBattle}次` : '', rule.limit.perRound ? `每回合至多${rule.limit.perRound}次` : '', rule.limit.cooldown ? `每${rule.limit.cooldown}秒至多1次` : ''].filter(Boolean) : [];
   const cond = conds.length ? `${conds.join('且')}时，` : '';
-  const body = steps.join('；') || '（还没有动作）';
+  const body = steps.join('；') || '（尚无动作）';
   if (bench) lim.push('在整备区里也有效');
   return `${head && head !== '一直' ? `${head}，` : ''}${cond}${body}${lim.length ? `（${lim.join('，')}）` : ''}`;
 }
@@ -330,7 +330,7 @@ export function checkRule(rule, ctx) {
   const side = tdef.side;
   if (rule.official) return { problems, warnings, side };
   const flat = flatten(rule);
-  if (!flat.length) problems.push('这条效果还没有动作。');
+  if (!flat.length) problems.push('这条效果尚无动作。');
   if ((ctx.attach === 'bond' || ctx.attach === 'addon') && ctx.tiers && (rule.tier ?? 1) > ctx.tiers) problems.push(`这个盟约没有第 ${rule.tier} 档。`);
   if (rule.when.t === 'gain' || rule.when.t === 'sold') {
     if (ctx.attach !== 'trait' && rule.when.who === 'self') problems.push(`“${triggerText(rule.when)}”中的“本干员”只能用于干员特质，盟约和策略请改为“本盟约干员”或“所有我方干员”。`);
@@ -350,15 +350,15 @@ export function checkRule(rule, ctx) {
     if (def.run.length === 1 && def.run[0] === 'official') problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
     if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
-      if (!a.token) problems.push('还没选召唤物。');
+      if (!a.token) problems.push('尚未选择召唤物。');
       else if (ctx.tokens && !ctx.tokens.has(a.token)) problems.push(`召唤物“${a.token}”已经被删掉了。`);
     }
-    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '还没选装备。');
-    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '还没选干员。');
+    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
+    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
     for (const b of [a.bond, a.value?.layer?.bond].flat()) {
       if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
-    if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('还没选要加层数的盟约。');
+    if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');
     if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('“获得的弹药量”只在“开启技能时”有效。');
     if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
   }

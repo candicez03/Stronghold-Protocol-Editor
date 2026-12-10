@@ -1,4 +1,4 @@
-// 官方策略在插件里的新效果：官方效果照旧（数值在「数值」里改），再用积木加效果。
+// 官方策略在插件里的新效果：官方效果照旧（数值在“数值”里改），再用积木加效果。
 // 新效果交给插件自带的通用解释器（战斗 / 备战），只在玩家选了这个策略时生效；说明文字后面接上新效果的白话。
 import { checkRule, ruleText, splitRules } from './rules/ir.js';
 import { lowerBandRules } from './rules/lower.js';

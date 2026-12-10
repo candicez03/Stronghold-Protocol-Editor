@@ -2,7 +2,7 @@
 
 /**
  * @typedef {{ kind: string, table: string, label: string, numeric: string[], top?: Record<string,string> }} KindDef
- * numeric  哪些容器里的数字算「可改的数值」
+ * numeric  哪些容器里的数字算“可改的数值”
  * top      记录顶层可改的数字字段：字段名 → 中文名
  */
 

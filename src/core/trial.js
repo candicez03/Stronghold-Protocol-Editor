@@ -1,5 +1,5 @@
-// 「自动试一下」：工程里改了的东西各打几场，和没生效时比，结果写成白话。
-// 这里只管「试什么」和「怎么说」（纯函数）；怎么在原版里跑见 server/trial.js。
+// “自动试一下”：工程里改了的东西各打几场，和没生效时比，结果写成白话。
+// 这里只管“试什么”和“怎么说”（纯函数）；怎么在原版里跑见 server/trial.js。
 import { rulesOf, bondRecordId } from './bonds.js';
 import { isShopRecord } from './roster.js';
 import { summonRecordId } from './summons.js';
@@ -83,7 +83,7 @@ export function planTrial(project, t) {
     if (sides.has('battle')) battles.push({ key: `band|${a.band}`, title, units: plain, focus: {}, variants: [{ label: '不选这个策略', bonds: {}, bandId: null }, { label: '选了这个策略', bonds: {}, bandId: a.band }] });
     if (sides.has('prep')) preps.push({ key: `band|${a.band}`, title, focus: {}, variants: [{ label: '不选这个策略', units: [], bandId: null }, { label: '选了这个策略', units: [], bandId: a.band }] });
   }
-  // 特质：没法「去掉特质」再打一场，只报看到了什么（战斗）和获得 / 回合开始 / 休整期结束时的变化（备战）
+  // 特质：没法“去掉特质”再打一场，只报看到了什么（战斗）和获得 / 回合开始 / 休整期结束时的变化（备战）
   for (const tr of project.traits ?? []) {
     const rules = tr.rules ?? [];
     if (!rules.length) continue;

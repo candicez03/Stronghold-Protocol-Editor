@@ -1,4 +1,4 @@
-// 「自动试一下」：试什么、结果怎么说（不跑原版；在原版里实际跑见 integration.test.mjs）
+// “自动试一下”：试什么、结果怎么说（不跑原版；在原版里实际跑见 integration.test.mjs）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planTrial, explainBattle, explainPrep, TRIAL_LIMITS } from '../src/core/trial.js';

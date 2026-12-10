@@ -1,5 +1,5 @@
-// 常用效果：编辑器以前的「效果种类」写成积木（规则）。两个用处：
-//   1. 积木面板里的「常用」：一键放进来一整条效果，作者再改
+// 常用效果：编辑器以前的“效果种类”写成积木（规则）。两个用处：
+//   1. 积木面板里的“常用”：一键放进来一整条效果，作者再改
 //   2. 导出：一条规则正好是某个常用效果的样子时，按以前那条路导出（新盟约、官方盟约走原版 DSL 或编辑器脚本里
 //      测过的那几段；特质照搬官方特质），别的规则交给通用的解释器（runtime.js）
 // 浏览器和服务器共用，纯函数。
@@ -48,8 +48,8 @@ export function bondEffectToRule(e) {
 const BOND_STAT_DSL = new Set(['atkPct', 'defPct', 'hpPct', 'resFlat', 'aspd']);
 
 /**
- * 一条「触发 + 条件 + 一个动作」（ir.js flatten 的一项）正好是以前的某个盟约效果时，返回那个效果（不带 id）；不是返回 null。
- * 「技能期间每消耗1发弹药」的填充弹药和回复技力是两步，单独认不出，交给 bondLegacy 合并。
+ * 一条“触发 + 条件 + 一个动作”（ir.js flatten 的一项）正好是以前的某个盟约效果时，返回那个效果（不带 id）；不是返回 null。
+ * “技能期间每消耗1发弹药”的填充弹药和回复技力是两步，单独认不出，交给 bondLegacy 合并。
  */
 export function flatToBondEffect(f) {
   const { when, act } = f;
@@ -140,7 +140,7 @@ export function traitEffectToRule(e) {
     const extra = typeof shape.cond === 'function' ? shape.cond(e) : shape.cond ?? [];
     return normalizeRule({ id: e.id, when: { t: shape.when, who: 'self' }, if: extra, do: [act] });
   }
-  // 自定义（DSL）：资金、盟约层数（不用激活）、装备；条件「某个盟约达到第几档」
+  // 自定义（DSL）：资金、盟约层数（不用激活）、装备；条件“某个盟约达到第几档”
   const w = { gain: 'gain', deploy: 'place', roundStart: 'roundStart', merge: 'merge', levelUp: 'levelUp', battleResult: 'battleEnd' }[when];
   if (!w) return null;
   const condList = e.cond?.bond ? [{ t: 'active', bond: e.cond.bond }, ...(e.cond.tier > 1 ? [{ t: 'tier', n: e.cond.tier }] : [])] : [];
@@ -201,7 +201,7 @@ function sameRule(a, b) {
   return strip(a) === strip(b);
 }
 
-/** 积木面板的「常用」：按挂载点列出几条一键放进来的效果。 */
+/** 积木面板的“常用”：按挂载点列出几条一键放进来的效果。 */
 export const PRESETS = Object.freeze({
   bond: [
     { label: '成员攻击力提升', rule: { when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] } },

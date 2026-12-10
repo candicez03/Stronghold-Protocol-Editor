@@ -1,4 +1,4 @@
-// 商店和自选（roster.js）、「开启技能时弹药量提升」效果、官方盟约数值按档位分组。
+// 商店和自选（roster.js）、“开启技能时弹药量提升”效果、官方盟约数值按档位分组。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyRoster, setRoster, normalizeRoster, rosterChessIds, isShopRecord, moveMemberSide, diyUnitFor } from '../src/core/roster.js';

@@ -40,7 +40,7 @@ function writeTo(dir, files) {
 }
 
 /**
- * 在原版里组合「原版 + 这个插件」，用组合后的数据跑一段测试（和原版的 `tools/plugin.mjs test` 一样，
+ * 在原版里组合“原版 + 这个插件”，用组合后的数据跑一段测试（和原版的 `tools/plugin.mjs test` 一样，
  * 但测试文件不放进插件：content 插件不能带 .js）。测试里用 HARNESS 指向原版的 test/match/harness.js。
  */
 function runWithPlugin(root, pluginId, testSource, version = null) {
@@ -354,7 +354,7 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
 
 test('加入官方盟约、干员特质（休整期结束时、获得时、自定义效果）：每一期都原版检查通过，并在原版的对局里实际跑备战', { skip, timeout: 900_000 }, async () => {
   const inst = await openInstall(GAME);
-  // 每一期都做一遍：第一期没有「休整期结束时·盟约层数」这种官方特质，要从别的期借
+  // 每一期都做一遍：第一期没有“休整期结束时·盟约层数”这种官方特质，要从别的期借
   for (const version of inst.versions.map((v) => v.id)) {
   const chess = inst.table(version, 'chess');
   const garrisons = inst.table(version, 'garrisons');
@@ -367,10 +367,10 @@ test('加入官方盟约、干员特质（休整期结束时、获得时、自�
   const battleOnly = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType === 'IN_BATTLE');
   // 加入盟约的商店干员：不在这个盟约里、只有战斗特质（休整期结束时只会有我们加的效果）
   const joiner = normals.find((r) => r.tier === 1 && !(r.bonds ?? []).includes(BOND) && battleOnly(r) && pairOf(r));
-  // 盟约原有成员：一个只有战斗特质的（凑人数），一个用来加「获得时」
+  // 盟约原有成员：一个只有战斗特质的（凑人数），一个用来加“获得时”
   const olds = normals.filter((r) => (r.bonds ?? []).includes(BOND));
   const filler = olds.filter(battleOnly);
-  // 「获得时」要单独量：用一个本来没有获得时特质的成员
+  // “获得时”要单独量：用一个本来没有获得时特质的成员
   const noGain = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType !== 'SERVER_GAIN');
   const gainer = olds.find((r) => !filler.slice(0, 2).includes(r) && noGain(r));
   const diyJoiner = Object.keys(diy).find((c) => !(diy[c].bonds ?? []).includes(BOND));
@@ -496,7 +496,7 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
     ],
   });
   // 这名干员的特质也用积木写：造成伤害时使目标减速（和盟约无关，盟约没激活也有）
-  // 还有一条随几个盟约层数的属性：只算已激活的盟约，层数加在一起（和官方「【A】【B】每叠加3层」一样）
+  // 还有一条随几个盟约层数的属性：只算已激活的盟约，层数加在一起（和官方“【A】【B】每叠加3层”一样）
   const otherBond = Object.keys(inst.table(version, 'bonds'))[0];
   p = setTrait(p, member.charId, { rules: [
     { id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] },
@@ -654,7 +654,7 @@ test('积木放的召唤物和盟约放的一样：带技能、攻击倍率、�
     { id: 'a', when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'near' }] },
     { id: 'b', when: { t: 'every', sec: 2 }, do: [{ t: 'refill', who: 'summons', token: key, value: { n: 10 } }] },
   ] });
-  // 官方盟约第 1 档：「周围出现」走通用解释器，每层攻击力 +2%
+  // 官方盟约第 1 档：“周围出现”走通用解释器，每层攻击力 +2%
   p = setAddon(p, bond, { dropTiers: [], rules: [{ id: 'c', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'around', atkPerLayer: 0.02 }] }] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);

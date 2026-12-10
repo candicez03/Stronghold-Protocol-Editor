@@ -1,5 +1,5 @@
 // 房客页：朋友打开开房链接后面加 /editor/，看房主工程里的新内容，并提建议。
-// 只读：除了提交建议，朋友改不了任何东西。建议进房主的「待批准」，由房主处理。
+// 只读：除了提交建议，朋友改不了任何东西。建议进房主的“待批准”，由房主处理。
 // 这里只处理 /editor 开头的地址，其他地址照常交给游戏。
 import fs from 'node:fs';
 import path from 'node:path';
@@ -59,7 +59,7 @@ export class GuestDesk {
    *   log?: (line: string) => void,
    *   now?: () => number,
    * }} o
-   *   enabled：房主有没有打开「让朋友提建议」；view：给朋友看的工程内容（没打开工程时是 null）
+   *   enabled：房主有没有打开“让朋友提建议”；view：给朋友看的工程内容（没打开工程时是 null）
    */
   constructor({ enabled, view, suggest, statuses, image, pendingCount, log = () => {}, now = Date.now }) {
     Object.assign(this, { enabled, view, suggest, statuses, image, pendingCount, log, now });

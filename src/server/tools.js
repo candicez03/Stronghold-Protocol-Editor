@@ -156,13 +156,13 @@ export function tarMember(buf, member) {
     else if ((type === '0' || type === '\0') && name.replace(/^\.\//, '') === member) return Buffer.from(body);
     off += 512 + Math.ceil(size / 512) * 512;
   }
-  throw new ToolError('TOOL_ARCHIVE', `压缩包里没有 ${member}。`);
+  throw new ToolError('TOOL_ARCHIVE', `压缩包中没有 ${member}。`);
 }
 
 function zipMember(file, member) {
   return new Promise((resolve, reject) => {
     yauzl.open(file, { lazyEntries: true }, (err, zip) => {
-      if (err || !zip) return reject(err ?? new ToolError('TOOL_ARCHIVE', '打不开压缩包。'));
+      if (err || !zip) return reject(err ?? new ToolError('TOOL_ARCHIVE', '无法打开压缩包。'));
       zip.on('entry', (entry) => {
         if (entry.fileName !== member) return zip.readEntry();
         zip.openReadStream(entry, (e2, stream) => {
@@ -176,7 +176,7 @@ function zipMember(file, member) {
           stream.on('error', reject);
         });
       });
-      zip.on('end', () => reject(new ToolError('TOOL_ARCHIVE', `压缩包里没有 ${member}。`)));
+      zip.on('end', () => reject(new ToolError('TOOL_ARCHIVE', `压缩包中没有 ${member}。`)));
       zip.readEntry();
     });
   });

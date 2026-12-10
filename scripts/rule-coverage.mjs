@@ -28,7 +28,7 @@ for (const v of inst.versions) {
     const key = cleanText(line);
     if (!key || seen[cat].get(key)) return;
     const got = parseLine(line, ctx);
-    // [] 是「不是效果」的行（策略名、提示），不算
+    // [] 是“不是效果”的行（策略名、提示），不算
     if (Array.isArray(got) && !got.length) return;
     seen[cat].set(key, !!got);
   };

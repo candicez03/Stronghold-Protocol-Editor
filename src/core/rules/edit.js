@@ -1,9 +1,9 @@
 // 积木编辑器的改动（浏览器和测试共用，不改传进来的数组，返回新的）。
 //
 // 位置的写法：
-//   动作在哪：{ rule: 效果 id, path: [i, j, …] }，path 依次是 do 里第几块、里面「如果」块的 do 里第几块……
-//   往哪放：  { rule, parent: [i, …], index }，parent 是「如果」块的 path（[] 是这条效果最外层），index 是插在第几块前面
-//   条件在哪：{ rule, path: null, i } 是效果开头的第 i 个条件；{ rule, path } 是那个「如果」块的条件
+//   动作在哪：{ rule: 效果 id, path: [i, j, …] }，path 依次是 do 里第几块、里面“如果”块的 do 里第几块……
+//   往哪放：  { rule, parent: [i, …], index }，parent 是“如果”块的 path（[] 是这条效果最外层），index 是插在第几块前面
+//   条件在哪：{ rule, path: null, i } 是效果开头的第 i 个条件；{ rule, path } 是那个“如果”块的条件
 import { TRIGGERS, ACTIONS, WHO } from './vocab.js';
 import { defaults, newRuleId, RULE_LIMITS } from './ir.js';
 
@@ -23,7 +23,7 @@ function stepsAt(rule, parent) {
   return list;
 }
 
-/** 一块积木往里套了几层「如果」。 */
+/** 一块积木往里套了几层“如果”。 */
 export function depthOf(step) {
   if (step?.t !== 'if') return 0;
   return 1 + Math.max(0, ...step.do.map(depthOf));
@@ -46,13 +46,13 @@ export function getStep(rules, { rule, path }) {
   return list?.[path[path.length - 1]] ?? null;
 }
 
-/** 新的动作积木（'if' 是「如果」块）。side：用在哪边，「如果」块默认的条件跟着它选。 */
+/** 新的动作积木（'if' 是“如果”块）。side：用在哪边，“如果”块默认的条件跟着它选。 */
 export function makeStep(key, side = 'battle') {
   if (key === 'if') return { t: 'if', cond: defaults('if', side === 'prep' ? 'roundFrom' : 'chance'), do: [] };
   return defaults('do', key);
 }
 
-/** 只放一块积木时自动配的触发：战斗里是「一直」，备战是「每回合开始时」。 */
+/** 只放一块积木时自动配的触发：战斗里是“一直”，备战是“每回合开始时”。 */
 export const defaultTrigger = (side) => (side === 'prep' ? 'roundStart' : 'always');
 
 /** 新效果。 */
@@ -94,7 +94,7 @@ export function patchStep(rules, { rule, path }, patch) {
   });
 }
 
-/** 拿掉一块动作（「如果」块连同里面的一起）。 */
+/** 拿掉一块动作（“如果”块连同里面的一起）。 */
 export function removeStep(rules, { rule, path }) {
   return edit(rules, rule, (r) => {
     const list = stepsAt(r, path.slice(0, -1));
@@ -117,7 +117,7 @@ export function putStep(rules, { rule, parent, index }, step) {
 const countSteps = (list) => list.reduce((n, s) => n + 1 + (s.t === 'if' ? countSteps(s.do) : 0), 0);
 
 /**
- * 把一块动作挪到别处（同一条效果里或者另一条效果）。不能把「如果」块放进它自己里面。
+ * 把一块动作挪到别处（同一条效果里或者另一条效果）。不能把“如果”块放进它自己里面。
  * @returns {any[]} 新的效果列表；放不下时返回原来的
  */
 export function moveStep(rules, from, to) {
@@ -156,7 +156,7 @@ export function getCond(rules, { rule, path, i }) {
   return s?.t === 'if' ? s.cond : null;
 }
 
-/** 放一个条件：效果开头（加在后面）或者「如果」块（换掉原来的）。 */
+/** 放一个条件：效果开头（加在后面）或者“如果”块（换掉原来的）。 */
 export function putCond(rules, { rule, path }, cond) {
   return edit(rules, rule, (r) => {
     if (!path) {
@@ -185,7 +185,7 @@ export function patchCond(rules, { rule, path, i }, patch) {
   });
 }
 
-/** 拿掉条件。「如果」块没有条件就不成立了：拆掉这个块，里面的动作留在原地。 */
+/** 拿掉条件。“如果”块没有条件就不成立了：拆掉这个块，里面的动作留在原地。 */
 export function removeCond(rules, { rule, path, i }) {
   return edit(rules, rule, (r) => {
     if (!path) {
@@ -206,7 +206,7 @@ export function moveCond(rules, from, to) {
   if (from.rule === to.rule && !from.path && !to.path) return rules;
   const next = putCond(rules, to, c);
   if (next === rules) return rules;
-  // 先放后拿：放条件不改结构，拿走「如果」块的条件会拆块，位置在放的时候还没变
+  // 先放后拿：放条件不改结构，拿走“如果”块的条件会拆块，位置在放的时候还没变
   return removeCond(next, from);
 }
 

@@ -4,7 +4,7 @@
 //
 // 检查：隧道拿到链接、编辑器自己的健康检查、首页和游戏代码能下载（顺便量一下速度）、
 // WebSocket 能升级、插件工作室和写操作被挡住、朋友建议页能打开并提交建议。
-// 结束后关掉隧道和游戏。默认用一个临时数据目录，不碰你平时的工程和设置。
+// 结束后关掉隧道和游戏。默认用一个临时数据目录，不影响平时使用的工程和设置。
 // 注意：检查期间游戏会在一个随机的公网链接上暴露一两分钟。
 import dns from 'node:dns';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ const step = (ok, name, detail = '') => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// trycloudflare 的新域名刚出来时，本机的 DNS 常常还没有（甚至缓存了「不存在」），和编辑器一样问公共 DNS
+// trycloudflare 的新域名刚出来时，本机的 DNS 常常还没有（甚至缓存了“不存在”），和编辑器一样问公共 DNS
 const resolver = new dns.promises.Resolver();
 resolver.setServers(['1.1.1.1', '8.8.8.8']);
 const lookup = (host, options, cb) => {

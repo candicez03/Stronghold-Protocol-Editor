@@ -1,5 +1,5 @@
 // 用户自己的 AI 接口（BYOK）：任何 OpenAI 兼容的 chat/completions 接口，包括本机跑的模型。
-// 只在用户点「直接让 AI 翻译」时调用；key 存在本机（桌面版用系统钥匙串加密），只发给用户填的地址。
+// 只在用户点“直接让 AI 翻译”时调用；key 存在本机（桌面版用系统钥匙串加密），只发给用户填的地址。
 
 export class AiError extends Error {
   constructor(code, message) {

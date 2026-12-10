@@ -1,4 +1,4 @@
-// 房客页：朋友从开房链接的 /editor/ 看工程、提建议；建议进房主的「待批准」。
+// 房客页：朋友从开房链接的 /editor/ 看工程、提建议；建议进房主的“待批准”。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -246,7 +246,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     assert.equal(note.bondKey, key);
     assert.equal(rows.find((r) => r.id === r2.id).summonKey, sv.summon.key);
 
-    // 交给 AI：建议加进盟约的「用自己的话写效果」
+    // 交给 AI：建议加进盟约的“用自己的话写效果”
     await call('POST', 'ai/task', { key, text: '3人：加攻击' });
     const toAi = await call('POST', 'proposals/to-ai', { id: r1.id });
     assert.equal(toAi.bondKey, key);

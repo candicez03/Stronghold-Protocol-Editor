@@ -1,4 +1,4 @@
-// 干员特质和「加入官方盟约」：效果目录、描述、检查、导出。
+// 干员特质和“加入官方盟约”：效果目录、描述、检查、导出。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

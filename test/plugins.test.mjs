@@ -165,7 +165,7 @@ test('编辑器接口：导出的插件出现在列表里，可以删除和恢�
   const game = path.join(tmp, 'game');
   fs.cpSync(FIXTURE, game, { recursive: true });
   const shown = [];
-  // 游戏端口用一个空着的（开发者本机正开着游戏时，默认的 3000 会被认成「游戏正在运行」）
+  // 游戏端口用一个空着的（开发者本机正开着游戏时，默认的 3000 会被认成“游戏正在运行”）
   const gamePort = await new Promise((resolve) => {
     const s = http.createServer().listen(0, '127.0.0.1', () => {
       const { port } = /** @type {import('node:net').AddressInfo} */ (s.address());

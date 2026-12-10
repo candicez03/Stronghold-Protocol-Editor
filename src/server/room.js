@@ -24,7 +24,7 @@ const DNS_WAIT_MS = 90_000;
 
 /**
  * 查 *.trycloudflare.com 用公共 DNS，不用系统（路由器）的：链接刚发布时还查不到，路由器和运营商会把
- * 「查不到」缓存好几分钟甚至更久，在这期间房主自己的浏览器也打不开。所以链接在公共 DNS 里查得到之前不显示，
+ * “查不到”缓存好几分钟甚至更久，在这期间房主自己的浏览器也打不开。所以链接在公共 DNS 里查得到之前不显示，
  * 房主这边的健康检查也绕开系统的 DNS。实测（2026-12-08）：Cloudflare 给出链接几秒后查询就是 NXDOMAIN，
  * 1.1.1.1 约一分钟后能查到，家用路由器过了好几分钟还在回 NXDOMAIN。
  */
@@ -272,7 +272,7 @@ export class Room {
       if (e.state === 'stopped') return;
       const message = err instanceof Error ? err.message : String(err);
       this.note(id, message);
-      // 先收拾干净再标成出错：出错后用户马上点「重新打开」时，旧的端口已经关好了
+      // 先收拾干净再标成出错：出错后用户马上点“重新打开”时，旧的端口已经关好了
       await this.teardown(id);
       if (e.state === 'stopped') return;
       e.state = 'error';
@@ -304,7 +304,7 @@ export class Room {
     // 用单独的 HOME：用户自己的 ~/.cloudflared/config.yml 会让免注册隧道拒绝启动
     const home = path.join(this.dir, 'cloudflared-home');
     fs.mkdirSync(home, { recursive: true });
-    // 用 HTTP/2（TCP）而不是默认的 QUIC（UDP）：实测 QUIC 连接会因为「一段时间没有网络活动」断开重连；
+    // 用 HTTP/2（TCP）而不是默认的 QUIC（UDP）：实测 QUIC 连接会因为“一段时间没有网络活动”断开重连；
     // 大陆的宽带也常对 UDP 限速。稳定比快重要。
     const child = this.spawnTool(bin, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${port}`], {
       env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
@@ -321,7 +321,7 @@ export class Room {
       if (refused) throw new RoomError('CF_REFUSED', refused);
       return false;
     });
-    // 链接在公共 DNS 里查得到之后才显示，免得朋友太早点开、被缓存成「找不到网站」
+    // 链接在公共 DNS 里查得到之后才显示，免得朋友太早点开、被缓存成“找不到网站”
     const url = e.urls[0];
     e.urls = [];
     e.waiting = 'dns';
@@ -394,7 +394,7 @@ export class Room {
         clearTimeout(timer);
         reject(new RoomError('TUNNEL_SPAWN', `隧道程序无法启动：${err.message}`));
       });
-      // 用 close 而不是 exit：exit 可能比最后几行输出先到，程序说完「429」马上退出时会丢掉原因
+      // 用 close 而不是 exit：exit 可能比最后几行输出先到，程序说完“429”马上退出时会丢掉原因
       child.on('close', (code, signal) => {
         clearTimeout(timer);
         if (this.children.get(id) !== child) return;

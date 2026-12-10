@@ -1,10 +1,10 @@
-// 干员特质和「加入官方盟约」：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
+// 干员特质和“加入官方盟约”：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
 //
-// 特质（游戏里叫「特质」，原版数据叫 garrison）有两种做法：
+// 特质（游戏里叫“特质”，原版数据叫 garrison）有两种做法：
 //   1. 照着官方特质做（只给商店干员）：用原版的 records 克隆一条官方特质（base + set），换掉数值、盟约和描述，
 //      再用 patch 把它挂到这名干员的普通、精锐棋子上（追加，或者替换掉原有特质）。原版按 effectKey 找处理器，
-//      所以「休整期结束时」这类官方时机都能用。注意：原版从描述文字里读「需不需要盟约已激活」
-//      （server/sim/content/garrisons/meta.js requireActiveOf：「无需激活」→ 不需要；「已激活」「激活且」→ 需要），
+//      所以“休整期结束时”这类官方时机都能用。注意：原版从描述文字里读“需不需要盟约已激活”
+//      （server/sim/content/garrisons/meta.js requireActiveOf：“无需激活”→ 不需要；“已激活”“激活且”→ 需要），
 //      所以描述必须沿用官方的写法，这里按模板生成，不让作者手写。
 //   2. 自定义效果（商店和自选干员都能用）：原版的干员特质 DSL（docs/PLUGIN-DSL.md §10），
 //      时机是获得、部署、回合开始、合成、调度中心升级、战斗结束，动作是资金、盟约层数、装备。
@@ -45,7 +45,7 @@ const INBOARD = 'character_target_inboard';
 const num = (label, normal, elite, max, min = 1) => ({ label, normal, elite, min, max });
 
 /**
- * 效果种类。键是「时机.做什么」。
+ * 效果种类。键是“时机.做什么”。
  * official：{ event, effectKey, bbStr(作者选的东西) }，克隆一条同类官方特质；dsl：自定义效果的动作。
  * text(值, 名字) 返回描述的几段：字符串原样，{ n } 是要高亮的数字（原版 descRaw 的 <@ba.vup>…</>）。
  * bonds：要选盟约（'many' 可以多个，'one' 一个）；item：要选装备；dir：身前 / 身后；dupOf：商店干员用这一条官方特质代替。
@@ -491,7 +491,7 @@ export function checkTrait(t, ctx) {
 }
 
 /**
- * 检查「加入官方盟约」。
+ * 检查“加入官方盟约”。
  * @param {BondJoin} j
  * @param {TraitCtx} ctx
  */
@@ -506,12 +506,12 @@ export function checkJoin(j, ctx) {
   }
   for (const c of j.members) {
     const op = operatorOf(c, ctx);
-    if (!op || op.diy) problems.push(at(`这个游戏版本的商店里没有干员“${c}”。`));
+    if (!op || op.diy) problems.push(at(`这个游戏版本的商店中没有干员“${c}”。`));
     else if (op.pieces.every((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`“${op.name}”本来就是【${b.name}】成员。`));
   }
   for (const c of j.diyMembers) {
     const d = ctx.diy[c];
-    if (!d) problems.push(at(`这个游戏版本的自选里没有干员“${c}”。`));
+    if (!d) problems.push(at(`这个游戏版本的自选中没有干员“${c}”。`));
     else if ((d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员“${d.name ?? c}”本来就是【${b.name}】成员。`));
   }
   for (const c of j.leave ?? []) {

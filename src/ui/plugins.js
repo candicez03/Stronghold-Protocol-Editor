@@ -1,4 +1,4 @@
-// 「插件」面板：原版 plugins/ 里有哪些插件，在文件夹里显示、打开对应的工程、删除（可以撤销）、最近删除的恢复或彻底删除。
+// “插件”面板：原版 plugins/ 里有哪些插件，在文件夹里显示、打开对应的工程、删除（可以撤销）、最近删除的恢复或彻底删除。
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -74,7 +74,7 @@ export function PluginsPanel({ Panel, onClose, currentPluginId, currentProjectId
       </div>`}
       ${error && html`<div class="error-box small">${error}</div>`}
       ${!data && !error && html`<p class="muted">正在读取…</p>`}
-      ${data && data.plugins.length === 0 && html`<p class="muted">plugins 文件夹里还没有插件。</p>`}
+      ${data && data.plugins.length === 0 && html`<p class="muted">plugins 文件夹中还没有插件。</p>`}
       ${data?.plugins.map((p) => html`<${PluginRow} key=${p.id} p=${p} mine=${p.id === currentPluginId} currentProjectId=${currentProjectId} busy=${busy} onShow=${() => show({ id: p.id })} onRemove=${() => remove(p)} onOpenProject=${onOpenProject} />`)}
       ${data?.removed.length > 0 &&
       html`<details class="removed" open=${data.removed.length <= 5}>
@@ -107,7 +107,7 @@ function PluginRow({ p, mine, currentProjectId, busy, onShow, onRemove, onOpenPr
       <strong>${p.name}</strong>
       ${p.kind && html`<span class="chip">${p.kind}</span>`}
       ${mine && html`<span class="chip accent">当前工程</span>`}
-      ${!mine && project && html`<span class="chip">本编辑器做的</span>`}
+      ${!mine && project && html`<span class="chip">本编辑器制作</span>`}
       <span class="spacer"></span>
       <span class="small muted">${fmtBytes(p.size)}</span>
     </div>

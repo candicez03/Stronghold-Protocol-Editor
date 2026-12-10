@@ -15,6 +15,7 @@ import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
 import { VersionSwitch } from './version.js';
+import { PlanWizard, PlanPanel } from './plan.js';
 
 const html = htm.bind(h);
 
@@ -292,6 +293,23 @@ function EditorScreen({ state, setState }) {
     setListVersion((v) => v + 1);
   };
 
+  // 向导建了盟约和召唤物：清掉列表缓存，打开待办
+  const planStarted = (next) => {
+    resetBondOptions();
+    resetSummonOptions();
+    onChanged(next);
+    setSelected(null);
+    setReturnTo(null);
+    setPanel(next.project.plan?.total ? 'plan' : null);
+  };
+  const goTodo = (t) => {
+    if (t.target?.panel) return setPanel(t.target.panel);
+    if (t.target) return go(t.target, { panel: 'plan', label: t.title });
+    setReturnTo({ panel: 'plan', label: t.title });
+    setPanel(null);
+  };
+  const plan = state.project.plan;
+
   // 朋友随时可能提建议：定时看一下待处理的条数，变了才重新读取整个状态
   const pending = state.project.pending;
   useEffect(() => {
@@ -321,6 +339,10 @@ function EditorScreen({ state, setState }) {
           <span class="muted small">${state.project.gameVersionLabel} · 插件 ${state.project.pluginId}@${state.project.pluginVersion}</span>
         </div>
         <div class="spacer"></div>
+        ${plan?.total > 0 &&
+        html`<button onClick=${() => setPanel(panel === 'plan' ? null : 'plan')} class=${panel === 'plan' ? 'active' : ''} title="新建向导生成的待办清单">
+          待办 <span class="badge">${plan.open}</span>
+        </button>`}
         <button onClick=${() => setPanel(panel === 'changes' ? null : 'changes')} class=${panel === 'changes' ? 'active' : ''}>
           改动清单 <span class="badge">${state.project.changes}</span>
         </button>
@@ -361,7 +383,7 @@ function EditorScreen({ state, setState }) {
             <span>正在处理：${returnTo.label}</span>
             ${returnTo.back
               ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ focusKey: 'effects', ...back }); }}>返回盟约</button>`
-              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
+              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准', plan: '待办' }[returnTo.panel] ?? '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
           ${selected && selected.kind === 'bond' && selected.id.startsWith('new:')
@@ -443,6 +465,16 @@ function EditorScreen({ state, setState }) {
             }
           }}
           onJump=${(bondKey, section) => go({ kind: 'bond', id: `new:${bondKey}`, focusKey: section }, { panel: 'proposals', label: '处理待批准的提案' })} />`}
+        ${panel === 'plan' &&
+        html`<${PlanPanel}
+          Panel=${Panel}
+          onClose=${() => setPanel(null)}
+          onGo=${goTodo}
+          onState=${setState}
+          onPlanMore=${async () => setState((await api.planAsk()).state)}
+          version=${state.project.rev} />`}
+        ${plan?.stage === 'ask' &&
+        html`<${PlanWizard} again=${plan.total > 0} onDone=${planStarted} onSkip=${setState} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} versions=${state.install.versions} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;

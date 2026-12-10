@@ -80,8 +80,54 @@ async function open(name, { gameDir } = {}) {
 async function newProject(page, name) {
   await page.getByPlaceholder('我的插件').fill(name);
   await page.getByRole('button', { name: '新建工程' }).click();
+  // 新工程先弹出新建向导：这些测试不用它，直接跳过
+  const wizard = page.getByRole('dialog', { name: '新建向导' });
+  await wizard.getByRole('button', { name: '跳过，直接开始编辑' }).click();
+  await wizard.waitFor({ state: 'hidden' });
   await page.getByText('编辑器版本').waitFor();
 }
+
+test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → 待办逐项去做', { skip }, async () => {
+  const t = await open('wizard');
+  const { page } = t;
+  try {
+    await page.getByPlaceholder('我的插件').fill('向导');
+    await page.getByRole('button', { name: '新建工程' }).click();
+    const wizard = page.getByRole('dialog', { name: '新建向导' });
+    await wizard.getByRole('heading', { name: '想做些什么？' }).waitFor();
+    await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机\n成员获得时额外获得 1 资金。');
+    await wizard.getByRole('button', { name: '生成计划' }).click();
+    await wizard.getByRole('heading', { name: '确认计划' }).waitFor();
+    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约' });
+    assert.equal(await bond.locator('label.field', { hasText: '名字' }).locator('input').inputValue(), '拉特兰');
+    await bond.getByText('丙').waitFor();
+    await wizard.locator('.plan-items > li', { hasText: '新建召唤物' }).locator('input[maxlength="24"]').waitFor();
+    // 加一项再勾掉
+    await wizard.getByLabel('添加一项').selectOption('roster');
+    const roster = wizard.locator('.plan-items > li', { hasText: '调整商店和自选' });
+    await roster.locator('input[type=checkbox]').first().uncheck();
+    await wizard.getByRole('button', { name: /^开始（3 项）$/ }).click();
+    await wizard.waitFor({ state: 'hidden' });
+
+    // 待办面板自动打开，顶栏有计数
+    await page.getByRole('button', { name: /待办\s*7/ }).waitFor();
+    const todo = page.locator('.plan-todos > li', { hasText: '编辑“拉特兰”各档的效果' });
+    await todo.getByRole('button', { name: '去做' }).click();
+    await page.getByText('正在处理：编辑“拉特兰”各档的效果').waitFor();
+    const ai = page.locator('section[data-section="ai"] textarea').first();
+    await ai.waitFor();
+    assert.match(await ai.inputValue(), /3人：所有成员攻击力\+20%/);
+    await page.getByRole('button', { name: '返回待办' }).click();
+    // 手动勾掉一项
+    await page.locator('.plan-todos > li', { hasText: '给“拉特兰”设置图标' }).locator('input[type=checkbox]').check();
+    await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
+    const list = await t.api('GET', 'list?kind=bond');
+    assert.ok(list.rows.some((x) => x.name === '拉特兰'));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
 
 test('改数值：输入、校验、改动清单、恢复官方值', { skip }, async () => {
   const t = await open('numbers');

@@ -1620,3 +1620,104 @@ body.bk-dragging .bk-gap { height: 10px; }
   border-left-color: var(--muted);
   opacity: 0.8;
 }
+
+/* ---- 新建向导和待办 ---- */
+.plan-wizard {
+  width: 720px;
+}
+.plan-wizard .modal-body {
+  padding: 16px;
+  overflow: auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-wizard textarea {
+  width: 100%;
+}
+.plan-goals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+.plan-items {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.plan-items > li {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+.plan-items > li.off {
+  opacity: 0.6;
+}
+.plan-item-head,
+.plan-todo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.plan-fields {
+  margin: 8px 0 2px;
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 8px 16px;
+  align-items: start;
+}
+/* 前两格（名字、档位这类）并排，其余占满一行 */
+.plan-fields > :nth-child(n + 3) {
+  grid-column: 1 / -1;
+}
+.plan-fields .field {
+  margin: 0;
+}
+.plan-fields .chips {
+  margin: 0;
+}
+.plan-fields > button.link {
+  justify-self: start;
+}
+.plan-ops {
+  align-items: center;
+}
+.plan-todos {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.plan-todos > li {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 8px 12px;
+}
+.plan-todos > li p {
+  margin: 4px 0 6px 24px;
+}
+.plan-todos > li > button {
+  margin-left: 24px;
+}
+.plan-todos > li.done strong {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.plan-todos > li.gone {
+  opacity: 0.6;
+}
+.plan-note {
+  border-left: 3px solid var(--accent);
+  padding: 4px 10px;
+  margin: 8px 0;
+}
+.plan-note pre {
+  white-space: pre-wrap;
+  margin: 4px 0;
+}

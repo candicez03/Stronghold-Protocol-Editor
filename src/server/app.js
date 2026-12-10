@@ -23,6 +23,7 @@ import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
   THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
+import { draftPlan, applyPlan, todoStatus, normalizeItem, blankItem, PLAN_GOALS, PLAN_LIMITS } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -32,7 +33,7 @@ import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
-  normalizeAddon, setAddon, checkAddon, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
+  normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
@@ -383,6 +384,45 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
+  // ---- 新建向导和待办 ----
+
+  /** 向导认名字用的资料：这一期的官方盟约、策略、商店和自选干员。 */
+  function planCtx(project) {
+    const o = bondOptions(project);
+    const bands = install.table(project.gameVersion, 'bands');
+    return {
+      bonds: o.bonds.filter((b) => !b.isNew).map((b) => ({ id: b.id, name: b.name, thresholds: b.thresholds })),
+      bands: Object.entries(bands).map(([id, r]) => ({ id, name: r.name ?? id })),
+      shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, faction: x.faction })),
+      diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions })),
+    };
+  }
+
+  /** 顶栏要的：向导要不要弹出来、还有几条待办没做。 */
+  function planSummary(project) {
+    if (!project.plan) return null;
+    const todos = project.plan.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [];
+    return { stage: project.plan.stage, open: todos.filter((t) => !t.finished && !t.gone).length, total: todos.length };
+  }
+
+  function planView(project) {
+    const ctx = planCtx(project);
+    const o = bondOptions(project);
+    return {
+      stage: project.plan?.stage ?? null,
+      text: project.plan?.text ?? '',
+      todos: project.plan?.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [],
+      goals: PLAN_GOALS,
+      limits: PLAN_LIMITS,
+      // 预览里显示名字、挑选用
+      bonds: ctx.bonds,
+      bands: ctx.bands,
+      shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction })),
+      diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions })),
+      factions: o.factions.map((f) => ({ id: f.id, label: f.label, shop: f.shop.length, diy: f.diy.length })),
+    };
+  }
+
   // ---- 新盟约 ----
 
   function bondTables(project) {
@@ -508,6 +548,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       })),
       officialDesc: stripRich(edited.desc ?? ''),
       generatedDesc: stripRich(texts.desc ?? ''),
+      // 新建向导里写的这个盟约的效果：页面上可以一键读成积木
+      planText: (project.plan?.todos ?? []).find((x) => x.kind === 'addon' && x.ref === bondId && x.text)?.text ?? '',
       summons: summonChoices(project),
       places: Object.entries(SUMMON_PLACES).map(([id, x]) => ({ id, label: x.label })),
       ...checkAddon(addon, { bonds: t.bonds, items: t.items, summons, spawned: spawnedSummons(project) }),
@@ -1204,6 +1246,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             changes: changeCount(project),
             rev: Number(project.rev) || 0,
             pending: (project.proposals ?? []).filter((x) => x.status === 'pending').length,
+            plan: planSummary(project),
           }
         : null,
     };
@@ -1244,7 +1287,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       const gameVersion = body.gameVersion || install.defaultVersion;
       install.version(gameVersion);
-      const p = store.create({ name: String(body.name || '').trim() || '未命名插件', gameVersion });
+      const created = store.create({ name: String(body.name || '').trim() || '未命名插件', gameVersion });
+      // 新工程先问作者想做什么（可以跳过）
+      const p = store.save({ ...created, plan: { stage: 'ask' } });
       config.currentProject = p.id;
       saveConfig();
       return state();
@@ -1753,6 +1798,55 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const project = setBandAddon(p, band, body.reset ? { rules: [] } : body.patch ?? {});
       store.save(project);
       return { state: state(), view: bandAddonView(project, band) };
+    },
+    'GET /api/plan': () => planView(requireProject()),
+    'POST /api/plan/draft': (body) => {
+      const p = requireProject();
+      const ctx = planCtx(p);
+      const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
+      const out = draftPlan(text, Array.isArray(body.goals) ? body.goals.map(String) : [], ctx);
+      return { ...out, view: planView(p) };
+    },
+    'POST /api/plan/blank': (body) => {
+      const item = blankItem(String(body.kind ?? ''), planCtx(requireProject()));
+      if (!normalizeItem(item)) throw new HttpError(400, `未知的计划项：${body.kind}`);
+      return { item };
+    },
+    'POST /api/plan/start': (body) => {
+      const p = requireProject();
+      const items = Array.isArray(body.items) ? body.items : [];
+      const { project, todos } = applyPlan(p, items, planCtx(p), { addBond, addSummon, setJoin });
+      const old = p.plan?.todos ?? [];
+      const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
+      const plan = { stage: 'todo', text: [p.plan?.text, text].filter((x) => x && x.trim()).join('\n\n').slice(0, PLAN_LIMITS.text), todos: [...old, ...todos].slice(-PLAN_LIMITS.todos) };
+      const next = { ...project, plan: plan.todos.length ? plan : null, updatedAt: new Date().toISOString() };
+      store.save(next);
+      return { state: state(), view: planView(next) };
+    },
+    'POST /api/plan/skip': () => {
+      const p = requireProject();
+      // 已经有待办时只是关掉向导，待办留着
+      const next = { ...p, plan: p.plan?.todos?.length ? { ...p.plan, stage: 'todo' } : null };
+      store.save(next);
+      return { state: state() };
+    },
+    'POST /api/plan/ask': () => {
+      const p = requireProject();
+      store.save({ ...p, plan: { ...(p.plan ?? {}), stage: 'ask' } });
+      return { state: state() };
+    },
+    'POST /api/plan/check': (body) => {
+      const p = requireProject();
+      const todos = (p.plan?.todos ?? []).map((t) => (t.id === String(body.id) ? { ...t, done: !!body.done } : t));
+      const next = { ...p, plan: { ...p.plan, todos } };
+      store.save(next);
+      return { state: state(), view: planView(next) };
+    },
+    'POST /api/plan/clear': () => {
+      const p = requireProject();
+      const next = { ...p, plan: null };
+      store.save(next);
+      return { state: state(), view: planView(next) };
     },
     'GET /api/newbond/options': () => bondOptions(requireProject()),
     'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),

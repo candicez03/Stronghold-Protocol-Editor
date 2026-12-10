@@ -1,0 +1,173 @@
+// 句子主体 → 动作。三张表：ACTIONS（整句）、STATS（属性提升）、LAYERS（加层数，可以用“、”“，”连写几个）。
+//
+// 每行 { re, side?, build(m, env, s) }：按顺序尝试，正则匹配（且 side 符合）时调用 build：
+//   返回动作数组    识别成功
+//   返回 null       这句无法识别（不再尝试后面的行）
+//   返回 undefined  不是这一行的写法，继续尝试后面的行
+// env：{ side, bond, bonds, value, notes, ctx }
+//   side 'battle' | 'prep'；bond(名字) / bonds(名字列表) → 盟约 id（找不到为 null）；
+//   value(n) → 数值表达式（带上句首的“每有…”和句尾的上限）；notes 句尾的括号；ctx 解析上下文
+
+import { re, int, namesIn, BONDS } from './text.js';
+
+const STAT = { 攻击力: 'atkPct', 生命值: 'hpPct', 生命上限: 'hpPct', 防御力: 'defPct' };
+const buff = (who, stat, value) => ({ t: 'buff', who, stat, value, dur: 'battle' });
+
+/** “攻击力+1%”“攻击力和生命值+2%”“攻击速度+0.5”“技力自然回复速度+0.15/秒”“再部署时间-1.5%” → 属性提升。build(m, who, value) */
+const STATS = [
+  {
+    re: /^(攻击力|生命值|生命上限|防御力)(?:和(攻击力|生命值|生命上限|防御力))?\+(\d+(?:\.\d+)?)%$/,
+    build: (m, who, value) => [m[1], m[2]].filter(Boolean).map((k) => buff(who, STAT[k], value(Number(m[3]) / 100))),
+  },
+  { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
+  { re: /^攻击速度\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
+  { re: /^再部署时间-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
+];
+
+/** 属性提升：无法识别时返回 null。 */
+function statSteps(s, who, value) {
+  for (const p of STATS) {
+    const m = p.re.exec(s);
+    if (m) return p.build(m, who, value);
+  }
+  return null;
+}
+
+const plain = (n) => ({ n });
+
+const ACTIONS = [
+  {
+    // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
+    re: re(`^${BONDS}(?:盟约)?每叠加(\\d+)层，本干员(.+)$`),
+    side: 'battle',
+    build(m, { bonds }) {
+      const ids = bonds(namesIn(m[1]));
+      if (!ids) return null;
+      const every = Number(m[2]);
+      const layered = (n) => ({ n: 0, layer: { add: n, every, bond: ids.length > 1 ? ids : ids[0] } });
+      const out = [];
+      for (const part of m[3].split(/[，、]/)) {
+        const got = statSteps(part, 'self', layered);
+        if (!got) return null;
+        out.push(...got);
+      }
+      return out;
+    },
+  },
+  { re: /^所有干员(.+)$/, build: (m) => statSteps(m[1], 'allies', plain) ?? undefined },
+  {
+    // 盟约中的写法：“所有成员”“本盟约干员”“【本盟约名】干员”指本盟约的干员
+    re: /^(?:所有|全体)?(?:成员|盟约成员|本盟约干员)(.+)$/,
+    build: (m, { ctx }) => (ctx.attach === 'bond' || ctx.attach === 'addon' ? statSteps(m[1], 'members', plain) ?? undefined : undefined),
+  },
+  {
+    re: /^【([^】]+)】干员(.+)$/,
+    build: (m, { ctx }) => ((ctx.attach === 'bond' || ctx.attach === 'addon') && ctx.thisBond && m[1] === ctx.thisBond ? statSteps(m[2], 'members', plain) ?? undefined : undefined),
+  },
+  { re: /^/, build: (m, env, s) => statSteps(s, 'self', plain) ?? undefined },
+  { re: /^购买价格为(\d+)$/, build: (m) => [{ t: 'price', who: 'self', value: { n: Number(m[1]) }, set: 'set' }] },
+  { re: /^售出价格为(\d+)$/, build: (m) => [{ t: 'sellPrice', value: { n: Number(m[1]) }, set: 'set' }] },
+  { re: /^自身售出价格\+(\d+)$/, build: (m, { value }) => [{ t: 'sellPrice', value: value(Number(m[1])), set: 'add' }] },
+  { re: re('^(?:使|进入)?下个休整期额外获得{N}资金$'), build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },
+  { re: re('^获得{N}次免费刷新$'), build: (m, { value }) => [{ t: 'freeRefresh', value: value(int(m[1])) }] },
+  { re: re('^获得(?:一次)?{N}资金$'), build: (m, { value }) => [{ t: 'funds', value: value(int(m[1])) }] },
+  { re: /^立刻复活$/, build: () => [{ t: 'revive', who: 'self' }] },
+  {
+    re: re('^(?:使)?(自身|身前一格(?:的)?干员|身后一格(?:的)?干员)(?:回复|获得){N}点(?:技力|sp)$'),
+    side: 'battle',
+    build: (m, { value }) => [{ t: 'sp', who: m[1] === '自身' ? 'self' : m[1].startsWith('身前') ? 'front' : 'behind', value: value(int(m[2])) }],
+  },
+  {
+    re: re('^获得{N}[件个](?:特殊装备|特殊法术)?<([^<>]+)>$'),
+    build(m, { value, ctx }) {
+      const item = ctx.itemByName?.(m[2]);
+      return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
+    },
+  },
+  {
+    re: re('^获得{N}(?:[件个]“([^”]+)”|件([^“”，、]+))$'),
+    build(m, { value, ctx }) {
+      const item = ctx.itemByName?.(m[2] ?? m[3]);
+      return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
+    },
+  },
+  { re: re('^获得{N}件随机装备$'), build: (m, { value, notes }) => (notes.shopCap ? [{ t: 'randomItem', count: value(int(m[1])) }] : undefined) },
+  {
+    re: /^获得一次特殊刷新，下次刷新至少出现一名(.+?)干员$/,
+    build(m, { bond }) {
+      const b = bond(m[1]);
+      return b ? [{ t: 'specialRefresh', bond: b }] : null;
+    },
+  },
+  {
+    re: /^使随机一个已激活的盟约层数\+(\d+)，重复(\d+)次$/,
+    build: (m, { value }) => Array.from({ length: Number(m[2]) }, () => ({ t: 'layers', which: 'random', value: value(Number(m[1])), needActive: 'yes' })),
+  },
+];
+
+/** 加层数（一项）。build 返回一个动作、null 或 undefined，含义同上。 */
+const LAYERS = [
+  {
+    re: re(`^(?:已激活的)?${BONDS}(?:盟约)?(临时)?层数\\+(\\d+)$`),
+    build(m, { side, bonds, value, notes }, s) {
+      const already = /^已激活的/.test(s);
+      if (!(side === 'battle' || already || !m[2])) return undefined;
+      const ids = bonds(namesIn(m[1]));
+      if (!ids) return null;
+      if (side === 'battle') {
+        if (!already || value(1).per) return null;
+        return { t: 'battleLayers', bond: ids, value: value(Number(m[3])), temp: m[2] ? 'yes' : 'no', cap: notes.battleCap ?? 0 };
+      }
+      if (m[2]) return null;
+      return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), needActive: already || !notes.noActive ? 'yes' : 'no' };
+    },
+  },
+  {
+    re: /^自身已激活的盟约层数\+(\d+)$/,
+    build(m, { side, value, notes }) {
+      if (side === 'battle') return value(1).per ? null : { t: 'battleLayers', bond: ['ownActive'], value: value(Number(m[1])), temp: 'no', cap: notes.battleCap ?? 0 };
+      return { t: 'layers', which: 'ownActive', value: value(Number(m[1])), needActive: 'yes' };
+    },
+  },
+  { re: /^(?:当前)?所有已激活的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'allActive', value: value(Number(m[1])), needActive: 'yes' }) },
+  { re: /^自身所属的?盟约层数\+(\d+)$/, side: 'prep', build: (m, { value, notes }) => ({ t: 'layers', which: 'own', value: value(Number(m[1])), needActive: notes.noActive ? 'no' : 'yes' }) },
+  { re: /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'top', value: value(Number(m[1])), needActive: 'yes' }) },
+  {
+    re: /^自身及身(前|后)一格干员的?已激活的?盟约(?:分别各?)?层数\+(\d+)$/,
+    side: 'prep',
+    build: (m, { value }) => ({ t: 'layers', which: 'neighbors', dir: m[1] === '前' ? 'front' : 'behind', value: value(Number(m[2])), needActive: 'yes' }),
+  },
+];
+
+/** 按顺序尝试一张表。 */
+function tryTable(table, s, env) {
+  for (const p of table) {
+    if (p.side && p.side !== env.side) continue;
+    const m = p.re.exec(s);
+    if (!m) continue;
+    const got = p.build(m, env, s);
+    if (got !== undefined) return got;
+  }
+  return null;
+}
+
+/**
+ * 句子主体 → 动作。无法识别时返回 null。
+ * 整句的写法都不符合时，按加层数读：一个或多个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）。
+ */
+export function actions(s, env) {
+  for (const p of ACTIONS) {
+    if (p.side && p.side !== env.side) continue;
+    const m = p.re.exec(s);
+    if (!m) continue;
+    const got = p.build(m, env, s);
+    if (got !== undefined) return got;
+  }
+  const out = [];
+  for (const part of s.split(/[、，]/)) {
+    const step = tryTable(LAYERS, part.replace(/^使/, ''), env);
+    if (!step) return null;
+    out.push(step);
+  }
+  return out;
+}

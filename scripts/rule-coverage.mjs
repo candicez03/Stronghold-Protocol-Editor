@@ -2,7 +2,8 @@
 // 官方说明解析为积木的覆盖率：读取本机的原版（所有游戏版本），每一行说明尝试用 rules/parse.js 解析，
 // 按特质、盟约、策略分别统计识别出的行，并列出无法识别的示例。只在本机运行，输出不进入仓库（其中含游戏文字）。
 //
-//   node scripts/rule-coverage.mjs --game <原版目录> [--show 20]
+//   node scripts/rule-coverage.mjs --game <原版目录> [--show 20] [--shapes 30]
+//   --shapes：把无法识别的行按句式归类（数字换成 N），按出现次数列出最常见的句式，用于决定下一步补哪种写法
 import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
 
@@ -14,6 +15,9 @@ if (!game) {
   process.exit(2);
 }
 const show = Number(opt('--show', 15));
+const shapes = Number(opt('--shapes', 0));
+/** 句式：数字换成 N，【盟约名】换成【X】。 */
+const shapeOf = (line) => line.replace(/\d+(?:\.\d+)?/g, 'N').replace(/【[^】]+】/g, '【X】');
 const inst = await openInstall(game);
 
 /** 类别 → Map(行 → 是否识别) */
@@ -56,5 +60,12 @@ for (const [cat, m] of Object.entries(seen)) {
   const miss = [...m].filter(([, v]) => !v).map(([l]) => l);
   for (const l of miss.slice(0, show)) console.log(`  认不出来：${l}`);
   if (miss.length > show) console.log(`  ……还有 ${miss.length - show} 行`);
+  if (shapes) {
+    const count = new Map();
+    for (const l of miss) count.set(shapeOf(l), (count.get(shapeOf(l)) ?? 0) + 1);
+    const top = [...count].sort((a, b) => b[1] - a[1]).slice(0, shapes);
+    console.log(`  最常见的句式（共 ${count.size} 种）：`);
+    for (const [shape, n] of top) console.log(`    ${String(n).padStart(3)} × ${shape}`);
+  }
 }
 console.log(`合计：${ok} / ${all}（${all ? Math.round((ok / all) * 100) : 0}%）`);

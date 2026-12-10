@@ -1,4 +1,4 @@
-// 边界情况：工程文件坏了、原版被挪走、plugins 写不进去、奇怪的名字、游戏服务器崩溃、同时改同一个工程。
+// 边界情况：工程文件损坏、原版被移动、plugins 无法写入、特殊的名字、游戏服务器崩溃、同时修改同一个工程。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 let tmp;
 
 before(() => {
-  // 带中文和空格的路径：很多人的用户名是中文
+  // 带中文和空格的路径：许多用户名为中文
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), '卫戍 边界 '));
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
@@ -49,7 +49,7 @@ test('工程文件：坏掉的、格式不认识的列出来但不删，旧格�
   const { projects, broken, retired } = store.scan();
   assert.deepEqual(projects.map((p) => p.id), [good.id]);
   assert.deepEqual(broken.map((b) => b.file).sort(), ['aaaa0001.json', 'aaaa0002.json', 'aaaa0003.json']);
-  // 1.0.0 以前的工程不迁移：挪走，不删
+  // 1.0.0 之前的工程不迁移：移走，不删除
   assert.deepEqual(retired, ['旧工程']);
   assert.ok(fs.existsSync(path.join(store.dir, '_old', 'aaaa0004.json')));
   assert.ok(!fs.existsSync(path.join(store.dir, 'aaaa0004.json')));
@@ -58,7 +58,7 @@ test('工程文件：坏掉的、格式不认识的列出来但不删，旧格�
   assert.match(broken.find((b) => b.file === 'aaaa0001.json').reason, /不是完整的 JSON/);
   assert.match(broken.find((b) => b.file === 'aaaa0002.json').reason, /格式 99/);
   assert.ok(fs.existsSync(path.join(store.dir, 'aaaa0001.json')), '坏文件没有被删');
-  // 不合法的 id 不会拼出别的路径
+  // 不合法的 id 不会拼出其他路径
   assert.throws(() => store.get('../config'), /不合法/);
 });
 
@@ -94,7 +94,7 @@ test('原版被挪走：导出、启动游戏、开房都给白话提示，不�
     assert.match(r.body.error, /找不到原版/);
     r = await call('POST', 'room/start', { id: 'lan' });
     assert.equal(r.status, 409);
-    // 浏览和改数值不受影响（数据已经读进来了）
+    // 浏览和修改数值不受影响（数据已读入）
     r = await call('GET', 'list?kind=enemy');
     assert.equal(r.status, 200);
     // 换回原版
@@ -126,7 +126,7 @@ test('换成另一份原版后，打开用了不存在的游戏版本的工程�
     assert.equal(r.status, 409);
     assert.match(r.body.error, /在当前选择的原版中不存在/);
     assert.match(r.body.error, /换版本/);
-    // 在工程列表里直接换到这份原版里有的一期：预览，再换，换完就打开了
+    // 在工程列表中直接切换到这份原版中有的版本：预览、切换，切换后即打开
     r = await call('GET', `project/version-preview?id=${id}&to=demo`);
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.equal(r.body.from.known, false);
@@ -142,7 +142,7 @@ test('换成另一份原版后，打开用了不存在的游戏版本的工程�
 
 test('换游戏版本：先预览（新冒出来的问题、两期官方值不一样的改动），换过去什么都不删、换回来一样；拷贝是另一个工程、另一个插件 id', async () => {
   const game = copyGame('game-version');
-  // demo 这一期：训练假人生命 800（demo@B 是 1000），没有进阶短剑
+  // demo 版本：训练假人生命 800（demo@B 为 1000），没有进阶短剑
   const edit = (file, fn) => {
     const f = path.join(game, 'data', `${file}.json`);
     const t = JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -167,29 +167,29 @@ test('换游戏版本：先预览（新冒出来的问题、两期官方值不�
     assert.ok(r.body.problems.some((x) => /item_demo_b/.test(x.message)), JSON.stringify(r.body.problems));
     assert.deepEqual(r.body.officialDiffs.map((x) => [x.name, x.from, x.to, x.value]), [['训练假人', 1000, 800, 1500]]);
     assert.deepEqual(r.body.fixed, []);
-    // 预览什么都不改
+    // 预览不做任何修改
     assert.equal((await call('GET', 'state')).body.project.gameVersion, 'demo@B');
 
-    // 换过去：两处改动都还在，那一期没有的那条在导出检查里是问题
+    // 切换后：两处改动都保留，目标版本没有的一条在导出检查中报告为问题
     r = await call('POST', 'project/version', { to: 'demo' });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     assert.deepEqual([r.body.project.id, r.body.project.gameVersion, r.body.project.gameVersionLabel, r.body.project.changes], [id, 'demo', A, 2]);
     r = await call('GET', 'project/version-preview?to=demo@B');
     assert.equal(r.body.problems.length, 0);
     assert.ok(r.body.fixed.some((x) => /item_demo_b/.test(x.message)), '换回去问题就没了');
-    // 换回来：和原来一样
+    // 换回后：与原来一致
     r = await call('POST', 'project/version', { to: 'demo@B' });
     assert.deepEqual([r.body.project.gameVersion, r.body.project.changes], ['demo@B', 2]);
     r = await call('GET', 'changes');
     assert.deepEqual(r.body.rows.map((x) => x.value).sort(), [1500, 7]);
-    // 已经是这一期、没有这一期
+    // 已是该版本、不存在该版本
     r = await call('POST', 'project/version', { to: 'demo@B' });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /已经是/);
     assert.equal((await call('POST', 'project/version', { to: 'nope' })).status, 400);
     assert.equal((await call('GET', 'project/version-preview?to=nope')).status, 400);
 
-    // 拷贝：新工程、新插件 id，打开的是拷贝；原来的工程不动
+    // 拷贝：新工程、新插件 id，打开的是拷贝；原工程不变
     r = await call('POST', 'project/version', { to: 'demo', copy: true });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const copy = r.body.project;
@@ -198,12 +198,12 @@ test('换游戏版本：先预览（新冒出来的问题、两期官方值不�
     assert.deepEqual([copy.name, copy.gameVersion, copy.changes], [`换版本（${A}）`, 'demo', 2]);
     const orig = r.body.projects.find((x) => x.id === id);
     assert.deepEqual([orig.gameVersion, orig.changes, orig.pluginId], ['demo@B', 2, pluginId]);
-    // 拷贝各改各的
+    // 拷贝与原工程分别修改
     await call('POST', 'change', { file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1600 });
     r = await call('POST', 'projects/open', { id });
     r = await call('GET', 'changes');
     assert.ok(r.body.rows.some((x) => x.value === 1500));
-    // 同一期也能拷贝（原样复制一份），可以自己起名字
+    // 同一版本也可以拷贝（原样复制一份），可以自行命名
     r = await call('POST', 'project/version', { to: 'demo@B', copy: true, name: '再来一份' });
     assert.deepEqual([r.body.project.name, r.body.project.gameVersion], ['再来一份', 'demo@B']);
     assert.equal(new Set(r.body.projects.map((x) => x.pluginId)).size, 3, '三个工程的插件 id 都不一样');
@@ -221,7 +221,7 @@ test('导出：plugins 写不进去时说明原因，原来导出的插件不动
   const dir = writePlugin(p, inst, buildPlugin(p, inst));
   const before = fs.readFileSync(path.join(dir, 'data', 'patch.json'), 'utf8');
 
-  // 写到一半出错：模拟一个写不进去的文件
+  // 写入中途出错：模拟一个无法写入的文件
   const p2 = setNumber(p, { file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 2000 }, 1000);
   const built = buildPlugin(p2, inst);
   built.files['data/bad\0name.json'] = 'x';
@@ -229,7 +229,7 @@ test('导出：plugins 写不进去时说明原因，原来导出的插件不动
   assert.equal(fs.readFileSync(path.join(dir, 'data', 'patch.json'), 'utf8'), before, '旧插件还在');
   assert.deepEqual(fs.readdirSync(inst.pluginsDir).filter((n) => n.startsWith('_sp-editor')), [], '没有留下临时文件夹');
 
-  // 正常再导出：换成新内容，没有临时文件夹
+  // 再次正常导出：替换为新内容，不留临时文件夹
   writePlugin(p2, inst, buildPlugin(p2, inst));
   assert.match(fs.readFileSync(path.join(dir, 'data', 'patch.json'), 'utf8'), /2000/);
   assert.deepEqual(fs.readdirSync(inst.pluginsDir).filter((n) => n.startsWith('_sp-editor')), []);
@@ -272,14 +272,14 @@ test('名字：很长、带 emoji、带 HTML 和换行的名字原样保存，�
     assert.equal(r.status, 400);
     r = await call('POST', 'project', { homepage: 'https://example.com/有 空格' });
     assert.equal(r.status, 400);
-    // 请求太大：服务器拒收（客户端可能先看到连接被断开），之后照常工作
+    // 请求过大：服务器拒收（客户端可能先看到连接被断开），之后照常工作
     const big = await fetch(`http://127.0.0.1:${editor.port}/api/project`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ description: 'x'.repeat(1_100_000) }) }).then(
       (res) => res.status,
       () => 'reset',
     );
     assert.ok(big === 413 || big === 'reset', String(big));
     assert.notEqual((await call('GET', 'state')).body.project.description.length, 1_100_000);
-    // 坏 JSON
+    // 损坏的 JSON
     const bad = await fetch(`http://127.0.0.1:${editor.port}/api/project`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{oops' });
     assert.ok(bad.status >= 400 && bad.status < 600);
     assert.equal((await call('GET', 'state')).status, 200, '坏请求之后服务还活着');
@@ -313,7 +313,7 @@ test('同时改同一个工程（两个窗口）：两边的改动都留下，�
 });
 
 test('游戏服务器：启动后崩溃时标成出错并保留输出；原版里没有启动脚本时也说清楚', async () => {
-  // 假原版：scripts/launch.mjs 起一个回答 /healthz 的服务器，过一会儿自己崩溃
+  // 模拟原版：scripts/launch.mjs 启动一个响应 /healthz 的服务器，一段时间后自行崩溃
   const root = path.join(tmp, 'crash-game');
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.writeFileSync(
@@ -340,14 +340,14 @@ setTimeout(() => { console.error('boom: out of memory'); process.exit(7); }, 150
   assert.equal(info.status, 'error');
   assert.match(info.error, /意外退出（退出码 7）/);
   assert.ok(info.log.some((l) => /boom/.test(l)), '保留了最后的输出');
-  // 出错后可以再启动
+  // 出错后可以再次启动
   await game.start(root);
   await game.settled;
   assert.equal(game.info().status, 'running');
   await game.stop();
   assert.equal(game.info().status, 'stopped');
 
-  // 没有启动脚本也没有 server/index.js
+  // 既没有启动脚本，也没有 server/index.js
   const empty = path.join(tmp, 'empty-game');
   fs.mkdirSync(empty, { recursive: true });
   const g2 = new GameServer({ port });

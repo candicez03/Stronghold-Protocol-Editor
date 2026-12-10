@@ -1,4 +1,4 @@
-// 描述文字：渲染 {0:0%} 这类模板，找出描述里写死的数字。
+// 描述文字：渲染 {0:0%} 这类模板，找出描述中写死的数字。
 import { getAt } from './fields.js';
 import { formatPercent } from './labels.js';
 
@@ -22,8 +22,8 @@ export function formatBy(v, fmt) {
 }
 
 /**
- * 盟约描述模板里每个 {n} 的数值：基础值 + 每层增加 × 层数。
- * @param {any} record 盟约记录（官方或改过的）
+ * 盟约描述模板中每个 {n} 的数值：基础值 + 每层增加量 × 层数。
+ * @param {any} record 盟约记录（官方的或修改过的）
  * @param {number} layers
  * @returns {Map<number, number>}
  */
@@ -38,7 +38,7 @@ export function templateValues(record, layers = 0) {
 }
 
 /**
- * 渲染带 {n:fmt} 的描述。返回片段列表，数值片段带上它来自哪几个字段，便于界面高亮和点击。
+ * 渲染带 {n:fmt} 的描述。返回片段列表，数值片段带有其来源字段，便于界面高亮和点击。
  * @param {string} template
  * @param {any} record
  * @param {number} layers
@@ -68,7 +68,7 @@ export function renderTemplate(template, record, layers = 0) {
 }
 
 /**
- * 一个数值在描述里可能的写法：0.2 → 20%、+20%；40 → 40。
+ * 一个数值在描述中可能的写法：0.2 → 20%、+20%；40 → 40。
  * @param {number} v
  * @returns {string[]}
  */
@@ -82,7 +82,7 @@ export function literalForms(v) {
 }
 
 /**
- * 描述里写死的、等于某个官方数值的数字。数字两边不能紧挨着别的数字或小数点，避免 120 里匹配到 20。
+ * 描述中写死的、等于某个官方数值的数字。数字两侧不能紧邻其他数字或小数点，避免在 120 中匹配到 20。
  * @param {string} text
  * @param {number} value
  * @returns {string[]} 找到的写法
@@ -96,7 +96,7 @@ export function literalMentions(text, value) {
 }
 
 /**
- * 替换文字里的数字写法，不碰更长数字的一部分（把 20% 换成 25% 时，120% 保持不变）。
+ * 替换文字中的数字写法，不改动更长数字的一部分（把 20% 换成 25% 时，120% 保持不变）。
  * @param {string} text @param {string} from @param {string} to
  */
 export function replaceLiteral(text, from, to) {
@@ -108,7 +108,7 @@ export function replaceLiteral(text, from, to) {
 }
 
 /**
- * 记录里第一条可读的描述（给列表和详情页用）。
+ * 记录中第一条可读的描述（供列表和详情页使用）。
  * @param {any} record
  */
 export function mainDescription(record) {

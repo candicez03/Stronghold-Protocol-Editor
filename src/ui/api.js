@@ -1,4 +1,4 @@
-// 和编辑器服务通信。出错时抛出带中文说明的 Error。
+// 与编辑器服务通信。出错时抛出带中文说明的 Error。
 
 async function request(method, path, body) {
   const res = await fetch(`/api/${path}`, {
@@ -72,7 +72,7 @@ export const api = {
   saveAiSettings: (s) => request('POST', 'ai/settings', s),
   aiTask: (key, text) => request('POST', 'ai/task', { key, text }),
   aiReply: (key, reply, talk = null) => request('POST', 'ai/reply', { key, reply, ...(talk ?? {}) }),
-  // 接着讨论：{ key, feedback, id（待批准的方案）或 thread（没成方案时的讨论）, full? }
+  // 继续讨论：{ key, feedback, id（待批准的方案）或 thread（未形成方案时的讨论）, full? }
   aiTalkTask: (input) => request('POST', 'ai/talk/task', input),
   aiTalkRun: (input) => request('POST', 'ai/talk/run', input),
   aiRun: (key, text) => request('POST', 'ai/run', { key, text }),

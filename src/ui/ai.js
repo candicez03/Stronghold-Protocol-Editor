@@ -1,4 +1,4 @@
-// AI 辅助的界面：盟约页里“用自己的话写效果，让 AI 翻译”，提案卡片，待批准区面板，AI 设置。
+// AI 辅助的界面：盟约页中的“用自己的话写效果，让 AI 翻译”、提案卡片、待批准区面板、AI 设置。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -9,7 +9,7 @@ const html = htm.bind(h);
 
 const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '朋友的建议' };
 
-/** 复制文字；剪贴板不能用时选中文本框让用户自己复制。 */
+/** 复制文字；剪贴板不可用时选中文本框，由用户自行复制。 */
 export async function copyText(text, area) {
   try {
     await navigator.clipboard.writeText(text);
@@ -29,7 +29,7 @@ function template(thresholds) {
 }
 
 /**
- * 盟约页里的 AI 区：写效果 → 复制任务包 / 直接调用 → 粘贴回复 → 检查 → 提案卡片（接受 / 拒绝）。
+ * 盟约页中的 AI 区：写效果 → 复制任务包 / 直接调用 → 粘贴回答 → 检查 → 提案卡片（接受 / 拒绝）。
  * @param {{ b: any, onAccepted: (state: any) => void, onState: (state: any) => void }} p
  */
 export function AiSection({ b, onAccepted, onState }) {
@@ -65,7 +65,7 @@ export function AiSection({ b, onAccepted, onState }) {
       onState(out.state);
       setPkg(out.package);
       setResult(null);
-      // 等文本框渲染出来再复制
+      // 等待文本框渲染完成后再复制
       setTimeout(async () => {
         const ok = await copyText(out.package, area?.querySelector('textarea.ai-package'));
         setCopied(ok);
@@ -85,7 +85,7 @@ export function AiSection({ b, onAccepted, onState }) {
       onState(out.state);
       setResult(out);
     });
-  // 没成方案时接着讨论：成了就换成方案卡片，没成就接着显示讨论
+  // 未形成方案时继续讨论：形成方案后换成方案卡片，未形成时继续显示讨论
   const talk = async (fn) => {
     const out = await fn();
     onState(out.state);
@@ -129,7 +129,7 @@ export function AiSection({ b, onAccepted, onState }) {
   </section>`;
 }
 
-/** 一条提案：效果、新召唤物、做不到的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
+/** 一条提案：效果、新召唤物、无法实现的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
 export function ProposalCard({ p, onDone, onJump, onOpen, onTalk, ready, model }) {
   if (p.kind === 'note') return html`<${NoteCard} p=${p} onDone=${onDone} onOpen=${onOpen} />`;
   return html`<${AiProposalCard} p=${p} onDone=${onDone} onJump=${onJump} onTalk=${onTalk} ready=${ready} model=${model} />`;
@@ -137,7 +137,7 @@ export function ProposalCard({ p, onDone, onJump, onOpen, onTalk, ready, model }
 
 const STATUS_LABEL = { pending: '待批准', accepted: '已接受', rejected: '已拒绝', replaced: '已改成新方案' };
 
-/** 朋友在 /editor/ 提的建议：只是一段话，房主处理（交给 AI、自己改、标记已处理或不采用）。 */
+/** 朋友在 /editor/ 提交的建议：只是一段文字，由房主处理（交给 AI、自行修改、标记已处理或不采用）。 */
 function NoteCard({ p, onDone, onOpen }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -178,7 +178,7 @@ function NoteCard({ p, onDone, onOpen }) {
 function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  // 讨论：说过话的方案默认展开；notice：AI 最近一次回答没成新方案时的问题
+  // 讨论：有过对话的方案默认展开；notice：AI 最近一次回答未形成新方案时的问题
   const [talking, setTalking] = useState(p.discussion?.length > 1);
   const [notice, setNotice] = useState(null);
   const talked = async (fn) => {
@@ -248,7 +248,7 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
     api.aiSettings().then(setSettings).catch(() => {});
   }, []);
   const ready = !!(settings && settings.baseUrl && settings.model);
-  // version：待处理的条数变了（朋友刚提了建议）就重新读取
+  // version：待处理的条数变化时（朋友刚提交了建议）重新读取
   useEffect(() => {
     api.proposals().then((o) => setRows(o.rows)).catch((e) => setError(e.message));
   }, [version]);
@@ -271,7 +271,7 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
 /** AI 设置：OpenAI 兼容接口的地址、模型、key。 */
 export function AiSettings({ settings, onSaved }) {
   const [form, setForm] = useState({ baseUrl: settings.baseUrl, model: settings.model, apiKey: '' });
-  // 改完一项就存；key 存好以后清空输入框（不在页面上留着）
+  // 每修改一项即保存；key 保存后清空输入框（不在页面上保留）
   const s = useAutoSave(async (next) => {
     onSaved(await api.saveAiSettings({ ...next, apiKey: next.apiKey ? next.apiKey : undefined }));
     if (next.apiKey) setForm((f) => ({ ...f, apiKey: '' }));
@@ -291,14 +291,14 @@ export function AiSettings({ settings, onSaved }) {
   </div>`;
 }
 
-/** 编辑器检查出的问题，写成给 AI 的话（讨论框里先填好，作者可以改）。 */
+/** 编辑器检查出的问题，写成给 AI 的话（预先填入讨论框，作者可以修改）。 */
 export const fixRequest = (problems, what = '方案') => (problems?.length
   ? `编辑器检查出这些问题，请改好以后给我完整的${what}：\n${problems.map((x) => `- ${x}`).join('\n')}`
   : '');
 
 /**
- * 继续与 AI 讨论：写意见或者问题 → 直接问 AI，或者复制追问给聊天 AI、把回答粘贴回来。
- * AI 只说话时记进讨论；给出新的完整结果时由外面换掉。要清空输入框时外面换 key。
+ * 继续与 AI 讨论：写下意见或问题 → 直接询问 AI，或复制追问给聊天 AI、再粘贴回答。
+ * AI 只是对话时记入讨论；给出新的完整结果时由外部替换。需要清空输入框时由外部更换 key。
  * @param {{ log: { who: 'me'|'ai', text: string, plan?: boolean }[], prefill?: string, ready: boolean, model?: string,
  *   ask: (feedback: string) => Promise<void>, copy: (feedback: string, full: boolean) => Promise<string>,
  *   paste: (feedback: string, reply: string) => Promise<void>, what?: string }} p

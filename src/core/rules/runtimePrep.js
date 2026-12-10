@@ -1,8 +1,8 @@
-// 备战阶段的通用解释器：原版 DSL 和官方特质都做不到的备战积木，在这里按规则执行。
+// 备战阶段的通用解释器：原版 DSL 和官方特质都无法实现的备战积木，在此按规则执行。
 // 插件用 sp.meta.register('global:<插件>', prepHandler(RULES)) 注册一个对每名玩家、每个时机都会调用的处理器
-// （原版 META §2.1），处理器自己看盟约档位、策略、干员。
+// （原版 META §2.1），处理器自行判断盟约档位、策略、干员。
 //
-// 和 runtimeBattle.js 一样，prepHandler 会用 toString() 原样放进生成的 meta/index.js：只能用参数和它里面的东西。
+// 与 runtimeBattle.js 相同，prepHandler 会用 toString() 原样放入生成的 meta/index.js：只能使用参数和函数内部的内容。
 // RULES.prep：[{ id, owner, when, if, act, limit }]（lower.js 的 prep 部分）
 
 /** @param {{ prep: any[] }} RULES */
@@ -50,7 +50,7 @@ export function prepHandler(RULES) {
     if (o.kind === 'band') return ctx.bandId() === o.band;
     return true;
   }
-  /** 特质：这次触发的是哪几个棋子（获得、售出是那一个；别的时机是场上每一个这名干员）。 */
+  /** 特质：本次触发的棋子（获得时、售出时为该枚棋子；其他时机为场上每一枚该干员的棋子）。 */
   function subjects(rule, ctx, ev) {
     const o = rule.owner;
     const inBench = rule.if.some((c) => c.t === 'inBench');
@@ -276,7 +276,7 @@ export function prepHandler(RULES) {
   const handler = {};
   for (const r of rules) if (HOOK[r.when.t]) handler[HOOK[r.when.t]] = (ctx, ev) => dispatch(HOOK[r.when.t], ctx, ev);
   if (rules.some((r) => r.act.t === 'sellPrice')) handler.onSold = (ctx, ev) => dispatch('onSold', ctx, ev);
-  // 购买价格：只读、不改计数（onPrice 必须是纯的）
+  // 购买价格：只读，不修改计数（onPrice 必须为纯函数）
   const priceRules = rules.filter((r) => r.act.t === 'price');
   if (priceRules.length) {
     handler.onPrice = (ctx, ev) => {

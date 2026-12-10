@@ -13,7 +13,7 @@ import {
 import { newProject } from '../src/core/project.js';
 import { addBond, updateBond, buildBonds, bondRecordId } from '../src/core/bonds.js';
 
-/** 一份很小的官方数据：拉特兰（甲、乙），商店干员丙（不在拉特兰），自选干员丁、戊（戊没有完整资料）。 */
+/** 一份很小的官方数据：拉特兰（甲、乙），商店干员丙（不属于拉特兰），自选干员丁、戊（戊没有完整资料）。 */
 function ctx() {
   return {
     chess: {
@@ -35,7 +35,7 @@ function ctx() {
     garrisons: {
       g_gain_a: { garrisonId: 'g_gain_a', eventType: 'SERVER_GAIN', effectKey: 'SERVER_ADD_BOND', bb: { count: 5 }, bbStr: { bond: 'yanShip' } },
       g_gain_b: { garrisonId: 'g_gain_b', eventType: 'SERVER_GAIN', effectKey: 'SERVER_ADD_BOND', bb: { count: 10 }, bbStr: { bond: 'yanShip' } },
-      // 多一个字段的同类特质不能当底子（深合并会把多的字段留下）
+      // 多一个字段的同类特质不能作为基础（深合并会保留多余的字段）
       g_fin_x_a: { garrisonId: 'g_fin_x_a', eventType: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND', bb: { count: 4, extra: 1 }, bbStr: { bond: 'yanShip', conditionkey: 'character_target_inboard' } },
       g_fin_b: { garrisonId: 'g_fin_b', eventType: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND', bb: { count: 8 }, bbStr: { bond: 'yanShip', conditionkey: 'character_target_inboard' } },
       g_fin_a: { garrisonId: 'g_fin_a', eventType: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND', bb: { count: 4 }, bbStr: { bond: 'yanShip', conditionkey: 'character_target_inboard' } },
@@ -92,21 +92,21 @@ test('照着官方做：克隆的底子要同时机、同 effectKey，而且没�
 
 test('这一期没有的官方特质从别的期借：提示一句，插件里整条照抄（不用 base）', () => {
   const c = ctx();
-  // 这一期没有休整期结束时的特质
+  // 该版本没有休整期结束时的特质
   const fin = Object.fromEntries(Object.entries(c.garrisons).filter(([, g]) => g.eventType === 'SERVER_PREP_FIN'));
   for (const id of Object.keys(fin)) delete c.garrisons[id];
   const p0 = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
   const effect = { ...newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' }), normal: { count: 5 }, elite: { count: 9 } };
   const p = setTrait(p0, 'char_b', { effects: [effect] });
-  // 别的期也没有：不能导出
+  // 其他版本也没有：不能导出
   assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有“休整期结束时·.*”这种特质，其他期也没有可借用的/);
-  // 别的期有：照着做
+  // 其他版本有：参照其生成
   c.otherGarrisons = [{ label: '第二期', garrisons: {} }, { label: '第一期', garrisons: fin }];
   assert.equal(borrowedSample('prepEnd.bond', c.otherGarrisons, { bond: 'x', conditionkey: 'y' }).label, '第一期');
   const check = checkTrait(p.traits[0], c);
   assert.deepEqual(check.problems, []);
   assert.match(check.warnings.map((x) => x.message).join(), /借用“第一期”的同类官方特质/);
-  // 提示里说清楚工程是哪一期，不会让人以为编辑器把这一期认成了别的期
+  // 提示中说明工程所属的版本，避免误以为编辑器把该版本识别成了其他版本
   c.versionLabel = '第三期下半';
   assert.match(checkTrait(p.traits[0], c).warnings[0].message, /^工程使用的“第三期下半”的官方数据中没有.*借用“第一期”/);
   const out = buildTraits(p, c);
@@ -119,7 +119,7 @@ test('这一期没有的官方特质从别的期借：提示一句，插件里�
   assert.deepEqual(entry.value.bb, { count: 5 });
   assert.equal(entry.value.bbStr.bond, 'lateranoShip');
   assert.deepEqual(entry.value.owners, ['b1']);
-  // 别的期的数据没有被改
+  // 其他版本的数据未被修改
   assert.deepEqual(fin.g_fin_a.bb, { count: 4 });
 });
 
@@ -159,7 +159,7 @@ test('加入官方盟约：商店干员的普通和精锐棋子加盟约、普�
   assert.match(bad.problems.map((x) => x.message).join(), /没有盟约“nopeShip”/);
   const wrong = buildTraits(setJoin(newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' }), 'yanShip', { members: ['char_d'], diyMembers: ['char_c'] }), c);
   assert.equal(wrong.problems.length, 2);
-  // 空的加入记录从工程里删掉
+  // 空的加入记录从工程中删除
   assert.deepEqual(setJoin(p, 'lateranoShip', { members: [], diyMembers: [] }).joins, []);
 });
 
@@ -178,9 +178,9 @@ test('移出官方成员：棋子去掉盟约、盟约的成员名单去掉棋�
     { op: 'remove', file: 'chess', id: 'a2', path: ['bonds'], match: 'lateranoShip' },
     { op: 'remove', file: 'backups', path: ['diy', 'operators', 'char_e', 'bonds'], match: 'lateranoShip' },
   ]);
-  // 加入和移出同一名干员：以加入为准
+  // 同一名干员既加入又移出：以加入为准
   assert.deepEqual(setJoin(p, 'lateranoShip', { members: ['char_a'] }).joins[0].leave, ['char_c']);
-  // 都放回：这条记录从工程里删掉
+  // 全部放回：该记录从工程中删除
   assert.deepEqual(setJoin(p, 'lateranoShip', { leave: [], diyLeave: [] }).joins, []);
 });
 
@@ -213,12 +213,12 @@ test('导出特质：官方模板克隆成普通 / 精锐两条记录并挂到�
     { op: 'append', file: 'chess', id: 'a2', path: ['garrisonIds'], value: [traitGarrisonId('my-plug', 'char_a', 'e1', 'elite')] },
   ]);
   const byChar = Object.fromEntries(out.operators.map((r) => [r.charId, r]));
-  // 甲只有盟约属性（普通、精锐一样）：一条 trait
+  // 甲只有盟约属性（普通、精锐相同）：一条 trait
   assert.deepEqual(byChar.char_a, bondTraits[0]);
   // 丙：资金 1 / 2，普通和精锐不同 → forms
   assert.deepEqual(byChar.char_c.forms.normal.trait, { desc: '<获得时>获得1资金', dsl: { dsl: 1, talents: [], meta: { on: [{ when: 'gain', do: [{ funds: { amount: 1 } }] }] } } });
   assert.deepEqual(byChar.char_c.forms.elite.trait.dsl.meta.on[0].do, [{ funds: { amount: 2 } }]);
-  // 自选干员丁：条件写成 bondActive
+  // 自选干员丁：条件写为 bondActive
   assert.deepEqual(byChar.char_d.forms.normal.trait.dsl.meta.on, [{ when: 'roundStart', if: { bondActive: { id: 'lateranoShip', tier: 1 } }, do: [{ layers: { bond: 'lateranoShip', amount: 2 } }] }]);
   assert.equal(out.entries.length, 4);
 });
@@ -284,7 +284,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     assert.deepEqual(v.official[0].lines, ['<休整期结束时>使已激活的【测试盟约】层数+4']);
     assert.equal(v.saved, false);
     await assert.rejects(call('GET', 'operator?id=char_zz'), /没有干员/);
-    // 自选干员丙加入测试盟约，再给它一个自定义效果
+    // 自选干员丙加入测试盟约，再为其添加一个自定义效果
     let j = await call('POST', 'join/update', { bond: 'testShip', members: [], diyMembers: ['char_c'] });
     assert.deepEqual(j.view.join.diyMembers, ['char_c']);
     assert.deepEqual(j.view.official.members.map((o) => o.charId), ['char_a', 'char_b']);
@@ -296,7 +296,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     v = (await call('POST', 'operator/update', { charId: 'char_c', patch: { effects: [newTraitEffect('gain.funds')] } })).view;
     assert.deepEqual(v.problems, []);
     assert.deepEqual(v.preview[1].lines.map((l) => l.desc), ['<获得时>获得2资金']);
-    // 乙：照着官方做一条休整期结束时，去掉原有特质
+    // 乙：参照官方生成一条休整期结束时的特质，去掉原有特质
     const out = await call('POST', 'operator/update', { charId: 'char_b', patch: { keepOfficial: false, effects: [{ ...newTraitEffect('prepEnd.bond', [], { bond: 'testShip' }), normal: { count: 6 } }] } });
     assert.deepEqual(out.view.problems, []);
     assert.equal(out.view.preview[0].lines[0].desc, '<休整期结束时>使已激活的【测试盟约】层数+6');
@@ -309,7 +309,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
       '干员特质|丙|1 个特质效果',
       '干员特质|乙|1 个特质效果 · 去掉官方特质',
     ]);
-    // 导出：原版检查器在测试数据里不存在，只看生成的文件
+    // 导出：测试数据中没有原版检查器，只检查生成的文件
     const { buildPlugin } = await import('../src/server/exporter.js');
     const { openInstall } = await import('../src/server/install.js');
     const project = JSON.parse(fs.readFileSync(path.join(tmp, 'data', 'projects', `${st.project.id}.json`), 'utf8'));
@@ -322,7 +322,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     assert.ok(ops.some((o) => o.op === 'set' && o.id === 'chess_b_1' && o.path[0] === 'garrisonIds'));
     assert.ok(ops.some((o) => o.file === 'backups' && o.path.join('.') === 'diy.operators.char_c.bonds'));
     assert.equal(JSON.parse(built.files['data/operators.json'])[0].charId, 'char_c');
-    // 去掉特质修改、清空加入
+    // 去掉特质修改，清空加入
     await call('POST', 'operator/remove', { charId: 'char_b' });
     await call('POST', 'join/update', { bond: 'testShip', members: [], diyMembers: [] });
     assert.equal((await call('GET', 'state')).project.changes, 1);
@@ -334,12 +334,12 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
 test('积木写的特质：和官方一样的照搬官方特质，简单的走特质 DSL，其余交给通用解释器（战斗 / 备战），说明写进干员特质', () => {
   const c = ctx();
   let p = newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' });
-  // 丙（商店）：休整期结束时使已激活的拉特兰层数 +5（精锐 +9）→ 官方特质；击倒敌人时回 1 点部署费用 → 战斗解释器
+  // 丙（商店）：休整期结束时使已激活的拉特兰层数 +5（精锐 +9）→ 官方特质；击倒敌人时回复 1 点部署费用 → 战斗解释器
   p = setTrait(p, 'char_c', { keepOfficial: false, rules: [
     { id: 'r1', when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'pick', bond: ['lateranoShip'], value: { n: 5, elite: 9 }, needActive: 'yes' }] },
     { id: 'r2', when: { t: 'kill', who: 'self' }, do: [{ t: 'dp', value: 1 }] },
   ] });
-  // 丁（自选）：获得时 +1 资金 → 特质 DSL；每回合开始时，第 3 回合起按调度中心等级给资金 → 备战解释器
+  // 丁（自选）：获得时 +1 资金 → 特质 DSL；每回合开始时，第 3 回合起按调度中心等级获得资金 → 备战解释器
   p = setTrait(p, 'char_d', { rules: [
     { id: 'r1', when: { t: 'gain', who: 'self' }, do: [{ t: 'funds', value: 1 }] },
     { id: 'r2', when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 3 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
@@ -358,7 +358,7 @@ test('积木写的特质：和官方一样的照搬官方特质，简单的走�
   const d = byChar.char_d.trait;
   assert.deepEqual(d.dsl.meta.on, [{ when: 'gain', do: [{ funds: { amount: 1 } }] }]);
   assert.match(d.desc, /<获得时>获得1资金\n第3回合起，每回合开始时，获得调度中心每1级\+1资金/);
-  // 哪条路都走不通（放上场时 + 层数最多的盟约）：报问题，不悄悄丢掉
+  // 所有导出方式都不适用（放上场时 + 层数最多的盟约）：报告问题，不静默丢弃
   const bad = setTrait(p, 'char_d', { rules: [{ id: 'r1', when: { t: 'place', who: 'self' }, do: [{ t: 'layers', which: 'top', value: 2 }] }] });
   assert.match(checkTrait(bad.traits[1], c).problems.map((x) => x.message).join(), /放上场时/);
 });

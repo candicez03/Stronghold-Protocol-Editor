@@ -1,4 +1,4 @@
-// 下载原版：用本机 HTTP 服务器提供自己拼出来的 zip（不碰网络，也不用原版的文件）。
+// 下载原版：由本机 HTTP 服务器提供测试中拼出的 zip（不访问网络，也不使用原版的文件）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
@@ -14,7 +14,7 @@ import { createEditor } from '../src/server/app.js';
 const FIXTURE_GAME = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 
 /**
- * 不压缩的 zip（够测试用）。
+ * 不压缩的 zip（足以用于测试）。
  * @param {{ name: string, data?: Buffer | string, mode?: number }[]} entries
  */
 function makeZip(entries) {
@@ -28,7 +28,7 @@ function makeZip(entries) {
     const local = Buffer.alloc(30);
     local.writeUInt32LE(0x04034b50, 0);
     local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(0x0800, 6); // 文件名是 UTF-8
+    local.writeUInt16LE(0x0800, 6); // 文件名为 UTF-8
     local.writeUInt16LE(0, 8); // 不压缩
     local.writeUInt32LE(crc, 14);
     local.writeUInt32LE(data.length, 18);
@@ -37,7 +37,7 @@ function makeZip(entries) {
     locals.push(local, name, data);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE((3 << 8) | 20, 4); // 3 = Unix，外部属性里是权限
+    central.writeUInt16LE((3 << 8) | 20, 4); // 3 = Unix，外部属性中为权限
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(0x0800, 8);
     central.writeUInt32LE(crc, 16);
@@ -62,7 +62,7 @@ function makeZip(entries) {
 
 const sha = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 
-/** 提供 /pkg.zip，支持 Range；记下收到的 Range 头。 */
+/** 提供 /pkg.zip，支持 Range；记录收到的 Range 头。 */
 async function serve(buf) {
   const seen = [];
   const server = http.createServer((req, res) => {
@@ -120,7 +120,7 @@ test('下载、校验、解压到 <位置>/Stronghold-Protocol', async () => {
     assert.equal(fs.readFileSync(path.join(root, 'package.json'), 'utf8'), '{"name":"x"}');
     assert.ok(fs.existsSync(path.join(root, 'data', '中文.json')));
     if (process.platform !== 'win32') assert.ok(fs.statSync(path.join(root, 'scripts', 'start.sh')).mode & 0o100, '保留可执行权限');
-    // 顶层文件夹外的文件、下载的临时文件、解压的临时文件夹都不留
+    // 不保留顶层文件夹以外的文件、下载的临时文件、解压的临时文件夹
     assert.deepEqual(fs.readdirSync(parent), ['Stronghold-Protocol']);
     assert.equal(d.received, zip.length);
   } finally {
@@ -194,7 +194,7 @@ test('位置不对时直接拒绝', () => {
 
 test('取消后保留已下载的部分', async () => {
   const zip = makeZip([...SAMPLE, { name: 'Stronghold-Protocol/big.bin', data: crypto.randomBytes(4 * 1024 * 1024) }]);
-  // 慢慢发：先发一点，等取消
+  // 缓慢发送：先发送一部分，等待取消
   const server = http.createServer((req, res) => {
     res.writeHead(200, { 'content-length': zip.length });
     res.write(zip.subarray(0, 64 * 1024));
@@ -215,7 +215,7 @@ test('取消后保留已下载的部分', async () => {
   }
 });
 
-/** 把测试用的假原版打成 zip。 */
+/** 把测试用的模拟原版打包为 zip。 */
 function zipFixtureGame() {
   const entries = [];
   const walk = (dir, rel) => {

@@ -1,5 +1,5 @@
-// 开房用的第三方小工具：cloudflared（Cloudflare 免注册隧道）和 frpc（frp 客户端）。
-// 固定版本，第一次用时从官方 GitHub Release 下载到编辑器的数据目录，校验 SHA-256 后解压。不打包进安装包。
+// 开房使用的第三方工具：cloudflared（Cloudflare 免注册隧道）和 frpc（frp 客户端）。
+// 固定版本，首次使用时从官方 GitHub Release 下载到编辑器的数据目录，校验 SHA-256 后解压。不打包进安装包。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -9,9 +9,9 @@ import { pipeline } from 'node:stream/promises';
 import yauzl from 'yauzl';
 
 /**
- * 每个平台一个文件。kind：bin 直接是可执行文件，tgz / zip 要从压缩包里取出 member。
- * sha256 是 GitHub 给每个发布文件算的摘要（Release API 的 digest 字段），和 frp 的 frp_sha256_checksums.txt 一致。
- * 注意 cloudflared 的 Release 说明里 macOS 那两行是压缩包里程序本身的摘要，不是 .tgz 的。
+ * 每个平台一个文件。kind：bin 为可执行文件本身，tgz / zip 需要从压缩包中取出 member。
+ * sha256 为 GitHub 为每个发布文件计算的摘要（Release API 的 digest 字段），与 frp 的 frp_sha256_checksums.txt 一致。
+ * 注意：cloudflared 的 Release 说明中 macOS 的两行是压缩包内程序本身的摘要，不是 .tgz 的摘要。
  */
 export const TOOLS = Object.freeze({
   cloudflared: {
@@ -47,15 +47,15 @@ export class ToolError extends Error {
   }
 }
 
-/** 这台电脑对应的文件；Windows 上的 ARM 用 x64 版本（系统自带转译）。 */
+/** 本机对应的文件；Windows 上的 ARM 使用 x64 版本（由系统自带转译运行）。 */
 export function platformKey(platform = process.platform, arch = process.arch) {
   return `${platform}-${platform === 'win32' ? 'x64' : arch}`;
 }
 
 /**
- * 下载并安装工具。同一个工具同时只下载一次。
+ * 下载并安装工具。同一个工具同一时间只下载一次。
  * @param {{ dir: string, tools?: typeof TOOLS, fetchImpl?: typeof fetch, mirror?: string }} o
- *   dir：放工具的文件夹；mirror：GitHub 加速前缀（国内用），例如 https://gh-proxy.com/
+ *   dir：存放工具的文件夹；mirror：GitHub 加速前缀（国内使用），例如 https://gh-proxy.com/
  */
 export class ToolBox {
   constructor({ dir, tools = TOOLS, fetchImpl = fetch, mirror = '' }) {
@@ -69,7 +69,7 @@ export class ToolBox {
     this.progress = {};
   }
 
-  /** 已经装好时返回可执行文件的路径，否则 null。 */
+  /** 已安装时返回可执行文件的路径，否则返回 null。 */
   installed(name) {
     const t = this.tools[name];
     const file = path.join(this.dir, `${name}-${t.version}`, t.bin);
@@ -134,7 +134,7 @@ export class ToolBox {
   }
 }
 
-/** 从 tar 里取出一个普通文件（只认 ustar 普通文件，够用于这两个工具的发布包）。 */
+/** 从 tar 中取出一个普通文件（只识别 ustar 普通文件，足以处理这两个工具的发布包）。 */
 export function tarMember(buf, member) {
   let off = 0;
   let longName = null;

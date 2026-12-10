@@ -1,15 +1,15 @@
-// 原版安装目录：检查能不能用、列出游戏版本、按需读取某个版本的数据表。
-// 只读，不改原版的任何文件（导出插件写的是 plugins/<id>/，见 exporter.js）。
+// 原版安装目录：检查是否可用、列出游戏版本、按需读取某个版本的数据表。
+// 只读，不修改原版的任何文件（导出插件写入 plugins/<id>/，见 exporter.js）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 /** 原版 package.json 的 name。 */
 export const ORIGINAL_PACKAGE = 'stronghold-protocol-alliance';
-/** 编辑器认识的原版版本线：0.4.x（插件 API 1–2）。 */
+/** 编辑器支持的原版版本线：0.4.x（插件 API 1–2）。 */
 export const SUPPORTED_APP = { major: 0, minor: 4 };
 
-/** 编辑器会读的数据表。backups 很大，只在用到自选干员时读。 */
+/** 编辑器读取的数据表。backups 很大，只在用到自选干员时读取。 */
 export const TABLES = ['bonds', 'bands', 'enemies', 'items', 'garrisons', 'tokens', 'chess', 'config', 'effects', 'choices', 'backups'];
 
 export class InstallError extends Error {
@@ -31,7 +31,7 @@ function parseAppVersion(v) {
 }
 
 /**
- * 打开一个原版安装目录。不可用时抛出 InstallError，message 是给用户看的中文。
+ * 打开一个原版安装目录。不可用时抛出 InstallError，message 为面向用户的中文说明。
  * @param {string} dir
  */
 export async function openInstall(dir) {
@@ -93,7 +93,7 @@ export class GameInstall {
     return path.join(this.root, 'plugins');
   }
 
-  /** 插件 manifest 的 app 字段：与这份原版同一条 x.y 版本线。 */
+  /** 插件 manifest 的 app 字段：与这份原版处于同一条 x.y 版本线。 */
   get appRange() {
     const v = parseAppVersion(this.appVersion);
     return `>=${v.major}.${v.minor}.0 <${v.major}.${v.minor + 1}.0`;
@@ -112,7 +112,7 @@ export class GameInstall {
   }
 
   /**
-   * 某个版本的一张数据表（缓存，调用方不要修改返回值）。
+   * 某个版本的一张数据表（有缓存，调用方不要修改返回值）。
    * @param {string} versionId @param {string} name
    * @returns {any}
    */
@@ -127,8 +127,8 @@ export class GameInstall {
   }
 
   /**
-   * 原版的美术清单（data/assets.json，所有游戏版本共用）里的盟约图标：key → 网址（/assets/bond/x.png）。
-   * 新盟约可以借用其中任何一个，插件里只写引用，不带图片。
+   * 原版美术清单（data/assets.json，所有游戏版本共用）中的盟约图标：key → 网址（/assets/bond/x.png）。
+   * 新盟约可以借用其中任意一个，插件中只写引用，不带图片。
    * @returns {Record<string, string>}
    */
   bondIcons() {
@@ -145,7 +145,7 @@ export class GameInstall {
     return /** @type {Record<string, string>} */ (this.cache.get('art/bonds'));
   }
 
-  /** 原版美术清单里的召唤物外观（data/assets.json 的 tokens）：key → 清单条目。新召唤物可以借用。 */
+  /** 原版美术清单中的召唤物外观（data/assets.json 的 tokens）：key → 清单条目。新召唤物可以借用。 */
   summonLooks() {
     if (!this.cache.has('art/tokens')) {
       let looks = {};
@@ -160,7 +160,7 @@ export class GameInstall {
     return /** @type {Record<string, any>} */ (this.cache.get('art/tokens'));
   }
 
-  /** 官方召唤物外观的头像文件（编辑器里预览用）；没有下载美术时返回 null。 */
+  /** 官方召唤物外观的头像文件（供编辑器预览）；未下载美术时返回 null。 */
   summonLookFile(key) {
     const look = this.summonLooks()[key];
     const url = typeof look?.avatar === 'string' ? look.avatar : null;
@@ -169,7 +169,7 @@ export class GameInstall {
     return fs.existsSync(file) ? file : null;
   }
 
-  /** 本机已下载的盟约图标文件；没有下载美术时返回 null。 */
+  /** 本机已下载的盟约图标文件；未下载美术时返回 null。 */
   bondIconFile(key) {
     const url = this.bondIcons()[key];
     if (!url || !/^\/assets\/[A-Za-z0-9_/.-]+\.png$/.test(url) || url.includes('..')) return null;
@@ -177,7 +177,7 @@ export class GameInstall {
     return fs.existsSync(file) ? file : null;
   }
 
-  /** 给界面看的摘要。 */
+  /** 供界面显示的摘要。 */
   summary() {
     return {
       root: this.root,

@@ -1,7 +1,7 @@
-// 常用效果：编辑器以前的“效果种类”写成积木（规则）。两个用处：
-//   1. 积木面板里的“常用”：一键放进来一整条效果，作者再改
-//   2. 导出：一条规则正好是某个常用效果的样子时，按以前那条路导出（新盟约、官方盟约走原版 DSL 或编辑器脚本里
-//      测过的那几段；特质照搬官方特质），别的规则交给通用的解释器（runtime.js）
+// 常用效果：编辑器早期的“效果种类”以积木（规则）表示。两个用途：
+//   1. 积木面板中的“常用”：一键放入一整条效果，由作者再修改
+//   2. 导出：一条规则恰好符合某个常用效果时，按原有方式导出（新盟约、官方盟约使用原版 DSL 或编辑器脚本中
+//      已测试的几段逻辑；特质照搬官方特质），其他规则交给通用解释器（runtime.js）
 // 浏览器和服务器共用，纯函数。
 
 import { normalizeRule, normalizeValue, plainValue } from './ir.js';
@@ -9,7 +9,7 @@ import { TRAIT_KINDS } from '../traits.js';
 
 const V = (n) => ({ n });
 
-/** 一个空数值表达式只有基础值时，返回基础值；有层数时返回 { base, perLayer }。 */
+/** 数值表达式只有基础值时返回基础值；有层数时返回 { base, perLayer }。 */
 function layerValue(v, bond = 'this') {
   const val = normalizeValue(v);
   if (val.per || val.max || val.elite != null) return null;
@@ -20,7 +20,7 @@ function layerValue(v, bond = 'this') {
 
 // ---- 盟约（新盟约、官方盟约）的常用效果 ----------------------------------------------------------------------
 
-/** 以前的盟约效果（bonds.js 的 BondEffect）→ 规则。 */
+/** 早期的盟约效果（bonds.js 的 BondEffect）→ 规则。 */
 export function bondEffectToRule(e) {
   const base = { id: e.id, tier: e.tier };
   switch (e.kind) {
@@ -48,8 +48,8 @@ export function bondEffectToRule(e) {
 const BOND_STAT_DSL = new Set(['atkPct', 'defPct', 'hpPct', 'resFlat', 'aspd']);
 
 /**
- * 一条“触发 + 条件 + 一个动作”（ir.js flatten 的一项）正好是以前的某个盟约效果时，返回那个效果（不带 id）；不是返回 null。
- * “技能期间每消耗1发弹药”的填充弹药和回复技力是两步，单独认不出，交给 bondLegacy 合并。
+ * 一条“触发 + 条件 + 一个动作”（ir.js flatten 的一项）恰好符合某个早期盟约效果时，返回该效果（不带 id）；否则返回 null。
+ * “技能期间每消耗1发弹药”的填充弹药和回复技力是两步，单独无法识别，交给 bondLegacy 合并。
  */
 export function flatToBondEffect(f) {
   const { when, act } = f;
@@ -96,8 +96,8 @@ export function flatToBondEffect(f) {
 // ---- 干员特质的常用效果（照搬官方特质） ------------------------------------------------------------------------
 
 /**
- * 官方特质（traits.js TRAIT_KINDS 里有 official 的）和规则的对应：when 时机、做什么。
- * 特质的数值有普通、精锐两个：规则里写成 value { n: 普通, elite: 精锐 }。
+ * 官方特质（traits.js TRAIT_KINDS 中带 official 的）与规则的对应关系：when 时机、动作。
+ * 特质的数值有普通、精锐两个：规则中写为 value { n: 普通, elite: 精锐 }。
  */
 const TRAIT_SHAPES = {
   'gain.topBond': { when: 'gain', act: (v) => ({ t: 'layers', which: 'top', value: v.count, needActive: 'yes' }) },
@@ -130,7 +130,7 @@ const TRAIT_SHAPES = {
 /** 特质的数值：{ 名字: { n: 普通, elite: 精锐 } }。 */
 const traitNums = (e) => Object.fromEntries(Object.keys(e.normal ?? {}).map((k) => [k, { n: e.normal[k], elite: e.elite?.[k] ?? e.normal[k] }]));
 
-/** 以前的特质效果（traits.js 的 TraitEffect）→ 规则。认不得的种类返回 null。 */
+/** 早期的特质效果（traits.js 的 TraitEffect）→ 规则。无法识别的种类返回 null。 */
 export function traitEffectToRule(e) {
   const [when, what] = String(e.kind).split('.');
   const nums = traitNums(e);
@@ -140,7 +140,7 @@ export function traitEffectToRule(e) {
     const extra = typeof shape.cond === 'function' ? shape.cond(e) : shape.cond ?? [];
     return normalizeRule({ id: e.id, when: { t: shape.when, who: 'self' }, if: extra, do: [act] });
   }
-  // 自定义（DSL）：资金、盟约层数（不用激活）、装备；条件“某个盟约达到第几档”
+  // 自定义（DSL）：资金、盟约层数（无需激活）、装备；条件“某个盟约达到指定档位”
   const w = { gain: 'gain', deploy: 'place', roundStart: 'roundStart', merge: 'merge', levelUp: 'levelUp', battleResult: 'battleEnd' }[when];
   if (!w) return null;
   const condList = e.cond?.bond ? [{ t: 'active', bond: e.cond.bond }, ...(e.cond.tier > 1 ? [{ t: 'tier', n: e.cond.tier }] : [])] : [];
@@ -152,8 +152,8 @@ export function traitEffectToRule(e) {
 }
 
 /**
- * 规则正好是某个官方特质时，返回以前的特质效果（{ kind, normal, elite, bonds, item, dir, cond }）；不是返回 null。
- * 用来照搬官方特质（只给商店干员）。
+ * 规则恰好符合某个官方特质时，返回早期的特质效果（{ kind, normal, elite, bonds, item, dir, cond }）；否则返回 null。
+ * 用于照搬官方特质（仅限商店干员）。
  */
 export function ruleToTraitEffect(rule) {
   if (rule.do.length !== 1 || rule.do[0].t === 'if' || rule.limit) return null;
@@ -170,7 +170,7 @@ export function ruleToTraitEffect(rule) {
   return null;
 }
 
-/** 从动作里读出特质效果的参数（数值、盟约、装备、方向）。 */
+/** 从动作中读取特质效果的参数（数值、盟约、装备、方向）。 */
 function guessTraitEffect(kind, spec, act, rule) {
   const val = normalizeValue(act.t === 'item' ? act.count : act.value);
   const keys = Object.keys(spec.nums ?? {});
@@ -201,7 +201,7 @@ function sameRule(a, b) {
   return strip(a) === strip(b);
 }
 
-/** 积木面板的“常用”：按挂载点列出几条一键放进来的效果。 */
+/** 积木面板的“常用”：按挂载点列出几条可一键放入的效果。 */
 export const PRESETS = Object.freeze({
   bond: [
     { label: '成员攻击力提升', rule: { when: { t: 'always' }, do: [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.1 }, dur: 'battle' }] } },

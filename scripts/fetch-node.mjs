@@ -1,13 +1,13 @@
-// 下载安装包里要带的 Node.js（官方发布的可执行文件 + LICENSE），放到 .runtime/node/<os>-<arch>/，
+// 下载安装包需要附带的 Node.js（官方发布的可执行文件 + LICENSE），放到 .runtime/node/<os>-<arch>/，
 // electron-builder 再把它复制到安装包的 resources/node/（package.json 的 build.extraResources）。
 //
-// 为什么要带 Node：原版开沙箱子进程时会换掉环境变量，Electron 冒充的 Node 在那里会变回桌面应用、卡死，
-// 脚本插件就进不了房间（见 src/server/runtime.js）。
+// 附带 Node 的原因：原版启动沙箱子进程时会替换环境变量，Electron 代替的 Node 在此时会变回桌面应用并卡死，
+// 导致脚本插件无法进入房间（见 src/server/runtime.js）。
 //
-//   node scripts/fetch-node.mjs                     当前系统（macOS 上 x64 和 arm64 都下，通用安装包要用）
-//   node scripts/fetch-node.mjs --target win-x64    指定一个或几个（逗号分隔）
+//   node scripts/fetch-node.mjs                     当前系统（macOS 上同时下载 x64 和 arm64，供通用安装包使用）
+//   node scripts/fetch-node.mjs --target win-x64    指定一个或多个（逗号分隔）
 //
-// 版本和每个压缩包的 SHA-256 都写死在下面；对不上就报错，不会用下载来的东西。
+// 版本和每个压缩包的 SHA-256 都固定写在下方；校验不一致时报错，不使用下载的文件。
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ const SHA256 = {
   'win-arm64.zip': 'aae1d7736df4a9ba8d29aa4e15690b067f3444d19c1988ffddc9edfa7e9fc348',
   'win-x64.zip': '7f8cb5585b380e593928948c25f94dedea987f5f5a8d51fbbf3b2a1511cc8772',
 };
-/** electron-builder 的 ${os} 和 Node 发布文件名里的系统名 */
+/** electron-builder 的 ${os} 与 Node 发布文件名中的系统名 */
 const NODE_OS = { mac: 'darwin', win: 'win', linux: 'linux' };
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -48,7 +48,7 @@ function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
-/** 从 zip 里取出几个文件（按压缩包里的路径），写到 dir 下的同名文件。 */
+/** 从 zip 中取出几个文件（按压缩包中的路径），写入 dir 下的同名文件。 */
 function unzip(zipFile, wanted, dir) {
   return new Promise((resolve, reject) => {
     yauzl.open(zipFile, { lazyEntries: true, autoClose: true }, (err, zip) => {

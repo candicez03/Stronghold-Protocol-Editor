@@ -1,4 +1,4 @@
-// 新建盟约：名字、人数档位、成员、每档的效果、图标。每次修改立刻保存到工程里。
+// 新建盟约：名字、人数档位、成员、每档的效果、图标。每次修改立即保存到工程。
 import { h } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -13,9 +13,9 @@ import { usePointerDrag } from './dnd.js';
 
 const html = htm.bind(h);
 
-/** 选项（干员、势力、装备、图标）每个工程只读一次。 */
+/** 选项（干员、势力、装备、图标）每个工程只读取一次。 */
 let optionsCache = null;
-/** 正在显示的组件：重新读选项后一起更新 */
+/** 正在显示的组件：重新读取选项后一起更新 */
 const optionListeners = new Set();
 export function useBondOptions() {
   const [options, setOptions] = useState(optionsCache?.value ?? null);
@@ -31,11 +31,11 @@ export function useBondOptions() {
   }, []);
   return options;
 }
-/** 换工程以后选项要重新读（游戏版本可能不同）。 */
+/** 切换工程后需要重新读取选项（游戏版本可能不同）。 */
 export function resetBondOptions() {
   optionsCache = null;
 }
-/** 商店和自选变了：重新读选项，正在显示的组件马上更新。 */
+/** 商店和自选有变化：重新读取选项，正在显示的组件立即更新。 */
 export async function refreshBondOptions() {
   optionsCache = null;
   const o = await api.bondOptions();
@@ -49,7 +49,7 @@ export const iconLabel = (icon) => icon.name ?? FACTIONS[icon.key.replace(/Ship$
 /**
  * @param {{ bondKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
  *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
- *   createSummon：新建一个召唤物并返回 key；openSummon：跳到召唤物页
+ *   createSummon：新建一个召唤物并返回 key；openSummon：跳转到召唤物页
  */
 export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon, openOperator }) {
   const [view, setView] = useState(null);
@@ -83,7 +83,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
     }
   };
   const [notice, setNotice] = useState(null);
-  // 成员拖到另一行：这名干员在整个工程里换成商店或自选干员
+  // 成员拖到另一行：该干员在整个工程中换成商店或自选干员
   const switchSide = async (charId, to) => {
     setSaving(true);
     setError(null);
@@ -160,7 +160,7 @@ function BasicSection({ b, save, options, issues }) {
   };
   const removeThreshold = (n) => {
     const i = b.thresholds.indexOf(n);
-    // 删掉一档时，挂在后面档位上的效果往前挪，挂在这一档上的效果一起删掉
+    // 删除一档时，挂在后面档位上的效果前移，挂在该档上的效果一并删除
     const effects = b.effects.filter((e) => e.tier !== i + 1).map((e) => (e.tier > i + 1 ? { ...e, tier: e.tier - 1 } : e));
     save({ thresholds: b.thresholds.filter((x) => x !== n), effects });
   };
@@ -200,7 +200,7 @@ function BasicSection({ b, save, options, issues }) {
 
 function IconPicker({ b, save, options }) {
   const [open, setOpen] = useState(false);
-  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选的文件，或者已经存着的 PNG
+  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选择的文件，或已保存的 PNG
   const file = useRef(null);
   const current = b.icon?.ref ? options?.icons.find((i) => i.key === b.icon.ref) : null;
   const upload = (e) => {
@@ -247,12 +247,12 @@ function IconImage({ icon }) {
     fallback=${html`<span class="icon-missing" title="这份原版尚未下载美术，在“原版游戏”面板下载美术后即可显示">${iconLabel(icon).slice(0, 2)}</span>`} />`;
 }
 
-// ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----
+// ---- 成员：商店干员和自选干员，可以按势力一次性加入 ----
 
 function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy, notice }) {
   const [q, setQ] = useState('');
   const [faction, setFaction] = useState('');
-  /** 拖成员：放到另一行就换边 */
+  /** 拖动成员：放到另一行即换边 */
   const dnd = usePointerDrag((d, zone) => {
     if (zone !== d.side && !blocked(d.side, d.c)) onSwitch(d.c, zone);
   });
@@ -283,7 +283,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
     : [];
   const total = b.members.length + b.diyMembers.length;
   const other = (side) => (side === 'shop' ? 'diy' : 'shop');
-  /** 能不能换到另一边；不能时是原因 */
+  /** 能否换到另一边；不能时为原因 */
   const blocked = (side, c) => {
     const o = byId.get(`${side}:${c}`);
     if (side === 'shop') return o?.canDiy ? null : '这一期没有这名干员的完整自选资料，无法放入自选';
@@ -300,7 +300,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
         onClick=${() => onSwitch(c, other(side))}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>
       <button class="ghost tiny" title="移出盟约" onClick=${() => toggle(side, c)}>✕</button></span>`;
   };
-  /** 一行成员同时是放下的地方：从另一行拖进来就换边 */
+  /** 每一行成员同时也是放置区：从另一行拖入即换边 */
   const zone = (side) => {
     const d = dnd.item;
     const incoming = d && d.side !== side;
@@ -350,17 +350,17 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
   </section>`;
 }
 
-// ---- 效果：每一档达到时发生什么 ----
+// ---- 效果：每一档达到时的效果 ----
 
 /**
- * 盟约用的积木编辑器（新盟约和官方盟约共用）：把选项整理成积木要的样子。
+ * 盟约使用的积木编辑器（新盟约和官方盟约共用）：把选项整理为积木所需的形式。
  */
 export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy, seed }) {
   const chess = useMemo(() => [
     ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
     ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
   ], [options]);
-  // 还没接“当…时”的散积木和效果摆在同一块画布上，存的时候分开（setRules(效果, 散积木)）
+  // 尚未接上“当…时”的散积木与效果位于同一块画布，保存时分开（setRules(效果, 散积木)）
   const all = useMemo(() => [...(rules ?? []), ...(loose ?? [])], [rules, loose]);
   const save = (list) => setRules(list.filter((r) => !isLoose(r)), list.filter(isLoose));
   return html`<${BlockEditor} attach=${attach} rules=${all} setRules=${save} thresholds=${thresholds}
@@ -368,7 +368,7 @@ export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBon
     summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} seed=${seed} />`;
 }
 
-// ---- 描述：按效果自动生成，或者自己写 ----
+// ---- 描述：按效果自动生成，或自行编写 ----
 
 function DescSection({ b, view, save }) {
   const [draft, setDraft] = useState(b.desc || view.generatedDesc);

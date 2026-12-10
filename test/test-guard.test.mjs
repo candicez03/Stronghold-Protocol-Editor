@@ -1,4 +1,4 @@
-// 测试关卡（scripts/test-guard.mjs）和测试报告（scripts/test-report.mjs）：dev 的 PR 自动合并，靠它们拦住偷偷变弱的测试。
+// 测试关卡（scripts/test-guard.mjs）和测试报告（scripts/test-report.mjs）：dev 的 PR 会自动合并，依靠它们拦截被悄悄削弱的测试。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -26,7 +26,7 @@ test('关卡：读测试标题（单引号、双引号、反引号、带转义�
   assert.deepEqual(testTitles(src), ['一', '二：带\\"引号\\"', '三 ${x}']);
 });
 
-// 要拦的写法拼出来用：这个文件自己不能出现这些写法，否则改动检查会拦下它
+// 需要拦截的写法以拼接方式生成：该文件自身不能出现这些写法，否则改动检查会拦截它
 const T = 'test';
 const SKIP = 'skip';
 const TODO = 'todo';
@@ -103,7 +103,7 @@ test('坏', () => { throw new Error('x'); });
 test('待', { ${TODO}: '以后' }, () => {});
 `);
   const out = path.join(tmp, 'summary.json');
-  // 外面这层 node --test 设的环境变量会让里面那次把结果交给外面，要去掉
+  // 外层 node --test 设置的环境变量会使内层运行把结果交给外层，需要去掉
   const { NODE_TEST_CONTEXT, ...childEnv } = process.env;
   const r = spawnSync(process.execPath, ['--test', '--test-reporter=./scripts/test-report.mjs', `--test-reporter-destination=${out}`, file], { cwd: ROOT, encoding: 'utf8', env: childEnv });
   assert.notEqual(r.status, 0, '有失败的测试，退出码不是 0');

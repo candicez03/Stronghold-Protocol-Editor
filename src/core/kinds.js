@@ -1,9 +1,9 @@
-// 编辑器能浏览的几类内容，以及它们在原版数据里的位置。纯数据，服务端和界面共用。
+// 编辑器可浏览的几类内容，以及它们在原版数据中的位置。纯数据，服务端和界面共用。
 
 /**
  * @typedef {{ kind: string, table: string, label: string, numeric: string[], top?: Record<string,string> }} KindDef
- * numeric  哪些容器里的数字算“可改的数值”
- * top      记录顶层可改的数字字段：字段名 → 中文名
+ * numeric  哪些容器中的数字属于“可修改的数值”
+ * top      记录顶层可修改的数字字段：字段名 → 中文名
  */
 
 /** @type {Record<string, KindDef>} */

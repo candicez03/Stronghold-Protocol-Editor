@@ -1,5 +1,5 @@
-// 用户自己的 AI 接口（BYOK）：任何 OpenAI 兼容的 chat/completions 接口，包括本机跑的模型。
-// 只在用户点“直接让 AI 翻译”时调用；key 存在本机（桌面版用系统钥匙串加密），只发给用户填的地址。
+// 用户自己的 AI 接口（BYOK）：任何 OpenAI 兼容的 chat/completions 接口，包括本机运行的模型。
+// 只在用户点击“直接让 AI 翻译”时调用；key 保存在本机（桌面版用系统钥匙串加密），只发送到用户填写的地址。
 
 export class AiError extends Error {
   constructor(code, message) {
@@ -8,7 +8,7 @@ export class AiError extends Error {
   }
 }
 
-/** 检查接口地址：要以 http:// 或 https:// 开头，不带 /chat/completions。 */
+/** 检查接口地址：须以 http:// 或 https:// 开头，不带 /chat/completions。 */
 export function checkBaseUrl(url) {
   const s = String(url ?? '').trim();
   if (!s) return '请填写接口地址。';
@@ -26,7 +26,7 @@ export function checkBaseUrl(url) {
 /**
  * 调用一次 chat/completions，返回回答的文字。
  * @param {{ baseUrl: string, apiKey?: string, model: string, system: string, user?: string, messages?: { role: string, content: string }[],
- *   timeoutMs?: number, fetchImpl?: typeof fetch }} o messages：整段对话（反复讨论时），不传就只发 user 一条
+ *   timeoutMs?: number, fetchImpl?: typeof fetch }} o messages：整段对话（多轮讨论时），不传时只发送一条 user 消息
  */
 export async function chatComplete({ baseUrl, apiKey = '', model, system, user, messages = null, timeoutMs = 240_000, fetchImpl = fetch }) {
   const problem = checkBaseUrl(baseUrl);
@@ -38,7 +38,7 @@ export async function chatComplete({ baseUrl, apiKey = '', model, system, user, 
     res = await fetchImpl(url, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-      // 不传 temperature 等参数：有的模型只接受默认值
+      // 不传 temperature 等参数：部分模型只接受默认值
       body: JSON.stringify({ model: String(model).trim(), messages: [{ role: 'system', content: system }, ...(messages ?? [{ role: 'user', content: user }])] }),
       signal: AbortSignal.timeout(timeoutMs),
     });

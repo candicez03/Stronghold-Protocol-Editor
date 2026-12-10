@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { findNode, requiredMajor, runtimeEnv } from './runtime.js';
 
-// 打包后这个脚本在 app.asar.unpacked 里（package.json 的 asarUnpack），子进程从那里读取
+// 打包后该脚本位于 app.asar.unpacked 中（package.json 的 asarUnpack），子进程从此处读取
 const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url)).replace(/app\.asar([\\/])/, 'app.asar.unpacked$1');
 
 /**
@@ -12,10 +12,10 @@ const CHILD = fileURLToPath(new URL('./validate-child.mjs', import.meta.url)).re
  */
 
 /**
- * 和游戏服务器用同一个 Node（runtime.js）：脚本插件还要过一遍原版进房间时的检查（沙箱子进程里试运行），
- * 这一步在 Electron 冒充的 Node 下会失败，正好和进房间时的结果一致。
+ * 与游戏服务器使用同一个 Node（runtime.js）：脚本插件还要经过原版进入房间时的检查（在沙箱子进程中试运行），
+ * 这一步在 Electron 代替的 Node 下会失败，与进入房间时的结果一致。
  * @param {string} gameDir @param {string} pluginDir
- * @param {{ timeoutMs?: number, version?: string | null, runtime?: import('./runtime.js').NodeRuntime }} [o] version：工程的游戏版本，进房间检查用
+ * @param {{ timeoutMs?: number, version?: string | null, runtime?: import('./runtime.js').NodeRuntime }} [o] version：工程的游戏版本，用于进入房间的检查
  * @returns {Promise<ValidationResult>}
  */
 export function validatePlugin(gameDir, pluginDir, { timeoutMs = 120_000, version = null, runtime = findNode({ minMajor: requiredMajor(gameDir) }) } = {}) {

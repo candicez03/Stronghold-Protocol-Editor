@@ -1,5 +1,5 @@
-// 数值的允许范围：直接用原版的界限规则（shared/plugins/officialBounds.js、limits.js），
-// 让编辑器在输入时就能提示，而不是等到导出检查才报错。导出时仍以原版检查器的结果为准。
+// 数值的允许范围：直接使用原版的界限规则（shared/plugins/officialBounds.js、limits.js），
+// 使编辑器在输入时即可提示，而不必等到导出检查才报错。导出时仍以原版检查器的结果为准。
 import path from 'node:path';
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -18,7 +18,7 @@ export async function boundsFor(install, versionId) {
   try {
     mods = await Promise.all([load('shared/plugins/officialBounds.js'), load('shared/plugins/limits.js')]);
   } catch {
-    // 原版里没有这两个模块（不完整的安装或测试用的假原版）：不提示范围，导出时由检查器把关
+    // 原版中没有这两个模块（安装不完整或测试用的模拟原版）：不提示范围，导出时由检查器把关
     return () => null;
   }
   const [{ officialBoundsOf, BOUND_TABLES }, { dataBound, isStepKey }] = mods;

@@ -331,6 +331,25 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(out.rest, ['<战斗中>造成的伤害变为弱点伤害']);
 });
 
+test('作者的写法：“3人：…”表示档位，“所有成员”“【本盟约】干员”表示本盟约的干员', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'bond', bondByName: () => null, thisBond: '拉特兰', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
+  const one = (line) => {
+    const got = parseLine(line, ctx);
+    assert.ok(got && got.length === 1, `认不出来：${line}`);
+    return got[0];
+  };
+  const r3 = one('3人：所有成员攻击力+20%');
+  assert.deepEqual([r3.tier, r3.when, r3.do[0].who, r3.do[0].stat, r3.do[0].value], [1, { t: 'always' }, 'members', 'atkPct', { n: 0.2 }]);
+  assert.equal(one('6 人时：【拉特兰】干员攻击力和生命值+10%').do.length, 2);
+  const start = one('6人：战斗开始时所有成员攻击力+20%');
+  assert.deepEqual([start.tier, start.when], [2, { t: 'battleStart' }]);
+  // 没有这一档、其他盟约的干员、特质中的“成员”：不识别
+  assert.equal(parseLine('4人：攻击力+20%', ctx), null);
+  assert.equal(parseLine('3人：【炎】干员攻击力+20%', ctx), null);
+  assert.equal(parseLine('3人：所有成员攻击力+20%', { attach: 'trait', bondByName: () => null }), null);
+});
+
 
 test('普通和精锐两种写法合成一条：只差数字时精锐数写进 elite，别的不一样就不合', async () => {
   const { parseLine, mergeElite } = await import('../src/core/rules/parse.js');

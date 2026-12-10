@@ -1376,6 +1376,8 @@ body.pd-dragging * {
   transition: background 0.15s;
 }
 .bk-palette.trash { background: var(--error-soft); border-color: var(--error); }
+.bk-search { padding: 6px 6px 0; }
+.bk-search input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 4px 8px; }
 .bk-tabs { display: flex; gap: 2px; padding: 6px 6px 0; }
 .bk-tabs button { flex: 1; border: 1px solid var(--border); border-bottom: none; border-radius: 6px 6px 0 0; background: transparent; padding: 4px 0; font-size: 13px; cursor: pointer; color: var(--muted); }
 .bk-tabs button.on { background: var(--surface); color: var(--text); font-weight: 600; }

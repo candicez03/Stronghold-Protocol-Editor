@@ -91,7 +91,7 @@ test('计划：开始后建草稿、生成待办，做完的自动打勾', () =>
   assert.equal(project.summons[0].name, '冰淇淋机');
   assert.deepEqual(todos.map((t) => t.kind), ['summon', 'bond.members', 'bond.effects', 'bond.icon', 'traits', 'export', 'trial']);
   const effects = todos.find((t) => t.kind === 'bond.effects');
-  assert.equal(effects.target.focusKey, 'ai');
+  assert.equal(effects.target.focusKey, 'effects');
   assert.match(effects.detail, /“冰淇淋机”/);
   assert.equal(todos.find((t) => t.kind === 'traits').target.id, `new:${project.bonds[0].key}`);
 

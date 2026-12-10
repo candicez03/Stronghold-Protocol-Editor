@@ -63,7 +63,10 @@ export const api = {
   aiSettings: () => request('GET', 'ai'),
   saveAiSettings: (s) => request('POST', 'ai/settings', s),
   aiTask: (key, text) => request('POST', 'ai/task', { key, text }),
-  aiReply: (key, reply) => request('POST', 'ai/reply', { key, reply }),
+  aiReply: (key, reply, talk = null) => request('POST', 'ai/reply', { key, reply, ...(talk ?? {}) }),
+  // 接着讨论：{ key, feedback, id（待批准的方案）或 thread（没成方案时的讨论）, full? }
+  aiTalkTask: (input) => request('POST', 'ai/talk/task', input),
+  aiTalkRun: (input) => request('POST', 'ai/talk/run', input),
   aiRun: (key, text) => request('POST', 'ai/run', { key, text }),
   aiBlocksTask: (input) => request('POST', 'ai/blocks/task', input),
   aiBlocksReply: (input, reply) => request('POST', 'ai/blocks/reply', { ...input, reply }),

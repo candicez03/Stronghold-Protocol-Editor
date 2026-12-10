@@ -1,6 +1,6 @@
 // AI 辅助的界面：盟约页里「用自己的话写效果，让 AI 翻译」，提案卡片，待批准区面板，AI 设置。
 import { h } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { useAutoSave, SaveNote } from './autosave.js';
@@ -85,6 +85,12 @@ export function AiSection({ b, onAccepted, onState }) {
       onState(out.state);
       setResult(out);
     });
+  // 没成方案时接着讨论：成了就换成方案卡片，没成就接着显示讨论
+  const talk = async (fn) => {
+    const out = await fn();
+    onState(out.state);
+    setResult(out);
+  };
 
   return html`<section data-section="ai" class="ai-box">
     <h3>用自己的话写效果，让 AI 翻译 <span class="chip">可选</span></h3>
@@ -104,25 +110,32 @@ export function AiSection({ b, onAccepted, onState }) {
       <textarea rows="6" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
       <div class="actions"><button class="primary" onClick=${check} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '检查回答'}</button></div>
     </div>`}
-    ${result && !result.ok &&
+    ${result && !result.ok && result.problems.length > 0 &&
     html`<div class="error-box small">
       <strong>AI 的回答没通过检查，没有放进待批准区：</strong>
       <ul>${result.problems.map((p) => html`<li>${p}</li>`)}</ul>
-      <p>可以让 AI 按这些问题改一下再粘贴回来${result.reply ? '；下面是它的原话' : ''}。</p>
+      <p>可以在下面让 AI 按这些问题改${result.reply ? '；这是它的原话' : ''}。</p>
       ${result.reply && html`<details><summary>AI 的原话</summary><pre class="log">${result.reply}</pre></details>`}
     </div>`}
+    ${result && !result.ok && result.thread &&
+    html`<${Discuss} key=${`fail-${result.thread.length}`} log=${result.discussion ?? []} prefill=${fixRequest(result.problems)} ready=${ready} model=${settings?.model}
+      ask=${(feedback) => talk(() => api.aiTalkRun({ key: b.key, thread: result.thread, feedback }))}
+      copy=${async (feedback, full) => (await api.aiTalkTask({ key: b.key, thread: result.thread, feedback, full })).package}
+      paste=${(feedback, reply) => talk(() => api.aiReply(b.key, reply, { thread: result.thread, feedback }))} />`}
     ${result?.ok &&
-    html`<${ProposalCard} p=${result.proposal} onDone=${(out) => { setResult(null); if (out.accepted) onAccepted(out.state); else onState(out.state); }} />`}
+    html`<${ProposalCard} p=${result.proposal} ready=${ready} model=${settings?.model}
+      onTalk=${(out) => { onState(out.state); if (out.proposal) setResult({ ok: true, proposal: out.proposal }); }}
+      onDone=${(out) => { setResult(null); if (out.accepted) onAccepted(out.state); else onState(out.state); }} />`}
   </section>`;
 }
 
 /** 一条提案：效果、新召唤物、做不到的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
-export function ProposalCard({ p, onDone, onJump, onOpen }) {
+export function ProposalCard({ p, onDone, onJump, onOpen, onTalk, ready, model }) {
   if (p.kind === 'note') return html`<${NoteCard} p=${p} onDone=${onDone} onOpen=${onOpen} />`;
-  return html`<${AiProposalCard} p=${p} onDone=${onDone} onJump=${onJump} />`;
+  return html`<${AiProposalCard} p=${p} onDone=${onDone} onJump=${onJump} onTalk=${onTalk} ready=${ready} model=${model} />`;
 }
 
-const STATUS_LABEL = { pending: '待批准', accepted: '已接受', rejected: '已拒绝' };
+const STATUS_LABEL = { pending: '待批准', accepted: '已接受', rejected: '已拒绝', replaced: '已改成新方案' };
 
 /** 朋友在 /editor/ 提的建议：只是一段话，房主处理（交给 AI、自己改、标记已处理或不采用）。 */
 function NoteCard({ p, onDone, onOpen }) {
@@ -162,9 +175,17 @@ function NoteCard({ p, onDone, onOpen }) {
   </div>`;
 }
 
-function AiProposalCard({ p, onDone, onJump }) {
+function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // 讨论：说过话的方案默认展开；notice：AI 最近一次回答没成新方案时的问题
+  const [talking, setTalking] = useState(p.discussion?.length > 1);
+  const [notice, setNotice] = useState(null);
+  const talked = async (fn) => {
+    const out = await fn();
+    setNotice(out.ok ? null : out);
+    onTalk?.(out);
+  };
   const decide = async (accept) => {
     setBusy(true);
     setError(null);
@@ -201,7 +222,20 @@ function AiProposalCard({ p, onDone, onJump }) {
     html`<div class="actions">
       <button class="primary" onClick=${() => decide(true)} disabled=${busy || p.missing}>接受</button>
       <button onClick=${() => decide(false)} disabled=${busy}>拒绝</button>
+      ${onTalk && !p.missing && html`<button class=${talking ? 'ghost' : ''} onClick=${() => setTalking(!talking)} aria-expanded=${talking}>${talking ? '收起讨论' : '继续跟 AI 讨论'}</button>`}
     </div>`}
+    ${p.status === 'pending' && onTalk && !p.missing && talking && html`
+      ${notice?.problems?.length > 0 && html`<div class="error-box small">
+        <strong>AI 这次给的方案没通过检查，上面还是原来的方案：</strong>
+        <ul>${notice.problems.map((x) => html`<li>${x}</li>`)}</ul>
+      </div>`}
+      <${Discuss} key=${`${p.id}-${p.discussion?.length ?? 0}`} log=${p.discussion ?? []} prefill=${fixRequest(notice?.problems)} ready=${ready} model=${model}
+        ask=${(feedback) => talked(() => api.aiTalkRun({ key: p.bondKey, id: p.id, feedback }))}
+        copy=${async (feedback, full) => (await api.aiTalkTask({ key: p.bondKey, id: p.id, feedback, full })).package}
+        paste=${(feedback, reply) => talked(() => api.aiReply(p.bondKey, reply, { id: p.id, feedback }))} />`}
+    ${p.status === 'replaced' && p.discussion?.length > 1 && html`<details class="small"><summary>讨论记录</summary>
+      <ol class="ai-log">${p.discussion.map((m) => html`<li class=${m.who}><strong>${m.who === 'me' ? '你' : 'AI'}：</strong>${m.text}${m.plan && html` <span class="chip">给了一版方案</span>`}</li>`)}</ol>
+    </details>`}
   </div>`;
 }
 
@@ -209,6 +243,11 @@ function AiProposalCard({ p, onDone, onJump }) {
 export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, version }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState(null);
+  const [settings, setSettings] = useState(null);
+  useEffect(() => {
+    api.aiSettings().then(setSettings).catch(() => {});
+  }, []);
+  const ready = !!(settings && settings.baseUrl && settings.model);
   // version：待处理的条数变了（朋友刚提了建议）就重新读取
   useEffect(() => {
     api.proposals().then((o) => setRows(o.rows)).catch((e) => setError(e.message));
@@ -219,7 +258,9 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
     <p class="muted small">AI 的方案和朋友的建议先放在这里，你接受了才会改进工程。</p>
     ${error && html`<div class="error">${error}</div>`}
     ${rows && pending.length === 0 && html`<p class="muted">现在没有待批准的提案。</p>`}
-    ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onOpen=${onOpen} onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null, out.focus); }} />`)}
+    ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onOpen=${onOpen} ready=${ready} model=${settings?.model}
+      onTalk=${(out) => { if (out.rows) setRows(out.rows); onChanged(out.state); }}
+      onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null, out.focus); }} />`)}
     ${done.length > 0 &&
     html`<details class="small"><summary>处理过的（${done.length}）</summary>
       ${done.map((p) => html`<${ProposalCard} key=${p.id} p=${p} />`)}
@@ -247,5 +288,79 @@ export function AiSettings({ settings, onSaved }) {
     <label class="field small"><span>${settings.hasKey ? 'key（已保存，不改就留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} onChange=${commit('apiKey')} /></label>
     <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹里（没有加密）。'}</p>
     <${SaveNote} s=${s} />
+  </div>`;
+}
+
+/** 编辑器检查出的问题，写成给 AI 的话（讨论框里先填好，作者可以改）。 */
+export const fixRequest = (problems, what = '方案') => (problems?.length
+  ? `编辑器检查出这些问题，请改好以后给我完整的${what}：\n${problems.map((x) => `- ${x}`).join('\n')}`
+  : '');
+
+/**
+ * 跟 AI 接着讨论：写意见或者问题 → 直接问 AI，或者复制追问给聊天 AI、把回答粘贴回来。
+ * AI 只说话时记进讨论；给出新的完整结果时由外面换掉。要清空输入框时外面换 key。
+ * @param {{ log: { who: 'me'|'ai', text: string, plan?: boolean }[], prefill?: string, ready: boolean, model?: string,
+ *   ask: (feedback: string) => Promise<void>, copy: (feedback: string, full: boolean) => Promise<string>,
+ *   paste: (feedback: string, reply: string) => Promise<void>, what?: string }} p
+ */
+export function Discuss({ log, prefill = '', ready, model, ask, copy, paste, what = '方案' }) {
+  const [text, setText] = useState(prefill);
+  const [busy, setBusy] = useState(null);
+  const [error, setError] = useState(null);
+  const [pkg, setPkg] = useState(null); // { text, feedback, copied }
+  const [reply, setReply] = useState('');
+  const box = useRef(null);
+  const run = async (kind, fn) => {
+    setBusy(kind);
+    setError(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const said = text.trim();
+  const doAsk = () => run('run', async () => {
+    await ask(said);
+    setText('');
+    setPkg(null);
+  });
+  const doCopy = (full) => run('task', async () => {
+    const t = await copy(said, full);
+    setPkg({ text: t, feedback: said, copied: false, full });
+    setTimeout(async () => {
+      const ok = await copyText(t, box.current?.querySelector('textarea.ai-package'));
+      setPkg((p) => p && { ...p, copied: ok });
+    }, 0);
+  });
+  const doPaste = () => run('check', async () => {
+    await paste(pkg.feedback, reply);
+    setReply('');
+    setPkg(null);
+    setText('');
+  });
+  return html`<div class="ai-discuss" ref=${box}>
+    <strong class="small">跟 AI 接着讨论</strong>
+    ${log.length > 1 || log.some((m) => m.who === 'ai' && m.text)
+      ? html`<ol class="ai-log small">${log.map((m) => html`<li class=${m.who}>
+          <strong>${m.who === 'me' ? '你' : 'AI'}：</strong>${m.text || (m.plan ? '' : '（没有说话）')}${m.plan && html` <span class="chip">给了一版${what}</span>`}
+        </li>`)}</ol>`
+      : null}
+    <textarea rows="3" aria-label="跟 AI 说的话" maxlength="2000" value=${text} onInput=${(e) => setText(e.currentTarget.value)}
+      placeholder=${`想改哪里、有什么疑问都可以说（例如「6 人档太强了，召唤物攻击降一半」「为什么 3 人档要加防御？」）。AI 可以只回答问题，也可以给一版新的${what}。`}></textarea>
+    <div class="actions">
+      <button class=${ready ? 'primary' : ''} onClick=${doAsk} disabled=${!!busy || !ready || !said} title=${ready ? `发给 ${model}` : '先在「AI 设置」里填接口'}>${busy === 'run' ? 'AI 正在回答…' : '直接问 AI'}</button>
+      <button onClick=${() => doCopy(false)} disabled=${!!busy || !said} title="贴到刚才那个聊天 AI 的对话里接着问">复制追问</button>
+      <button class="ghost small" onClick=${() => doCopy(true)} disabled=${!!busy || !said} title="开了新对话时用：带上完整的规则、资料和之前说过的话">复制完整版（新对话用）</button>
+    </div>
+    ${error && html`<div class="error-box small">${error}</div>`}
+    ${pkg && html`<div class="ai-paste">
+      <p class="small">${pkg.copied ? '已经复制好了。' : '把下面这段复制下来。'}${pkg.full ? '贴到一个新的聊天 AI 对话里' : '贴到刚才那个聊天 AI 的对话里'}，把它的整段回答粘贴到下面：</p>
+      <details class="small"><summary>看要复制的话（${pkg.text.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg.text}</textarea></details>
+      <textarea rows="5" placeholder="把 AI 这次的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
+      <div class="actions"><button class="primary" onClick=${doPaste} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在读…' : '读 AI 这次的回答'}</button></div>
+    </div>`}
   </div>`;
 }

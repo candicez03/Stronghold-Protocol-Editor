@@ -845,6 +845,104 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
   }
 });
 
+test('跟 AI 反复讨论：方案卡片上追问（只回答问题 / 给新方案）、待批准区里接着问、积木的 AI 结果也能追问', { skip }, async () => {
+  const t = await open('aitalk');
+  const { page } = t;
+  const answers = [];
+  const asked = [];
+  const fakeAi = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    asked.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: answers.shift() ?? '好的。' } }] }));
+  });
+  await new Promise((r) => fakeAi.listen(0, '127.0.0.1', r));
+  const plan = (pct, say) => `${say}\n\`\`\`json\n${JSON.stringify({ summary: `3 人加 ${pct}% 攻击`, effects: [{ at: 3, kind: 'stat', stat: 'atkPct', value: pct / 100 }], summons: [], unsupported: [], balance: ['风险：和官方差不多', '建议：先这样'] })}\n\`\`\``;
+  try {
+    await newProject(page, 'AI 讨论');
+    const nb = await t.api('POST', 'newbond', {});
+    const key = nb.view.bond.key;
+    await t.api('POST', 'newbond/update', { key, patch: { name: '讨论盟约', thresholds: [3, 6], members: ['char_a'] } });
+    await page.reload();
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '讨论盟约' }).click();
+    const ai = page.locator('section[data-section="ai"]');
+    await ai.locator('textarea').first().fill('3人：攻击高一点');
+    await ai.getByRole('button', { name: '复制任务包' }).click();
+    await ai.getByPlaceholder('把 AI 的回答粘贴到这里').fill(plan(20, '第一版。'));
+    await ai.getByRole('button', { name: '检查回答' }).click();
+    const card = ai.locator('.proposal');
+    await card.getByText('3 人加 20% 攻击').waitFor();
+
+    // 追问：AI 只回答问题，方案不变，讨论记下来
+    await card.getByRole('button', { name: '继续跟 AI 讨论' }).click();
+    const talk = card.locator('.ai-discuss');
+    await talk.getByLabel('跟 AI 说的话').fill('20% 会不会太多？');
+    await talk.getByRole('button', { name: '复制追问', exact: true }).click();
+    const pkg = await talk.locator('textarea.ai-package').inputValue();
+    assert.match(pkg, /20% 会不会太多/);
+    assert.match(pkg, /上一版/);
+    await talk.getByPlaceholder('把 AI 这次的回答粘贴到这里').fill('比官方的炎盟约高一点，可以降到 15%。');
+    await talk.getByRole('button', { name: '读 AI 这次的回答' }).click();
+    await card.locator('.ai-log li.ai', { hasText: '可以降到 15%' }).waitFor();
+    await card.locator('.ai-log li.me', { hasText: '20% 会不会太多' }).waitFor();
+    await card.getByText('3 人加 20% 攻击').waitFor();
+
+    // 再追问：给了新方案 → 卡片换成新方案，旧的标成已改成新方案
+    await card.locator('.ai-discuss').getByLabel('跟 AI 说的话').fill('那就降到 15%');
+    await card.locator('.ai-discuss').getByRole('button', { name: '复制追问', exact: true }).click();
+    await card.locator('.ai-discuss').getByPlaceholder('把 AI 这次的回答粘贴到这里').fill(plan(15, '降到 15% 了。'));
+    await card.locator('.ai-discuss').getByRole('button', { name: '读 AI 这次的回答' }).click();
+    await card.getByText('3 人加 15% 攻击').waitFor();
+    await card.locator('.ai-log li.ai', { hasText: '降到 15% 了' }).waitFor();
+    let rows = (await t.api('GET', 'proposals')).rows;
+    assert.deepEqual(rows.map((r) => r.status), ['pending', 'replaced']);
+
+    // 待批准区：讨论展开着，直接问 AI（发出去的是整段对话），再接受
+    await t.api('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
+    await page.getByRole('button', { name: /待批准/ }).click();
+    const inPanel = page.locator('.panel .proposal.pending');
+    await inPanel.locator('.ai-log li.me', { hasText: '那就降到 15%' }).waitFor();
+    answers.push('15% 和官方差不多，可以接受。');
+    await inPanel.getByLabel('跟 AI 说的话').fill('现在平衡吗？');
+    await inPanel.getByRole('button', { name: '直接问 AI' }).click();
+    await inPanel.locator('.ai-log li.ai', { hasText: '和官方差不多' }).waitFor();
+    assert.deepEqual(asked[0].messages.map((m) => m.role), ['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user']);
+    assert.match(asked[0].messages.at(-1).content, /现在平衡吗/);
+    await inPanel.getByRole('button', { name: '接受' }).click();
+    await page.getByText('现在没有待批准的提案').waitFor();
+    const saved = await t.api('GET', `newbond?key=${key}`);
+    assert.equal(saved.bond.rules[0].do[0].value.n ?? saved.bond.rules[0].do[0].value, 0.15);
+    await page.locator('.panel header button[title="关闭"]').click();
+
+    // 积木：AI 的结果也能追问，新结果换掉上一版
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
+    const addon = page.locator('section[data-section="addon"]');
+    await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
+    const panel = addon.locator('.bk-fromtext');
+    await panel.getByLabel('说明文字').fill('3人：开局多给一点费用');
+    answers.push('```json\n{"rules": [{"line": 1, "tier": 1, "when": {"t": "battleStart"}, "if": [], "do": [{"t": "dp", "value": 1}]}], "unsupported": []}\n```');
+    await panel.getByRole('button', { name: '直接让 AI 翻译' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '1点部署费用' }).waitFor();
+    answers.push('改成 2 点了。\n```json\n{"rules": [{"line": 1, "tier": 1, "when": {"t": "battleStart"}, "if": [], "do": [{"t": "dp", "value": 2}]}], "unsupported": []}\n```');
+    await panel.locator('.ai-discuss').getByLabel('跟 AI 说的话').fill('给 2 点');
+    await panel.locator('.ai-discuss').getByRole('button', { name: '直接问 AI' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '2点部署费用' }).waitFor();
+    assert.equal(await panel.locator('.bk-found-list li').count(), 1, '上一版 AI 的结果换掉了');
+    await panel.locator('.ai-log li.ai', { hasText: '改成 2 点了' }).waitFor();
+    assert.match(asked.at(-1).messages.at(-1).content, /给 2 点/);
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.getByText('放上了 1 条效果').waitFor();
+    await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 1);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    fakeAi.close();
+    await t.close();
+  }
+});
+
 test('积木：动作、条件单独放上画布不自动配「当…时」；接上、拖出来、整组拖进效果、删掉', { skip }, async () => {
   const t = await open('loose');
   const { page } = t;

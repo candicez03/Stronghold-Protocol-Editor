@@ -25,9 +25,10 @@ export function checkBaseUrl(url) {
 
 /**
  * 调用一次 chat/completions，返回回答的文字。
- * @param {{ baseUrl: string, apiKey?: string, model: string, system: string, user: string, timeoutMs?: number, fetchImpl?: typeof fetch }} o
+ * @param {{ baseUrl: string, apiKey?: string, model: string, system: string, user?: string, messages?: { role: string, content: string }[],
+ *   timeoutMs?: number, fetchImpl?: typeof fetch }} o messages：整段对话（反复讨论时），不传就只发 user 一条
  */
-export async function chatComplete({ baseUrl, apiKey = '', model, system, user, timeoutMs = 240_000, fetchImpl = fetch }) {
+export async function chatComplete({ baseUrl, apiKey = '', model, system, user, messages = null, timeoutMs = 240_000, fetchImpl = fetch }) {
   const problem = checkBaseUrl(baseUrl);
   if (problem) throw new AiError('AI_SETTINGS', problem);
   if (!String(model ?? '').trim()) throw new AiError('AI_SETTINGS', '请填模型名。');
@@ -38,7 +39,7 @@ export async function chatComplete({ baseUrl, apiKey = '', model, system, user, 
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
       // 不传 temperature 等参数：有的模型只接受默认值
-      body: JSON.stringify({ model: String(model).trim(), messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+      body: JSON.stringify({ model: String(model).trim(), messages: [{ role: 'system', content: system }, ...(messages ?? [{ role: 'user', content: user }])] }),
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (err) {

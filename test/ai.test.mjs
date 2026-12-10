@@ -6,7 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines } from '../src/core/ai.js';
+import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines,
+  THREAD_LIMITS, cleanThread, replyProse, threadView, followupText, extendThread, threadMessages, followupPackage } from '../src/core/ai.js';
 import { addBond, updateBond, normalizeBond, checkBond, EFFECT_KINDS, BOND_STATS } from '../src/core/bonds.js';
 import { newProject } from '../src/core/project.js';
 import { chatComplete, checkBaseUrl } from '../src/server/ai.js';
@@ -237,6 +238,149 @@ test('接口：任务包 → 粘贴回答 → 待批准 → 接受；直接调�
     assert.equal(rejected.rows[0].status, 'rejected');
     assert.equal(rejected.state.project.pending, 0);
     assert.equal((await call('GET', 'proposals')).rows.length, 2);
+  } finally {
+    await editor.close();
+    await new Promise((r) => fakeAi.close(r));
+  }
+});
+
+test('讨论：整理讨论、追问的话、直接调用的消息、复制的完整版', () => {
+  assert.equal(cleanThread([]), null);
+  assert.equal(cleanThread([{ role: 'user', content: 'x' }]), null, '要从 AI 开始');
+  assert.equal(cleanThread([{ role: 'assistant', content: 'a' }, { role: 'assistant', content: 'b' }]), null, '要一来一回');
+  const long = Array.from({ length: 21 }, (_, i) => ({ role: i % 2 ? 'user' : 'assistant', content: `m${i}` }));
+  const t = cleanThread(long);
+  assert.ok(t.length <= THREAD_LIMITS.messages);
+  assert.equal(t[0].content, 'm0', '留下 AI 的第一个回答');
+  assert.equal(t.at(-1).content, 'm20');
+  t.forEach((m, i) => assert.equal(m.role, i % 2 ? 'user' : 'assistant'));
+
+  assert.equal(replyProse(GOOD), '好的，下面是方案：');
+  assert.deepEqual(threadView([{ role: 'assistant', content: GOOD }, { role: 'user', content: '6 人档太强' }, { role: 'assistant', content: '因为召唤物血量高。' }]),
+    [{ who: 'ai', text: '好的，下面是方案：', plan: true }, { who: 'me', text: '6 人档太强' }, { who: 'ai', text: '因为召唤物血量高。', plan: false }]);
+
+  const f = followupText('6 人档太强', { kind: 'bond', last: GOOD });
+  assert.match(f, /上一版/);
+  assert.match(f, /"kind": "summon"/);
+  assert.match(f, /6 人档太强/);
+  assert.match(f, /完整/);
+  assert.doesNotMatch(followupText('为什么', { kind: 'blocks', last: '只是说话' }), /上一版/);
+
+  const thread = extendThread(extendThread(null, '', GOOD), '为什么 6 人档要放冰淇淋机？', '因为好玩。');
+  assert.deepEqual(thread.map((m) => m.role), ['assistant', 'user', 'assistant']);
+  const msgs = threadMessages('任务', thread, '那改成加防御', 'bond');
+  assert.deepEqual(msgs.map((m) => m.role), ['user', 'assistant', 'user', 'assistant', 'user']);
+  assert.equal(msgs[0].content, '任务');
+  assert.match(msgs[2].content, /为什么 6 人档/);
+  assert.match(msgs[4].content, /那改成加防御/);
+  assert.match(msgs[4].content, /上一版/, '最后一版方案是第一个回答里的');
+
+  const short = followupPackage({ doc: '规则', task: '任务', thread, feedback: '那改成加防御', kind: 'bond' });
+  assert.doesNotMatch(short, /^规则/);
+  assert.doesNotMatch(short, /任务/);
+  const full = followupPackage({ doc: '规则', task: '任务', thread, feedback: '那改成加防御', kind: 'bond', full: true });
+  assert.match(full, /^规则\n\n任务/);
+  assert.match(full, /之前作者说过的意见[\s\S]*为什么 6 人档/);
+});
+
+test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；给新方案 → 旧的标成已改；没成方案时浏览器带着讨论接着说；积木也能接着说', async () => {
+  const game = path.join(tmp, 'game-talk');
+  fs.cpSync(FIXTURE, game, { recursive: true });
+  const answers = [];
+  const asked = [];
+  const fakeAi = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const c of req) body += c;
+    asked.push(JSON.parse(body));
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ choices: [{ message: { content: answers.shift() } }] }));
+  });
+  await new Promise((r) => fakeAi.listen(0, '127.0.0.1', r));
+  const editor = await createEditor({ dataDir: path.join(tmp, 'data-talk'), gameDir: game, port: 0 });
+  const call = async (method, p, body) => {
+    const res = await fetch(`http://127.0.0.1:${editor.port}/api/${p}`, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+    return data;
+  };
+  try {
+    await call('POST', 'projects', { name: 'AI 讨论', gameVersion: 'demo@B' });
+    const { view } = await call('POST', 'newbond', {});
+    const key = view.bond.key;
+    await call('POST', 'newbond/update', { key, patch: { name: '新拉特兰', members: ['char_a'], diyMembers: ['char_c'] } });
+    await call('POST', 'ai/task', { key, text: '3人：加攻击\n6人：冰淇淋机' });
+    const first = await call('POST', 'ai/reply', { key, reply: GOOD });
+    const id = first.proposal.id;
+    assert.deepEqual(first.proposal.discussion, [{ who: 'ai', text: '好的，下面是方案：', plan: true }]);
+
+    // 复制追问：短的只有这次的话和上一版；完整版带规则和任务
+    const short = await call('POST', 'ai/talk/task', { key, id, feedback: '6 人档太强了' });
+    assert.match(short.package, /6 人档太强了/);
+    assert.match(short.package, /上一版/);
+    assert.doesNotMatch(short.package, /# 卫戍协议编辑器/);
+    const full = await call('POST', 'ai/talk/task', { key, id, feedback: '6 人档太强了', full: true });
+    assert.match(full.package, /# 卫戍协议编辑器[\s\S]*3人：加攻击[\s\S]*6 人档太强了/);
+    await assert.rejects(call('POST', 'ai/talk/task', { key, id, feedback: '  ' }), /先写想跟 AI 说的话/);
+
+    // 粘贴回来的只是说话：记在方案上，方案还是待批准
+    const said = await call('POST', 'ai/reply', { key, id, feedback: '为什么 6 人档要冰淇淋机？', reply: '因为冰淇淋机能挡住敌人。' });
+    assert.equal(said.ok, false);
+    assert.equal(said.talk, '因为冰淇淋机能挡住敌人。');
+    assert.equal(said.proposal.id, id);
+    assert.equal(said.proposal.status, 'pending');
+    assert.deepEqual(said.proposal.discussion.map((m) => m.who), ['ai', 'me', 'ai']);
+
+    // 直接问：发出去的是整段对话；回答是新方案 → 旧的标成已改成新方案
+    await call('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
+    answers.push(GOOD.replace('"value": 0.15', '"value": 0.1').replace('好的，下面是方案：', '把 3 人档降到 10%。'));
+    const ran = await call('POST', 'ai/talk/run', { key, id, feedback: '3 人档也降一点' });
+    assert.equal(ran.ok, true);
+    assert.deepEqual(asked[0].messages.map((m) => m.role), ['system', 'user', 'assistant', 'user', 'assistant', 'user']);
+    assert.match(asked[0].messages[1].content, /3人：加攻击/);
+    assert.match(asked[0].messages[3].content, /为什么 6 人档要冰淇淋机/);
+    assert.match(asked[0].messages[5].content, /3 人档也降一点/);
+    assert.notEqual(ran.proposal.id, id);
+    assert.equal(ran.proposal.discussion.length, 5);
+    assert.equal(ran.proposal.discussion.at(-1).text, '把 3 人档降到 10%。');
+    const old = ran.rows.find((r) => r.id === id);
+    assert.equal(old.status, 'replaced');
+    assert.equal(old.replacedBy, ran.proposal.id);
+    assert.equal(ran.state.project.pending, 1);
+    await assert.rejects(call('POST', 'ai/talk/run', { key, id, feedback: 'x' }), (e) => e.status === 404);
+
+    // 新方案没通过检查：方案不变，讨论记下来
+    answers.push('```json\n{"effects": [{"at": 4, "kind": "stat", "stat": "atkPct", "value": 0.1}]}\n```');
+    const bad = await call('POST', 'ai/talk/run', { key, id: ran.proposal.id, feedback: '再改改' });
+    assert.equal(bad.ok, false);
+    assert.match(bad.problems.join(), /4 人档/);
+    assert.equal(bad.proposal.id, ran.proposal.id);
+    assert.equal(bad.proposal.discussion.length, 7);
+
+    // 第一次回答就没成方案：浏览器带着讨论接着说
+    const nope = await call('POST', 'ai/reply', { key, reply: '{"effects": []}' });
+    assert.equal(nope.ok, false);
+    assert.equal(nope.thread.length, 1);
+    answers.push(GOOD);
+    const fixed = await call('POST', 'ai/talk/run', { key, thread: nope.thread, feedback: '补上平衡说明' });
+    assert.equal(fixed.ok, true);
+    assert.equal(fixed.proposal.discussion.length, 3);
+    await assert.rejects(call('POST', 'ai/talk/run', { key, thread: [{ role: 'user', content: 'x' }], feedback: 'y' }), /没有可以接着说的讨论/);
+
+    // 积木：带着讨论接着说
+    const lines = { attach: 'bond', thisBond: '新拉特兰', thresholds: [3, 6], lines: ['3人：开局多给费用'] };
+    answers.push('这一行是说战斗开始时给费用吗？');
+    const q = await call('POST', 'ai/blocks/run', lines);
+    assert.equal(q.ok, false);
+    assert.equal(q.talk, '这一行是说战斗开始时给费用吗？');
+    answers.push('```json\n{"rules": [{"line": 1, "tier": 1, "when": {"t": "battleStart"}, "if": [], "do": [{"t": "dp", "value": 2}]}], "unsupported": []}\n```');
+    const a = await call('POST', 'ai/blocks/run', { ...lines, thread: q.thread, feedback: '对，给 2 点' });
+    assert.equal(a.ok, true);
+    assert.equal(a.rules[0].rule.do[0].t, 'dp');
+    assert.deepEqual(a.thread.map((m) => m.role), ['assistant', 'user', 'assistant']);
+    assert.match(asked.at(-1).messages.at(-1).content, /对，给 2 点/);
+    const pkg = await call('POST', 'ai/blocks/task', { ...lines, thread: a.thread, feedback: '改成 3 点' });
+    assert.match(pkg.package, /改成 3 点/);
+    assert.match(pkg.package, /"t": "dp"/);
   } finally {
     await editor.close();
     await new Promise((r) => fakeAi.close(r));

@@ -38,6 +38,11 @@ export const BATTLE_CONDITIONS = {
   onlyOne(c, ctx, k) {
     return k.targets(c.who, ctx).length === 1;
   },
+  sameRow(c, ctx, k) {
+    const s = ctx.subject;
+    if (!s || s.side !== 'ally') return false;
+    return k.ownOps(ctx.ps).filter((u) => u.tileR === s.tileR).length >= c.n;
+  },
   first(c, ctx, k) {
     const key = ctx.rule.id + ':' + ctx.ps.playerId + (ctx.subject ? ':' + ctx.subject.id : '');
     const seen = k.state.firsts;

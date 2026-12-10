@@ -1,7 +1,8 @@
 // 效果的中间表示（IR）：规整、检查、生成白话。浏览器和服务器共用。
 //
 // 一条效果（Rule）：
-//   { id, tier?, when: { t, ...参数 }, if: Cond[], do: Step[], limit?: { perBattle?, perRound?, cooldown? }, at?: { x, y } }
+//   { id, tier?, when: { t, ...参数 }, if: Cond[], do: Step[], limit?: { perBattle?, perRound?, cooldown?, every? }, at?: { x, y } }
+//   limit.every：触发每 N 次才生效一次（战斗中按规则、玩家和触发者分别计数，备战中按规则和玩家计数），先计数再判断条件
 //   Cond = { t, ...参数 }（CONDITIONS 的键）
 //   Step = 动作 { t, ...参数 }（ACTIONS 的键），或“如果”块 { t: 'if', cond: Cond, do: Step[] }（可以多层嵌套）
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
@@ -110,6 +111,8 @@ export function normalizeRule(r, i = 0) {
   if (r.tier != null) out.tier = Math.max(1, Math.trunc(num(r.tier, 1)));
   const lim = {};
   for (const k of ['perBattle', 'perRound', 'cooldown']) if (Number(r.limit?.[k]) > 0) lim[k] = num(r.limit[k], 0);
+  // 每 N 次：1 次等于不限，不写
+  if (Number(r.limit?.every) > 1) lim.every = Math.min(999, Math.trunc(Number(r.limit.every)));
   if (Object.keys(lim).length) out.limit = lim;
   if (r.at && Number.isFinite(Number(r.at.x)) && Number.isFinite(Number(r.at.y))) out.at = { x: Math.round(Number(r.at.x)), y: Math.round(Number(r.at.y)) };
   if (r.official) out.official = String(r.official).slice(0, 120);
@@ -221,9 +224,11 @@ function fill(text, p, names) {
   });
 }
 
-export function triggerText(when, names = defaultNames) {
+/** 触发的白话。every > 1 时按“每 N 次”读（触发没有对应的读法时只读触发本身，由 ruleText 在后面注明）。 */
+export function triggerText(when, names = defaultNames, every = 1) {
   const def = TRIGGERS[when.t];
-  return def ? fill(def.text, when, { ...defaultNames, ...names }) : '';
+  if (!def) return '';
+  return every > 1 && def.every ? fill(def.every, { ...when, every }, { ...defaultNames, ...names }) : fill(def.text, when, { ...defaultNames, ...names });
 }
 
 export function condText(c, names = defaultNames) {
@@ -281,7 +286,8 @@ export function actionText(a, names = defaultNames) {
 export function ruleText(rule, names = defaultNames) {
   if (rule.official) return rule.official;
   const N = { ...defaultNames, ...names };
-  let head = triggerText(rule.when, N);
+  const every = rule.limit?.every ?? 1;
+  let head = triggerText(rule.when, N, every);
   let list = rule.if;
   // “第4回合”+“每回合开始时”读作“第4回合开始时”
   const r1 = list.find((c) => c.t === 'round');
@@ -306,7 +312,13 @@ export function ruleText(rule, names = defaultNames) {
     }
   };
   walk(rule.do, '');
-  let lim = rule.limit ? [rule.limit.perBattle ? `每场战斗至多${rule.limit.perBattle}次` : '', rule.limit.perRound ? `每回合至多${rule.limit.perRound}次` : '', rule.limit.cooldown ? `每${rule.limit.cooldown}秒至多1次` : ''].filter(Boolean) : [];
+  const L = rule.limit ?? {};
+  let lim = [
+    every > 1 && !TRIGGERS[rule.when.t]?.every ? `每${every}次生效1次` : '',
+    L.perBattle ? `每场战斗至多${L.perBattle}次` : '',
+    L.perRound ? `每回合至多${L.perRound}次` : '',
+    L.cooldown ? `每${L.cooldown}秒至多1次` : '',
+  ].filter(Boolean);
   const cond = conds.length ? `${conds.join('且')}时，` : '';
   const body = steps.join('；') || '（尚无动作）';
   if (bench) lim.push('在整备区里也有效');

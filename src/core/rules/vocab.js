@@ -53,21 +53,22 @@ export const WHO = Object.freeze({
 /**
  * text：积木上的文字，{who} {sec} {n} {status} 替换为参数。side：battle / prep。
  * who：需要选择触发者（默认值）。run：见文件开头。
+ * every：效果的次数限制设为“每 N 次生效一次”（limit.every）时的读法，{every} 为 N；没有时在说明后面注明“每N次生效1次”。
  */
 export const TRIGGERS = Object.freeze({
   // 战斗
   always: { side: 'battle', text: '一直', run: ['dsl', 'script'], hint: '常驻效果：上场就有' },
   battleStart: { side: 'battle', text: '战斗开始时', run: ['dsl', 'script'] },
-  deploy: { side: 'battle', text: '{who}部署时', who: 'members', run: ['dsl', 'script'] },
+  deploy: { side: 'battle', text: '{who}部署时', every: '{who}每部署{every}次时', who: 'members', run: ['dsl', 'script'] },
   every: { side: 'battle', text: '战斗中每{sec}秒', params: { sec: { type: 'sec', min: 0.5, max: 300, def: 10 } }, run: ['dsl', 'script'] },
-  attack: { side: 'battle', text: '{who}攻击时', who: 'members', run: ['dsl', 'script'] },
-  hitDealt: { side: 'battle', text: '{who}造成伤害时', who: 'members', run: ['dsl', 'script'] },
-  hitTaken: { side: 'battle', text: '{who}受到伤害时', who: 'members', run: ['dsl', 'script'] },
-  kill: { side: 'battle', text: '{who}击倒敌人时', who: 'members', run: ['dsl', 'script'] },
-  death: { side: 'battle', text: '{who}被击倒时', who: 'members', run: ['script'] },
-  skillStart: { side: 'battle', text: '{who}开启技能时', who: 'members', run: ['dsl', 'script'] },
-  skillEnd: { side: 'battle', text: '{who}技能结束时', who: 'members', run: ['dsl', 'script'] },
-  ammoUsed: { side: 'battle', text: '{who}每消耗1发弹药时', who: 'members', run: ['script'] },
+  attack: { side: 'battle', text: '{who}攻击时', every: '{who}每攻击{every}次时', who: 'members', run: ['dsl', 'script'] },
+  hitDealt: { side: 'battle', text: '{who}造成伤害时', every: '{who}每造成{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
+  hitTaken: { side: 'battle', text: '{who}受到伤害时', every: '{who}每受到{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
+  kill: { side: 'battle', text: '{who}击倒敌人时', every: '{who}每击倒{every}名敌人时', who: 'members', run: ['dsl', 'script'] },
+  death: { side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', run: ['script'] },
+  skillStart: { side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  skillEnd: { side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  ammoUsed: { side: 'battle', text: '{who}每消耗1发弹药时', every: '{who}每消耗{every}发弹药时', who: 'members', run: ['script'] },
   hpBelow: { side: 'battle', text: '{who}生命值低于{p}时', who: 'self', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, run: ['dsl', 'script'] },
   enemyStatus: { side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
   elementBurst: { side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', run: ['script'] },
@@ -78,11 +79,11 @@ export const TRIGGERS = Object.freeze({
   prepEnd: { side: 'prep', text: '休整期结束时', run: ['official', 'script'] },
   gain: { side: 'prep', text: '获得{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
   sold: { side: 'prep', text: '售出{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
-  buy: { side: 'prep', text: '购买{who}时', who: 'members', run: ['dsl', 'script'] },
+  buy: { side: 'prep', text: '购买{who}时', every: '每购买{every}名{who}时', who: 'members', run: ['dsl', 'script'] },
   place: { side: 'prep', text: '把{who}放上场时', who: 'self', run: ['dsl'], hint: '休整期里从手里放到棋盘上' },
-  refresh: { side: 'prep', text: '刷新调度中心时', run: ['dsl', 'script'] },
+  refresh: { side: 'prep', text: '刷新调度中心时', every: '每刷新{every}次调度中心时', run: ['dsl', 'script'] },
   levelUp: { side: 'prep', text: '调度中心升级时', run: ['dsl', 'script'] },
-  merge: { side: 'prep', text: '合成精锐时', run: ['dsl', 'script'] },
+  merge: { side: 'prep', text: '合成精锐时', every: '每合成{every}次精锐时', run: ['dsl', 'script'] },
   spend: { side: 'prep', text: '每花费{n}资金时', params: { n: { type: 'int', min: 1, max: 999, def: 20 } }, run: ['script'] },
   battleEnd: { side: 'prep', text: '战斗结束时', run: ['dsl', 'script'] },
   layersEvery: { side: 'prep', text: '{bond}每叠加{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 10 } }, run: ['script'] },
@@ -107,7 +108,7 @@ export const CONDITIONS = Object.freeze({
   blocking: { text: '{who}正在阻挡敌人', params: { who: { type: 'who', def: 'self' } }, side: 'battle', run: ['script'] },
   first: { text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
   onBoard: { text: '场上至少有{n}名{who}', params: { n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } }, side: 'both', run: ['script'] },
-  sameRow: { text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'prep', run: ['official', 'script'] },
+  sameRow: { text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
   onlyOne: { text: '场上只有1名{who}', params: { who: { type: 'who', def: 'members' } }, side: 'battle', run: ['script'] },
   inBench: { text: '在整备区里也有效', side: 'prep', run: ['official', 'script'] },
 });

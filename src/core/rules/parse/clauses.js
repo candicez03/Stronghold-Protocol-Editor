@@ -7,7 +7,8 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap }
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, perBattle }
+ *   battleCap 为加层数的上限（层），perBattle 为这条效果每场战斗的触发次数上限（次）
  * 没有匹配的括号时整句无法识别。
  */
 export const NOTES = [
@@ -15,6 +16,7 @@ export const NOTES = [
   { re: /^(?:自身售出价格)?至多(?:为)?(\d+)层?$/, apply: (m, n) => (n.max = Number(m[1])) },
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.battleCap = Number(m[1])) },
+  { re: /^每场(?:战斗|作战)(?:分别)?至多触发(\d+)次$/, apply: (m, n) => (n.perBattle = Number(m[1])) },
   { re: /^不高于当前调度中心等级$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^此干员在整备区(?:也生效|时也有效)$/, apply: (m, n) => (n.bench = true) },
 ];
@@ -55,6 +57,20 @@ export const OPENERS = [
     },
   },
   { re: /^每击倒一名敌人，?/, apply: (m, st) => (st.event = { t: 'kill', who: 'self' }) },
+  {
+    re: /^每击倒(\d+)名敌人(?:时)?，?/,
+    apply(m, st) {
+      st.event = { t: 'kill', who: 'self' };
+      st.limit = { ...st.limit, every: Number(m[1]) };
+    },
+  },
+  {
+    re: /^自身每消耗(\d+)发(?:子弹|弹药)(?:时)?，?/,
+    apply(m, st) {
+      st.event = { t: 'ammoUsed', who: 'self' };
+      st.limit = { ...st.limit, every: Number(m[1]) };
+    },
+  },
   {
     re: /^前(\d+)次击倒敌人时，?/,
     apply(m, st) {
@@ -98,4 +114,4 @@ export const OPENERS = [
 ];
 
 /** 在战斗中执行的时机（其余为备战）。 */
-export const BATTLE_EVENTS = new Set(['battleStart', 'deploy', 'skillStart', 'death', 'kill', 'enemyStatus']);
+export const BATTLE_EVENTS = new Set(['battleStart', 'deploy', 'skillStart', 'death', 'kill', 'enemyStatus', 'ammoUsed']);

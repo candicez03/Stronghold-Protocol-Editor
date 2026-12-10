@@ -10,7 +10,8 @@
 //
 // 覆盖率见 scripts/rule-coverage.mjs（读取本机的原版，只在本机运行，不进入仓库）。
 
-import { normalizeRule } from './ir.js';
+import { normalizeRule, sideOf } from './ir.js';
+import { CONDITIONS, ACTIONS, WHO } from './vocab.js';
 import { cleanText } from './parse/text.js';
 import { TIER_HEAD, TAGS } from './parse/heads.js';
 import { NOTES, BENCH_TAIL, OPENERS, ONCE_PER_ROUND, BATTLE_EVENTS } from './parse/clauses.js';
@@ -76,7 +77,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null };
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
     if (!note) return null;
@@ -97,7 +98,8 @@ function sentence(s0, head, ctx) {
       break;
     }
   }
-  const { conds, per, limit } = st;
+  const { conds, per } = st;
+  const limit = notes.perBattle ? { ...st.limit, perBattle: notes.perBattle } : st.limit;
   let when = head.when;
   if (st.event) {
     if (when && when !== 'battle') return null;
@@ -126,7 +128,14 @@ function sentence(s0, head, ctx) {
   // 没有时机的：战斗中常驻（属性）或价格（视为获得时即已修改）
   if (!when) when = steps.every((x) => x.t === 'price' || x.t === 'sellPrice') ? { t: 'gain', who: 'self' } : { t: 'always' };
   const rule = normalizeRule({ id: 'r1', when, if: conds, do: steps, ...(head.tier ? { tier: head.tier } : {}), ...(limit ? { limit } : {}) });
-  return rule && rule.do.length === steps.length && rule.if.length === conds.length ? rule : null;
+  return rule && rule.do.length === steps.length && rule.if.length === conds.length && sidesOk(rule) ? rule : null;
+}
+
+/** 条件、动作和对象都能用在触发的这一边（战斗 / 备战）。不能时整句无法识别，而不是读出一条会被检查标出的效果。 */
+function sidesOk(rule) {
+  const side = sideOf(rule);
+  const fits = (def) => !def || def.side === 'both' || def.side === side;
+  return rule.if.every((c) => fits(CONDITIONS[c.t]) && fits(WHO[c.who])) && rule.do.every((a) => fits(ACTIONS[a.t]) && fits(WHO[a.who]));
 }
 
 /**

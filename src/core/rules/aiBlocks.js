@@ -47,7 +47,7 @@ export function blocksDoc() {
 
 每条效果可选：
 - \`tier\`：写在盟约里时属于第几档（1 起）。
-- \`limit\`：\`{ "perBattle": 次数, "perRound": 次数, "cooldown": 秒 }\`，限制触发次数。
+- \`limit\`：\`{ "perBattle": 次数, "perRound": 次数, "cooldown": 秒, "every": N }\`，限制触发次数。\`every\` 为每 N 次触发才生效一次（例如“每消耗7发弹药时”写为“每消耗1发弹药时” + \`"every": 7\`）。
 
 ### 当…时（\`when.t\`）
 ${blockLines(TRIGGERS)}

@@ -430,7 +430,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   const tdef = TRIGGERS[rule.when.t];
   const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', subject: true } } : {}) };
   const tiered = ATTACH_TIERED.has(ctx.attach);
-  const limits = tdef.side === 'battle' ? [['perBattle', '每场战斗至多几次'], ['cooldown', '冷却（秒）']] : [['perRound', '每回合至多几次']];
+  const limits = [['every', '每几次生效一次'], ...(tdef.side === 'battle' ? [['perBattle', '每场战斗至多几次'], ['cooldown', '冷却（秒）']] : [['perRound', '每回合至多几次']])];
   const hatText = rule.when.t === 'always' ? '一直（常驻）' : tdef.text;
   return html`<div class=${`bk-stack${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>

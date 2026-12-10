@@ -154,6 +154,7 @@ function tryTable(table, s, env) {
 /**
  * 句子主体 → 动作。无法识别时返回 null。
  * 整句的写法都不符合时，按加层数读：一个或多个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）。
+ * “使已激活的【A】层数+7、【B】层数+3”中，“已激活的”对后面几项同样有效。
  */
 export function actions(s, env) {
   for (const p of ACTIONS) {
@@ -164,8 +165,12 @@ export function actions(s, env) {
     if (got !== undefined) return got;
   }
   const out = [];
+  let already = false;
   for (const part of s.split(/[、，]/)) {
-    const step = tryTable(LAYERS, part.replace(/^使/, ''), env);
+    let one = part.replace(/^使/, '');
+    if (/^已激活的【/.test(one)) already = true;
+    else if (already && /^【/.test(one)) one = '已激活的' + one;
+    const step = tryTable(LAYERS, one, env);
     if (!step) return null;
     out.push(step);
   }

@@ -167,7 +167,7 @@ export function toPatchOps(project, tableOf) {
     const key = changeKey(c);
     const record = tableOf(c.file)?.[c.id];
     if (!record) {
-      problems.push({ key, message: `找不到记录 ${c.file}/${c.id}，这个游戏版本里可能没有它。` });
+      problems.push({ key, message: `找不到记录 ${c.file}/${c.id}，这个游戏版本中可能没有它。` });
       continue;
     }
     if ('replace' in c) {
@@ -182,7 +182,7 @@ export function toPatchOps(project, tableOf) {
           hit = true;
         }
       }
-      if (!hit) problems.push({ key, message: `描述里找不到「${c.replace.from}」。` });
+      if (!hit) problems.push({ key, message: `描述里找不到“${c.replace.from}”。` });
       continue;
     }
     const kind = KIND_OF_TABLE[c.file];

@@ -436,17 +436,17 @@ export function checkTrait(t, ctx) {
   const at = (section, message) => ({ charId: t.charId, section, message });
   const op = operatorOf(t.charId, ctx);
   if (!op) {
-    problems.push(at('effects', `这个游戏版本里没有干员「${t.charId}」。请删掉这名干员的特质。`));
+    problems.push(at('effects', `这个游戏版本中没有干员“${t.charId}”。请删除这名干员的特质。`));
     return { problems, warnings };
   }
-  if (op.diy && !op.hasUnit) problems.push(at('effects', `自选干员「${op.name}」没有完整资料，原版不允许给它加特质。`));
+  if (op.diy && !op.hasUnit) problems.push(at('effects', `自选干员“${op.name}”没有完整资料，原版不允许为它添加特质。`));
   if (traitCount(t) > TRAIT_LIMITS.effects) problems.push(at('effects', `一名干员最多 ${TRAIT_LIMITS.effects} 个特质效果。`));
   const parts = traitParts(t, op);
   if (t.rules) {
     const names = { bond: (id) => ctx.bonds[id]?.name ?? ctx.newBonds?.get(id) ?? id, item: (id) => ctx.items[id]?.name ?? id, thisBond: '本盟约' };
     for (const r of t.rules) {
       const c = checkRule(r, { attach: 'trait', items: ctx.items, bonds: (id) => bondExists(id, ctx), diy: op.diy });
-      const head = `「${ruleText(r, names)}」`;
+      const head = `“${ruleText(r, names)}”`;
       problems.push(...c.problems.map((m) => at('effects', `${head}：${m}`)));
       warnings.push(...c.warnings.map((m) => at('effects', `${head}：${m}`)));
     }
@@ -455,38 +455,38 @@ export function checkTrait(t, ctx) {
   for (const e of parts.effects) {
     const d = TRAIT_KINDS[e.kind];
     const w = whenOf(e.kind);
-    const label = `「${w.label}·${d.label}」`;
+    const label = `“${w.label}·${d.label}”`;
     if (d.official && op.diy) {
-      problems.push(at('effects', `${label}是照着官方特质做的，只能给商店干员用。自选干员请改用自定义效果。`));
+      problems.push(at('effects', `${label}基于官方特质制作，只能用于商店干员。自选干员请改用自定义效果。`));
       continue;
     }
     if (d.official) {
       const wanted = d.official.bbStr(e);
       if (!officialSample(e.kind, ctx.garrisons, wanted)) {
         const borrowed = borrowedSample(e.kind, ctx.otherGarrisons, wanted);
-        const here = ctx.versionLabel ? `你的工程是「${ctx.versionLabel}」，这一期` : '这个游戏版本';
-        if (borrowed) warnings.push(at('effects', `${here}的官方数据里没有${label}这种特质，所以借用「${borrowed.label}」的同类官方特质（插件里会带上这条特质的数据，在这一期照样生效）。`));
-        else problems.push(at('effects', `${here}的官方数据里没有${label}这种特质，哪一期也借不到，用不了。`));
+        const here = ctx.versionLabel ? `工程使用的“${ctx.versionLabel}”` : '这个游戏版本';
+        if (borrowed) warnings.push(at('effects', `${here}的官方数据中没有${label}这种特质，因此借用“${borrowed.label}”的同类官方特质。插件会包含这条特质的数据，在这一期同样生效。`));
+        else problems.push(at('effects', `${here}的官方数据中没有${label}这种特质，其他期也没有可借用的，无法使用。`));
       }
     }
     for (const [k, spec] of Object.entries(d.nums)) {
       for (const which of ['normal', 'elite']) {
         const v = e[which][k];
         if (!Number.isInteger(v) || v < spec.min || v > spec.max) {
-          problems.push(at('effects', `${label}的${spec.label}（${which === 'elite' ? '精锐' : '普通'}）要是 ${spec.min} 到 ${spec.max} 的整数。`));
+          problems.push(at('effects', `${label}的${spec.label}（${which === 'elite' ? '精锐' : '普通'}）必须是 ${spec.min} 到 ${spec.max} 的整数。`));
         }
       }
     }
     if (d.bonds) {
-      if (!e.bonds.length) problems.push(at('effects', `${label}还没有选盟约。`));
+      if (!e.bonds.length) problems.push(at('effects', `${label}尚未选择盟约。`));
       const gone = e.bonds.filter((b) => !bondExists(b, ctx));
-      if (gone.length) problems.push(at('effects', `${label}选的盟约不存在了：${gone.join('、')}。`));
+      if (gone.length) problems.push(at('effects', `${label}所选的盟约已不存在：${gone.join('、')}。`));
     }
-    if (d.item && !ctx.items[e.item]) problems.push(at('effects', `${label}还没有选装备，或者这个游戏版本里没有这件装备。`));
-    if (e.cond && !bondExists(e.cond.bond, ctx)) problems.push(at('effects', `${label}的条件盟约不存在了：${e.cond.bond}。`));
+    if (d.item && !ctx.items[e.item]) problems.push(at('effects', `${label}尚未选择装备，或者这个游戏版本中没有这件装备。`));
+    if (e.cond && !bondExists(e.cond.bond, ctx)) problems.push(at('effects', `${label}的条件盟约已不存在：${e.cond.bond}。`));
   }
-  if (!traitCount(t) && t.keepOfficial) warnings.push(at('effects', `「${op.name}」还没有特质效果，导出时会跳过。`));
-  if (!t.keepOfficial && !op.diy && !traitCount(t)) warnings.push(at('effects', `「${op.name}」的官方特质会被去掉，而且没有新的特质效果。`));
+  if (!traitCount(t) && t.keepOfficial) warnings.push(at('effects', `“${op.name}”还没有特质效果，导出时将跳过。`));
+  if (!t.keepOfficial && !op.diy && !traitCount(t)) warnings.push(at('effects', `“${op.name}”的官方特质会被去掉，且没有新的特质效果。`));
   return { problems, warnings };
 }
 
@@ -501,26 +501,26 @@ export function checkJoin(j, ctx) {
   const at = (message) => ({ bond: j.bond, section: 'join', message });
   const b = ctx.bonds[j.bond];
   if (!b) {
-    problems.push(at(`这个游戏版本没有盟约「${j.bond}」。请删掉加进去的干员。`));
+    problems.push(at(`这个游戏版本没有盟约“${j.bond}”。请删掉加进去的干员。`));
     return { problems, warnings };
   }
   for (const c of j.members) {
     const op = operatorOf(c, ctx);
-    if (!op || op.diy) problems.push(at(`这个游戏版本的商店里没有干员「${c}」。`));
-    else if (op.pieces.every((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`「${op.name}」本来就是【${b.name}】成员。`));
+    if (!op || op.diy) problems.push(at(`这个游戏版本的商店里没有干员“${c}”。`));
+    else if (op.pieces.every((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`“${op.name}”本来就是【${b.name}】成员。`));
   }
   for (const c of j.diyMembers) {
     const d = ctx.diy[c];
-    if (!d) problems.push(at(`这个游戏版本的自选里没有干员「${c}」。`));
-    else if ((d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员「${d.name ?? c}」本来就是【${b.name}】成员。`));
+    if (!d) problems.push(at(`这个游戏版本的自选里没有干员“${c}”。`));
+    else if ((d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员“${d.name ?? c}”本来就是【${b.name}】成员。`));
   }
   for (const c of j.leave ?? []) {
     const op = operatorOf(c, ctx);
-    if (!op || op.diy || !op.pieces.some((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`「${op?.name ?? c}」本来就不是【${b.name}】成员，不用移出。`));
+    if (!op || op.diy || !op.pieces.some((r) => (r.bonds ?? []).includes(j.bond))) warnings.push(at(`“${op?.name ?? c}”本来就不是【${b.name}】成员，不用移出。`));
   }
   for (const c of j.diyLeave ?? []) {
     const d = ctx.diy[c];
-    if (!d || !(d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员「${d?.name ?? c}」本来就不是【${b.name}】成员，不用移出。`));
+    if (!d || !(d.bonds ?? []).includes(j.bond)) warnings.push(at(`自选干员“${d?.name ?? c}”本来就不是【${b.name}】成员，不用移出。`));
   }
   return { problems, warnings };
 }

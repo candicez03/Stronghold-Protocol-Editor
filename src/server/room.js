@@ -145,16 +145,16 @@ export function frpcConfig({ serverAddr, serverPort, token, remotePort }, localP
 
 /** cloudflared 拿不到免注册隧道时的白话说明。 */
 export function cloudflareProblem(line) {
-  if (/status 429|too many requests/i.test(line)) return 'Cloudflare 暂时不给新的免注册隧道：短时间内开得太多了（429）。等几分钟再点「重新打开」，或者先用别的入口。';
-  if (/quick tunnel provisioning failed|failed to request quick tunnel|failed to unmarshal quick tunnel/i.test(line)) return `Cloudflare 没有给出隧道（${line.slice(0, 160)}）。过几分钟再试，或者先用别的入口。`;
+  if (/status 429|too many requests/i.test(line)) return 'Cloudflare 暂时不分配新的免注册隧道，原因是短时间内开启次数过多（429）。请等几分钟后点击“重新打开”，或者先使用其他入口。';
+  if (/quick tunnel provisioning failed|failed to request quick tunnel|failed to unmarshal quick tunnel/i.test(line)) return `Cloudflare 未分配隧道（${line.slice(0, 160)}）。请几分钟后重试，或者先使用其他入口。`;
   return null;
 }
 
 /** 把 frpc 常见的出错日志翻成白话。 */
 export function frpProblem(line) {
-  if (/token|authorization|auth/i.test(line) && /fail|invalid|mismatch|error/i.test(line)) return '令牌不对：请检查 frp 服务器的 auth.token。';
-  if (/port already used|port not allowed|port unavailable/i.test(line)) return '服务器上这个对外端口已经被占用或不允许使用，换一个对外端口试试。';
-  if (/connection refused|i\/o timeout|no such host|connect: /i.test(line)) return '连不上 frp 服务器：请检查服务器地址和端口，以及服务器的防火墙。';
+  if (/token|authorization|auth/i.test(line) && /fail|invalid|mismatch|error/i.test(line)) return '令牌不正确，请检查 frp 服务器的 auth.token。';
+  if (/port already used|port not allowed|port unavailable/i.test(line)) return '服务器上的这个对外端口已被占用或不允许使用，请换一个对外端口。';
+  if (/connection refused|i\/o timeout|no such host|connect: /i.test(line)) return '无法连接 frp 服务器，请检查服务器地址、端口和防火墙设置。';
   if (/login to (the )?server failed/i.test(line)) return `登录 frp 服务器失败：${line.replace(/^.*failed:?\s*/i, '')}`;
   if (/start error|proxy .* start error/i.test(line)) return `frp 服务器拒绝了这个入口：${line.replace(/^.*error:?\s*/i, '')}`;
   return null;
@@ -241,7 +241,7 @@ export class Room {
     const t = this.settings.get()?.frp?.token;
     if (!t?.value) return '';
     if (t.enc === 'os') {
-      if (!this.secrets) throw new RoomError('FRP_TOKEN', '令牌是用桌面版的系统钥匙串加密保存的，这里读不出来。请重新填写令牌。');
+      if (!this.secrets) throw new RoomError('FRP_TOKEN', '令牌由桌面版通过系统钥匙串加密保存，此处无法读取。请重新填写令牌。');
       return this.secrets.decrypt(t.value);
     }
     return String(t.value);
@@ -264,7 +264,7 @@ export class Room {
     if (e.state === 'running' || e.state === 'starting' || e.state === 'preparing') return this.info();
     if (id === 'frp') {
       const problems = checkFrp(this.settings.get()?.frp);
-      if (problems.length) throw new RoomError('FRP_SETTINGS', `请先填好 frp 设置：${problems.map((p) => p.message).join(' ')}`);
+      if (problems.length) throw new RoomError('FRP_SETTINGS', `请先完成 frp 设置：${problems.map((p) => p.message).join(' ')}`);
     }
     Object.assign(e, newEntrance(id), { state: id === 'lan' ? 'starting' : 'preparing', startedAt: Date.now() });
     const run = id === 'lan' ? this.startLan() : id === 'cloudflare' ? this.startCloudflare() : this.startFrp();
@@ -287,7 +287,7 @@ export class Room {
     const port = await this.gateway.listen('lan', { host: '0.0.0.0', port: saved ?? this.lanPort });
     if (port !== saved) this.settings.set({ ...(this.settings.get() ?? {}), lanPort: port });
     const ips = lanAddresses();
-    if (!ips.length) throw new RoomError('LAN_NONE', '没有找到局域网地址：这台电脑好像没有连 Wi-Fi 或网线。');
+    if (!ips.length) throw new RoomError('LAN_NONE', '没有找到局域网地址，这台电脑可能没有连接 Wi-Fi 或网线。');
     e.urls = ips.map((ip) => `http://${ip}:${port}/`);
     e.state = 'running';
     this.note('lan', `局域网入口：${e.urls.join('  ')}`);
@@ -328,7 +328,7 @@ export class Room {
     this.note('cloudflare', `拿到链接 ${url}，等它在 DNS 里能查到…`);
     const found = await this.dnsWait(new URL(url).hostname, { until: Date.now() + DNS_WAIT_MS, alive: () => e.state === 'starting' });
     if (e.state !== 'starting') return;
-    if (!found) this.note('cloudflare', '公共 DNS 一直没查到（可能这个网络挡了公共 DNS），先把链接显示出来。');
+    if (!found) this.note('cloudflare', '公共 DNS 一直查询不到（当前网络可能屏蔽了公共 DNS），先显示链接。');
     e.waiting = null;
     e.urls = [url];
     e.state = 'running';
@@ -374,7 +374,7 @@ export class Room {
     return new Promise((resolve, reject) => {
       let ready = false;
       const timer = setTimeout(() => {
-        if (!ready) reject(new RoomError('TUNNEL_TIMEOUT', '等了一分钟还没连上。下面是隧道程序的输出。'));
+        if (!ready) reject(new RoomError('TUNNEL_TIMEOUT', '等待一分钟仍未连接。以下是隧道程序的输出。'));
       }, TUNNEL_TIMEOUT_MS);
       readLines(child, (line) => {
         this.note(id, line);
@@ -392,7 +392,7 @@ export class Room {
       });
       child.on('error', (err) => {
         clearTimeout(timer);
-        reject(new RoomError('TUNNEL_SPAWN', `隧道程序启动不了：${err.message}`));
+        reject(new RoomError('TUNNEL_SPAWN', `隧道程序无法启动：${err.message}`));
       });
       // 用 close 而不是 exit：exit 可能比最后几行输出先到，程序说完「429」马上退出时会丢掉原因
       child.on('close', (code, signal) => {
@@ -406,7 +406,7 @@ export class Room {
         this.gateway.close(id).finally(() => {
           if (e.state === 'stopped') return;
           e.state = 'error';
-          e.error = `${why}朋友暂时连不上这个入口，点「重新打开」再开一次（链接可能会变）。`;
+          e.error = `${why}朋友暂时无法连接这个入口，请点击“重新打开”（链接可能会变化）。`;
         });
       });
     });
@@ -463,11 +463,11 @@ export class Room {
     try {
       const res = await getJson(new URL('healthz', url).href, HEALTH_TIMEOUT_MS, { 'x-sp-room-check': this.probeToken });
       const game = res.status === 200 && res.body?.ok === true;
-      health = { ok: game, ms: Date.now() - t0, at: Date.now(), error: game ? null : res.status === 503 ? '入口是通的，但游戏服务器没在运行。' : `访问自己时得到 HTTP ${res.status}。` };
+      health = { ok: game, ms: Date.now() - t0, at: Date.now(), error: game ? null : res.status === 503 ? '入口可用，但游戏服务器没有运行。' : `访问本机时返回 HTTP ${res.status}。` };
     } catch (err) {
       const code = err?.code ?? err?.name ?? 'error';
-      const why = code === 'ENOTFOUND' ? '这个链接在 DNS 里查不到' : code === 'ETIMEDOUT' ? '等了 10 秒没有回应' : `连接出错：${code}`;
-      health = { ok: false, ms: null, at: Date.now(), error: `通过这个链接访问不到自己（${why}）。` };
+      const why = code === 'ENOTFOUND' ? 'DNS 中查询不到这个链接' : code === 'ETIMEDOUT' ? '10 秒内没有响应' : `连接出错：${code}`;
+      health = { ok: false, ms: null, at: Date.now(), error: `无法通过这个链接访问本机（${why}）。` };
     }
     if (e.state === 'running' && e.urls[0] === url) {
       const fails = health.ok ? 0 : (e.health?.fails ?? 0) + 1;

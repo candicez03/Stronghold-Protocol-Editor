@@ -87,11 +87,11 @@ test('原版被挪走：导出、启动游戏、开房都给白话提示，不�
     assert.equal(r.body.install.missing, true);
     r = await call('POST', 'export');
     assert.equal(r.status, 409);
-    assert.match(r.body.error, /找不到原版了/);
+    assert.match(r.body.error, /找不到原版/);
     assert.equal(fs.existsSync(game), false, '没有在原来的位置凭空建出文件夹');
     r = await call('POST', 'game/start');
     assert.equal(r.status, 409);
-    assert.match(r.body.error, /找不到原版了/);
+    assert.match(r.body.error, /找不到原版/);
     r = await call('POST', 'room/start', { id: 'lan' });
     assert.equal(r.status, 409);
     // 浏览和改数值不受影响（数据已经读进来了）
@@ -124,7 +124,7 @@ test('换成另一份原版后，打开用了不存在的游戏版本的工程�
     assert.deepEqual(r.body.install.versions.map((v) => v.id), ['demo']);
     r = await call('POST', 'projects/open', { id });
     assert.equal(r.status, 409);
-    assert.match(r.body.error, /在现在选的原版里没有/);
+    assert.match(r.body.error, /在当前选择的原版中不存在/);
     assert.match(r.body.error, /换版本/);
     // 在工程列表里直接换到这份原版里有的一期：预览，再换，换完就打开了
     r = await call('GET', `project/version-preview?id=${id}&to=demo`);

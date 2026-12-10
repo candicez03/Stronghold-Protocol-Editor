@@ -39,12 +39,12 @@ test('试什么：盟约每一档和没激活比，策略选和不选比，特�
   assert.deepEqual(plan.preps.find((s) => s.key === 'band|b1').variants.map((v) => v.bandId), [null, 'b1']);
   // 特质：获得时
   assert.equal(plan.preps.find((s) => s.key === 'trait|char_c').variants[1].gain, 'c3');
-  assert.ok(plan.skipped.some((s) => /char_zz.*商店里没有/.test(s)));
+  assert.ok(plan.skipped.some((s) => /char_zz.*商店中没有/.test(s)));
   // 太多时少试几样并说明
   const many = { pluginId: 'x', bandAddons: Array.from({ length: 20 }, (_, i) => ({ band: 'b1', rules: [{ id: 'q', when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: { n: 1 } }] }] })) };
   const big = planTrial(many, tables);
   assert.ok(big.battles.reduce((n, s) => n + s.variants.length, 0) <= TRIAL_LIMITS.battles);
-  assert.ok(big.skipped.some((s) => /一次试的太多/.test(s)));
+  assert.ok(big.skipped.some((s) => /一次试用的内容过多/.test(s)));
 });
 
 test('结果怎么说：和没生效时比出来的写成白话；看不出区别的提醒；没有对照的只报看到了什么', () => {
@@ -54,12 +54,12 @@ test('结果怎么说：和没生效时比出来的写成白话；看不出区�
   const two = { ...base };
   const out = explainBattle(sc, [base, one, two], { token: (id) => (id === 'tok' ? '和面机' : id) });
   const t1 = out[0].lines.map((l) => l.text);
-  assert.ok(t1.includes('召唤物「和面机」出场 2 个'));
+  assert.ok(t1.includes('召唤物“和面机”出场 2 个'));
   assert.ok(t1.includes('上场干员的攻击力平均 500 → 600 (+20%)'));
-  assert.ok(t1.some((x) => /「寒冷」施加了 4 次（没激活：0 次）/.test(x)));
+  assert.ok(t1.some((x) => /“寒冷”施加了 4 次（没激活：0 次）/.test(x)));
   assert.ok(t1.includes('弹药型技能开启时的弹药平均 14 → 16（1 名干员）'));
   assert.equal(out[1].lines.at(-1).level, 'same');
-  assert.match(out[1].lines.at(-1).text, /和「没激活」看不出区别/);
+  assert.match(out[1].lines.at(-1).text, /与“没激活”相比没有看出区别/);
   const solo = explainBattle({ title: 'T', variants: [{ label: '上场' }] }, [{ ...base, dp: 3 }], { token: (x) => x });
   assert.ok(solo[0].lines.every((l) => l.level === 'info'));
   assert.ok(solo[0].lines.some((l) => /包括自然回复/.test(l.text)));

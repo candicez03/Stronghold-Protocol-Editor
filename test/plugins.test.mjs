@@ -91,7 +91,7 @@ test('删除、恢复、彻底删除；不合法的名字和符号链接都拒�
 
   // 删掉以后又有了同名插件：不能恢复到它上面
   fs.mkdirSync(path.join(dir, 'marathon'));
-  await assert.rejects(shelf.restore(entry), (e) => e.status === 409 && /已经有一个叫 marathon/.test(e.message));
+  await assert.rejects(shelf.restore(entry), (e) => e.status === 409 && /已存在名为 marathon/.test(e.message));
   fs.rmdirSync(path.join(dir, 'marathon'));
   const back = await shelf.restore(entry);
   assert.equal(back.restored, 'marathon');

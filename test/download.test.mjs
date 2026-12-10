@@ -155,7 +155,7 @@ test('校验不通过时删掉下载的文件，报错', async () => {
     d.start({ kind: 'test', parentDir: parent });
     await d.job;
     assert.equal(d.state, 'error');
-    assert.match(d.error, /校验不通过/);
+    assert.match(d.error, /未通过校验/);
     assert.deepEqual(installed, []);
     assert.deepEqual(fs.readdirSync(parent), []);
   } finally {

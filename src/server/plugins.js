@@ -147,7 +147,7 @@ export class PluginShelf {
     if (!ID_RE.test(String(id))) throw new PluginError(400, '插件 id 不对。');
     const names = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
     const p = path.join(dir, id);
-    if (!names.includes(id) || !realDir(p)) throw new PluginError(404, `找不到插件 ${id}，可能已经删掉了。`);
+    if (!names.includes(id) || !realDir(p)) throw new PluginError(404, `找不到插件 ${id}，可能已被删除。`);
     return p;
   }
 
@@ -157,7 +157,7 @@ export class PluginShelf {
     if (!parseRemovedName(name)) throw new PluginError(400, '名字不对。');
     const root = path.join(dir, REMOVED_DIR);
     const p = path.join(root, name);
-    if (!realDir(root) || !fs.readdirSync(root).includes(name) || !realDir(p)) throw new PluginError(404, '找不到这个删掉的插件。');
+    if (!realDir(root) || !fs.readdirSync(root).includes(name) || !realDir(p)) throw new PluginError(404, '找不到这个已删除的插件。');
     return p;
   }
 
@@ -231,7 +231,7 @@ export class PluginShelf {
   }
 
   async removeThroughStudio(id, gameUrl) {
-    const busy = '游戏正在运行，而且没法通过原版的插件工作室删除。请先停止游戏再删。';
+    const busy = '游戏正在运行，且无法通过原版的插件工作室删除。请先停止游戏再删除。';
     let key = null;
     try {
       const file = path.join(this.dir(), KEY_FILE);
@@ -260,9 +260,9 @@ export class PluginShelf {
     const refused = (data.refused ?? []).find((r) => r.id === id);
     if (refused?.error === 'PLUGIN_STUDIO_IN_USE') {
       const rooms = refused.params?.rooms ? `（房间 ${String(refused.params.rooms).slice(0, 80)}）` : '';
-      throw new PluginError(409, `有房间正在用这个插件${rooms}。在房间的「插件」面板里停用它、或者等大家退出房间后再删。`);
+      throw new PluginError(409, `有房间正在用这个插件${rooms}。请在房间的“插件”面板中停用它，或者等所有人退出房间后再删除。`);
     }
-    if (refused?.error === 'PLUGIN_UNKNOWN') throw new PluginError(404, `游戏那边找不到插件 ${id}，可能已经删掉了。`);
+    if (refused?.error === 'PLUGIN_UNKNOWN') throw new PluginError(404, `游戏那边找不到插件 ${id}，可能已被删除。`);
     throw new PluginError(409, busy);
   }
 
@@ -271,7 +271,7 @@ export class PluginShelf {
     const src = this.removedPath(entry);
     const { id } = parseRemovedName(entry);
     const dest = path.join(this.dir(), id);
-    if (fs.lstatSync(dest, { throwIfNoEntry: false })) throw new PluginError(409, `已经有一个叫 ${id} 的插件了。先删掉它，再恢复这个。`);
+    if (fs.lstatSync(dest, { throwIfNoEntry: false })) throw new PluginError(409, `已存在名为 ${id} 的插件。请先删除它，再恢复这个插件。`);
     fs.renameSync(src, dest);
     this.log(`[plugins] ${id}：从 plugins/${REMOVED_DIR}/${entry} 恢复`);
     const game = await this.gameInfo().catch(() => ({ status: 'stopped' }));
@@ -298,7 +298,7 @@ export class PluginShelf {
     try {
       await this.reveal(target);
     } catch {
-      throw new PluginError(500, `打不开文件夹。插件在：${target}`);
+      throw new PluginError(500, `无法打开文件夹。插件位于：${target}`);
     }
     return { shown: true };
   }
@@ -308,7 +308,7 @@ export class PluginShelf {
 export function moveAside(pluginsDir, id) {
   const root = path.join(pluginsDir, REMOVED_DIR);
   fs.mkdirSync(root, { recursive: true });
-  if (!realDir(root)) throw new PluginError(500, `plugins/${REMOVED_DIR} 不是一个普通文件夹，没法把插件移过去。`);
+  if (!realDir(root)) throw new PluginError(500, `plugins/${REMOVED_DIR} 不是普通文件夹，无法把插件移入。`);
   const base = `${id}-${stamp()}`;
   let dest = path.join(root, base);
   for (let n = 2; fs.lstatSync(dest, { throwIfNoEntry: false }); n++) {

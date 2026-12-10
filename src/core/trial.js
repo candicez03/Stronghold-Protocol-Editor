@@ -37,7 +37,7 @@ export function planTrial(project, t) {
     const sides = sidesOf(rules);
     const tiers = thresholds.map((need, i) => ({ tier: i + 1, need }));
     if (!members.length) {
-      skipped.push(`${title}：商店里没有它的成员，没法上场试。`);
+      skipped.push(`${title}：商店中没有它的成员，无法上场试用。`);
       return;
     }
     if (sides.has('battle')) {
@@ -54,7 +54,7 @@ export function planTrial(project, t) {
       const variants = [{ label: '没有成员上场', units: [] }];
       for (const x of tiers) {
         if (members.length < x.need) {
-          skipped.push(`${title}：第 ${x.tier} 档要 ${x.need} 名成员，商店里只有 ${members.length} 名，备战没试这一档。`);
+          skipped.push(`${title}：第 ${x.tier} 档要 ${x.need} 名成员，商店中只有 ${members.length} 名，未试用这一档的备战效果。`);
           continue;
         }
         variants.push({ label: `第 ${x.tier} 档（${x.need} 名上场）`, units: members.slice(0, x.need) });
@@ -91,7 +91,7 @@ export function planTrial(project, t) {
     const name = Object.values(t.chess).find((r) => r.charId === tr.charId)?.name ?? tr.charId;
     const title = `干员【${name}】的特质`;
     if (!piece) {
-      skipped.push(`${title}：商店里没有这名干员（自选干员要在测试房间里试）。`);
+      skipped.push(`${title}：商店中没有这名干员（自选干员需要在测试房间中试用）。`);
       continue;
     }
     const sides = sidesOf(rules);
@@ -100,8 +100,8 @@ export function planTrial(project, t) {
   }
 
   const count = (list) => list.reduce((n, s) => n + s.variants.length, 0);
-  while (count(battles) > TRIAL_LIMITS.battles) skipped.push(`${battles.pop().title}：一次试的太多，战斗没试（下次少改几样再试）。`);
-  while (count(preps) > TRIAL_LIMITS.preps) skipped.push(`${preps.pop().title}：一次试的太多，备战没试。`);
+  while (count(battles) > TRIAL_LIMITS.battles) skipped.push(`${battles.pop().title}：一次试用的内容过多，未试用战斗（下次请减少改动后再试）。`);
+  while (count(preps) > TRIAL_LIMITS.preps) skipped.push(`${preps.pop().title}：一次试用的内容过多，未试用备战。`);
   return { battles, preps, skipped };
 }
 
@@ -133,7 +133,7 @@ export function explainBattle(sc, obs, names) {
     // 召唤物
     for (const [id, n] of Object.entries(o.tokens ?? {})) {
       const before = base?.tokens?.[id] ?? 0;
-      if (n > before) lines.push({ text: `召唤物「${names.token(id)}」出场 ${n} 个${before ? vs(`${before} 个`) : ''}`, level: 'ok' });
+      if (n > before) lines.push({ text: `召唤物“${names.token(id)}”出场 ${n} 个${before ? vs(`${before} 个`) : ''}`, level: 'ok' });
     }
     // 属性：所有上场干员一起看（平均）
     const avg = (x, k) => {
@@ -152,7 +152,7 @@ export function explainBattle(sc, obs, names) {
     // 状态
     for (const [s, n] of Object.entries(o.status ?? {})) {
       const before = base?.status?.[s] ?? 0;
-      if (!base || n > before) lines.push({ text: `「${STATUSES[s] ?? s}」施加了 ${n} 次${base ? vs(`${before} 次`) : ''}`, level: base ? 'ok' : 'info' });
+      if (!base || n > before) lines.push({ text: `“${STATUSES[s] ?? s}”施加了 ${n} 次${base ? vs(`${before} 次`) : ''}`, level: base ? 'ok' : 'info' });
     }
     // 弹药型技能刚开时的弹药：两边都开过的干员
     if (base) {
@@ -172,7 +172,7 @@ export function explainBattle(sc, obs, names) {
     if (!base) lines.push({ text: `${TRIAL_LIMITS.seconds} 秒里击倒 ${o.kills} 名敌人`, level: 'info' });
     else if (o.kills !== base.kills) lines.push({ text: `${TRIAL_LIMITS.seconds} 秒里击倒 ${o.kills} 名敌人${vs(`${base.kills} 名`)}`, level: o.kills > base.kills ? 'ok' : 'info' });
     if (base && !lines.some((l) => l.level === 'ok')) {
-      lines.push({ text: `和「${sc.variants[0].label}」看不出区别。可能要特定时机才触发（例如被击倒、生命值低于一半），或者这 ${TRIAL_LIMITS.seconds} 秒里没碰上；也可能效果写得不对，进测试房间再看看。`, level: 'same' });
+      lines.push({ text: `与“${sc.variants[0].label}”相比没有看出区别。可能需要特定时机才会触发（例如被击倒、生命值低于一半），而这 ${TRIAL_LIMITS.seconds} 秒内没有出现；也可能是效果写错了。请在测试房间中确认。`, level: 'same' });
     }
     out.push({ label: v.label, lines });
   });
@@ -214,7 +214,7 @@ export function explainPrep(sc, obs, names) {
       lines.unshift({ text: tier ? `盟约激活到第 ${tier} 档` : '盟约没有激活', level: 'info' });
     }
     if (!lines.some((l) => l.level === 'ok')) {
-      lines.push({ text: `回合开始、休整期结束时和「${sc.variants[0].label}」没有区别。别的时机（购买、刷新、升级、售出……）这里没试，进测试房间再看看。`, level: 'same' });
+      lines.push({ text: `回合开始、休整期结束时与“${sc.variants[0].label}”相比没有区别。其他时机（购买、刷新、升级、售出等）未在此试用，请在测试房间中确认。`, level: 'same' });
     }
     out.push({ label: v.label, lines });
   });

@@ -89,7 +89,7 @@ export class ToolBox {
 
   async install(name) {
     const t = this.tools[name];
-    if (!t) throw new ToolError('TOOL_UNKNOWN', `不认识的工具：${name}`);
+    if (!t) throw new ToolError('TOOL_UNKNOWN', `未知的工具：${name}`);
     const f = t.files[platformKey()];
     if (!f) throw new ToolError('TOOL_PLATFORM', `${t.label} 没有这台电脑能用的版本（${platformKey()}）。`);
     const target = path.join(this.dir, `${name}-${t.version}`);
@@ -106,13 +106,13 @@ export class ToolBox {
         transform(chunk, _enc, cb) {
           progress.received += chunk.length;
           hash.update(chunk);
-          if (progress.received > f.size * 2) cb(new ToolError('TOOL_DOWNLOAD', '下载的文件比预期大得多，已停止。'));
+          if (progress.received > f.size * 2) cb(new ToolError('TOOL_DOWNLOAD', '下载的文件远大于预期，已停止下载。'));
           else cb(null, chunk);
         },
       });
       await pipeline(Readable.fromWeb(/** @type {any} */ (res.body)), counter, fs.createWriteStream(archive));
       progress.state = 'verifying';
-      if (hash.digest('hex') !== f.sha256) throw new ToolError('TOOL_HASH', `${t.label} 的校验和不对，可能下载被篡改或不完整，已删除。`);
+      if (hash.digest('hex') !== f.sha256) throw new ToolError('TOOL_HASH', `${t.label} 的校验和不正确，文件可能被篡改或下载不完整，已删除。`);
       const out = path.join(tmp, 'out');
       fs.mkdirSync(out);
       const bin = path.join(out, t.bin);

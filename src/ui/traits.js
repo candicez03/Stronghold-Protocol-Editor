@@ -71,7 +71,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     const lines = (which) => view.official.find((f) => f.which === which)?.lines.join('\n') ?? '';
     setSeed({
       key: Date.now(), normal: lines('normal'), elite: lines('elite'),
-      adopt: '放上画布时会改成「去掉官方特质，只用下面的效果」，免得算两遍。',
+      adopt: '放上画布时会改为“去掉官方特质，只用下面的效果”，避免重复计算。',
       onAdopt: () => { adopt.current = true; setSeed(null); },
     });
     setTimeout(() => document.querySelector('[data-section="effects"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
@@ -109,7 +109,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       await refreshBondOptions();
       setView(await api.operator(charId));
       onChanged(out.state);
-      setNotice(`换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}里也一起换了` : ''}。`);
+      setNotice(`已换成${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}中也已同步更换` : ''}。`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -117,7 +117,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     }
   };
   const reset = async () => {
-    if (!confirm(`去掉「${view.name}」的所有特质修改，恢复官方？`)) return;
+    if (!confirm(`去掉“${view.name}”的所有特质修改，恢复官方？`)) return;
     const out = await api.removeOperator(charId);
     setView(out.view);
     onChanged(out.state);
@@ -130,7 +130,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     <article class="record newbond operator">
       <header>
         <h2>${view.name} <span class="chip">${view.diy ? '自选干员' : `商店 · ${view.tier}阶`}</span></h2>
-        <div class="muted small">${saving ? '正在保存…' : '每次修改都会自动保存到工程里。导出后在游戏里生效。'}</div>
+        <div class="muted small">${saving ? '正在保存…' : '修改会自动保存到工程中，导出后在游戏中生效。'}</div>
         <div class="muted small mono">${charId}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
@@ -139,7 +139,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       <section data-section="official">
         <h3>官方特质</h3>
         ${view.diy
-          ? html`<p class="muted small">自选干员没有自己的官方特质（自选位的棋子是共用的），只能加下面的「自定义效果」。</p>`
+          ? html`<p class="muted small">自选干员没有独立的官方特质（自选位的棋子是共用的），只能添加下面的“自定义效果”。</p>`
           : html`
               ${view.official.map((f) => html`<div class="member-group">
                 <div class="muted small">${f.which === 'elite' ? '精锐' : '普通'}</div>
@@ -147,7 +147,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
               </div>`)}
               ${view.official.some((f) => f.lines.length) && html`<div class="actions">
                 <button class="small" onClick=${copyOfficial}>照着官方特质改</button>
-                <span class="muted small">把官方特质读成积木放进下面的「特质效果」，改完代替官方特质。</span>
+                <span class="muted small">把官方特质读成积木放入下面的“特质效果”，修改后替代官方特质。</span>
               </div>`}
               <span class="input-row">
                 <label class="choice inline"><input type="radio" name="keep" checked=${t.keepOfficial} onChange=${() => save({ keepOfficial: true })} />保留官方特质，再加上下面的效果</label>
@@ -157,11 +157,11 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       <section data-section="effects">
         <h3>特质效果</h3>
         <p class="muted small">
-          从左边拖「当…时」「如果…」「做什么」拼成效果。
+          从左侧拖动“当…时”“如果…”“做什么”积木拼成效果。
           ${view.diy
-            ? '自选干员挂不上官方特质，效果由原版的特质 DSL 或插件自带的脚本执行。'
-            : '和官方同类特质一样的（例如「获得时获得资金」「休整期结束时使指定盟约层数增加」）导出时照搬官方特质，游戏里和官方一样显示和生效；其余的由原版的特质 DSL 或插件自带的脚本执行。'}
-          数值旁边的「⋯」可以填精锐时的数（官方一般是精锐翻倍）。
+            ? '自选干员无法使用官方特质，效果由原版的特质 DSL 或插件自带的脚本执行。'
+            : '与官方特质同类的效果（例如“获得时获得资金”“休整期结束时使指定盟约层数增加”）导出时沿用官方特质，在游戏中的显示和效果与官方一致。其余效果由原版的特质 DSL 或插件自带的脚本执行。'}
+          数值旁的“⋯”可以填写精锐时的数值，官方通常为普通的两倍。
         </p>
         <${Issues} list=${issuesOf(view, 'effects')} />
         <${RuleBlocks} attach="trait" rules=${t.rules ?? []} loose=${t.loose} setRules=${saveRules} thresholds=${[]}
@@ -173,7 +173,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
           <div class="muted small">${f.which === 'elite' ? '精锐' : '普通'}</div>
           <pre class="desc-preview">${[...(view.diy || !t.keepOfficial ? [] : view.official.find((o) => o.which === f.which)?.lines ?? []), ...f.lines.map((l) => l.desc)].join('\n') || '（没有特质）'}</pre>
         </div>`)}
-        <p class="muted small">描述按官方写法自动生成：原版从描述里的「已激活」「无需激活」判断要不要盟约已激活，所以不能自己改写。</p>
+        <p class="muted small">描述按官方写法自动生成。原版根据描述中的“已激活”“无需激活”判断是否需要盟约已激活，因此不能手动改写。</p>
       </section>
       ${view.saved && html`<section class="danger-zone"><button class="ghost" onClick=${reset}>去掉这名干员的所有特质修改</button></section>`}
     </article>`;
@@ -201,13 +201,13 @@ function BondsSection({ view, options, saving, openBond, setBond, switchSide, no
       ${current.map((b) => html`<span class="chip member">
         <button class="link" onClick=${() => openBond(b.how === 'new' ? `new:${b.key}` : b.id)}>${b.name}</button>
         ${how[b.how] && html`<span class="muted small">${how[b.how]}</span>`}
-        <button class="ghost tiny" disabled=${saving} title=${b.how === 'official' ? '退出这个盟约（插件里去掉这名干员身上的这个盟约）' : '退出这个盟约'}
+        <button class="ghost tiny" disabled=${saving} title=${b.how === 'official' ? '退出这个盟约（在插件中去掉这名干员的这个盟约）' : '退出这个盟约'}
           aria-label=${`退出${b.name}`} onClick=${() => setBond(keyOf(b), false)}>✕</button>
       </span>`)}
       ${current.length === 0 && html`<span class="muted small">无</span>`}
     </div>
     ${left.length > 0 && html`<div class="member-group">
-      <div class="muted small">退出了的官方盟约</div>
+      <div class="muted small">已退出的官方盟约</div>
       <div class="chips">${left.map((b) => html`<span class="chip member left">${b.name}
         <button class="ghost tiny" disabled=${saving} aria-label=${`回到${b.name}`} onClick=${() => setBond(b.id, true)}>放回</button></span>`)}</div>
     </div>`}
@@ -221,8 +221,8 @@ function BondsSection({ view, options, saving, openBond, setBond, switchSide, no
         ? html`<button class="small" disabled=${saving} onClick=${() => switchSide(view.diy ? 'shop' : 'diy')}>${view.diy ? '换成商店干员' : '换成自选干员'}</button>`
         : html`<span class="muted small" title=${view.switchTo}>${view.diy ? '不能换成商店干员' : '不能换成自选干员'}</span>`}
     </div>
-    <p class="muted small">加入官方盟约：${view.diy ? '自选干员算进这个盟约的人数' : '普通和精锐棋子都带上这个盟约'}。退出官方盟约：插件里去掉这名干员身上的这个盟约，盟约的成员名单也去掉它。
-      换成商店或自选干员时，整个工程里一起换（一名干员不能同时在商店和自选里）。</p>
+    <p class="muted small">加入官方盟约：${view.diy ? '自选干员计入这个盟约的人数' : '普通和精锐棋子都带有这个盟约'}。退出官方盟约：在插件中去掉这名干员的这个盟约，并从盟约的成员名单中移除。
+      换成商店或自选干员时，整个工程同步更换。一名干员不能同时出现在商店和自选中。</p>
   </section>`;
 }
 
@@ -234,7 +234,7 @@ function ShopSection({ view, saving, setTier }) {
     return html`<section data-section="shop">
       <h3>商店</h3>
       <${Issues} list=${issues} />
-      <p class="muted small">${view.diy ? '自选干员' : '这名干员'}不在这一期的商店里。想让它在商店里卖，到「干员 → 商店和自选…」把它加进商店。</p>
+      <p class="muted small">${view.diy ? '自选干员' : '这名干员'}不在这一期的商店中。如需在商店出售，请在“干员 → 商店和自选…”中把它加入商店。</p>
     </section>`;
   }
   const current = s.tier ?? s.officialTier;
@@ -249,8 +249,8 @@ function ShopSection({ view, saving, setTier }) {
     </span>
     <${Issues} list=${issues} />
     <p class="muted small">
-      商店按调度中心等级刷出各阶干员，阶级决定它在哪一档出现、卡池里有几张。改了阶级，普通和精锐棋子一起改，售价和出售价换成这一期同阶干员的价格。
-      官方干员的练度和属性不变；从别的期加进来的干员按新阶级的练度做。
+      商店按调度中心等级刷出各阶干员，阶级决定干员在哪一档出现以及卡池中的数量。修改阶级会同时修改普通和精锐棋子，售价和出售价改为这一期同阶干员的价格。
+      官方干员的练度和属性不变。从其他期加入的干员按新阶级的练度制作。
     </p>
   </section>`;
 }
@@ -286,7 +286,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
       await refreshBondOptions();
       setView(await api.join(bondId));
       onChanged(out.state);
-      setNotice(`「${out.name}」换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}里也一起换了` : ''}。`);
+      setNotice(`“${out.name}”换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}中也已同步更换` : ''}。`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -329,14 +329,14 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
   const chip = (side, c, name, official) => {
     const why = view.switchTo?.[c] ?? null;
     return html`<span class=${`chip member${dnd.item?.c === c ? ' dragging' : ''}`} data-char=${c}
-      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下面「自选干员」' : '上面「商店里的干员」'}那一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
+      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下方“自选干员”' : '上方“商店里的干员”'}一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
       ...${busy ? {} : dnd.handle({ c, side }, name)}>
       <button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${name}</button>${traitMark(c)}
       ${side === 'shop' && html`<span class="muted small"> ${byId.get(c)?.tier ?? '?'}阶</span>`}
       ${!official && html`<span class="muted small"> 插件加入</span>`}
-      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程里都换）`} aria-label=${`把${name}换成${side === 'shop' ? '自选' : '商店'}干员`}
+      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程同步更换）`} aria-label=${`把${name}换成${side === 'shop' ? '自选' : '商店'}干员`}
         onClick=${() => switchSide(c, other(side))}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>
-      <button class="ghost tiny" disabled=${busy} title=${official ? '从这个盟约里移出（插件里去掉这名干员身上的这个盟约）' : '移出盟约'} aria-label=${`把${name}移出盟约`}
+      <button class="ghost tiny" disabled=${busy} title=${official ? '从这个盟约中移出（在插件中去掉这名干员的这个盟约）' : '移出盟约'} aria-label=${`把${name}移出盟约`}
         onClick=${() => (official ? setLeft(side, c, true) : toggle(side, c))}>✕</button></span>`;
   };
   const row = (side) => {
@@ -373,7 +373,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
     ${notice && html`<p class="small member-notice" role="status">${notice}</p>`}
     ${dnd.ghost}
     <div class=${shopZone.class} data-zone="shop" data-drop="shop">
-      <div class="muted small">商店里的干员（${shopRow.length}）：点名字编辑特质，✕ 把它移出这个盟约</div>
+      <div class="muted small">商店里的干员（${shopRow.length}）：点击名字编辑特质，点击 ✕ 移出这个盟约</div>
       <div class="chips">${shopRow}${shopRow.length === 0 && html`<span class="muted small">无</span>`}</div>
       ${shopZone.why && html`<div class="small warn">${shopZone.why}</div>`}
     </div>
@@ -383,7 +383,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
       ${diyZone.why && html`<div class="small warn">${diyZone.why}</div>`}
     </div>
     ${leftList.length > 0 && html`<div class="member-group">
-      <div class="muted small">移出了的官方成员（${leftList.length}）：插件里去掉了它们身上的这个盟约</div>
+      <div class="muted small">已移出的官方成员（${leftList.length}）：插件中已去掉它们的这个盟约</div>
       <div class="chips">${leftList.map((o) => html`<span class="chip member left" data-char=${o.charId}>
         ${o.name}<span class="muted small"> ${o.side === 'shop' ? `${o.tier ?? '?'}阶` : '自选'}</span>
         <button class="ghost tiny" disabled=${busy} title="放回这个盟约" aria-label=${`把${o.name}放回盟约`} onClick=${() => setLeft(o.side, o.charId, false)}>放回</button>
@@ -392,7 +392,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
     <${Issues} list=${[...view.problems.map((p) => ({ ...p, level: 'problem' })), ...view.warnings.map((p) => ({ ...p, level: 'warning' }))]} />
     ${top > 0 &&
     html`<p class=${`small ${view.reach < top ? '' : 'muted'}`}>
-      一名玩家最多能凑出 ${view.reach} 名不同成员（档位 ${view.bond.thresholds.join(' / ')} 人${view.reach < top ? `，${top} 人档在正常对局里凑不齐` : ''}）。
+      一名玩家最多能凑齐 ${view.reach} 名不同成员（档位 ${view.bond.thresholds.join(' / ')} 人${view.reach < top ? `，${top} 人档在正常对局中无法凑齐` : ''}）。
     </p>`}
     <div class="input-row">
       <input type="search" aria-label="搜索要加入的干员" placeholder="搜索要加入的干员…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
@@ -407,10 +407,10 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
         </label>
       </li>`)}
     </ul>`}
-    ${needle && options && matches.length === 0 && html`<p class="muted small">没有找到「${q}」（官方成员不用再加）。</p>`}
+    ${needle && options && matches.length === 0 && html`<p class="muted small">没有找到“${q}”（官方成员无需再添加）。</p>`}
     <p class="muted small">
-      加入后，商店干员的普通和精锐棋子都带上这个盟约，自选干员算进这个盟约的人数；移出的官方成员反过来去掉这个盟约。
-      两行之间拖动（或点「↓ 自选」「↑ 商店」）把干员换成自选或商店干员，整个工程里一起换。盟约本身的效果不变；想给成员单独加效果，点名字编辑特质。
+      加入后，商店干员的普通和精锐棋子都会带有这个盟约，自选干员计入这个盟约的人数。移出的官方成员则会去掉这个盟约。
+      在两行之间拖动，或点击“↓ 自选”“↑ 商店”，可以把干员换成自选或商店干员，整个工程同步更换。盟约本身的效果不变。如需为成员单独添加效果，请点击名字编辑特质。
     </p>
   </section>`;
 }

@@ -16,7 +16,7 @@ function summary(info) {
   const same = parts.filter((p) => p.lines.some((l) => l.level === 'same')).length;
   const bits = [`试完了，用了 ${info.elapsed} 秒。`];
   if (shown) bits.push(`${shown} 处看到了效果`);
-  if (same) bits.push(`${same} 处没看出区别（下面标了「⚠」，可能要特定时机才触发，或者效果写得不对）`);
+  if (same) bits.push(`${same} 处没有看出区别（下面标有“⚠”）。可能需要特定时机才会触发，也可能是效果写错了`);
   return bits.join(bits.length > 2 ? '，' : '');
 }
 
@@ -53,8 +53,8 @@ export function TrialPanel({ Panel, onClose, onExport }) {
   return html`<${Panel} title="自动试一下" onClose=${onClose} wide=${true}>
     <div class="trial" aria-live="polite">
       <p class="muted small">
-        在原版的引擎里，把这个工程改了的东西各打几场：新盟约和改过效果的官方盟约每一档和没激活时比，加了效果的策略选和不选比，用积木写的干员特质看它上场时发生了什么。
-        每场模拟 40 秒，一般十几秒到一分钟试完。会在原版的 plugins 里临时放一份试用插件，试完就删，不碰你导出的插件。
+        用原版的引擎对工程中改过的内容各模拟几场：新盟约和改过效果的官方盟约，逐档与未激活时对比；加了效果的策略，对比选与不选；用积木写的干员特质，观察干员上场时的变化。
+        每场模拟 40 秒，通常十几秒到一分钟完成。试用期间会在原版的 plugins 中临时放一份试用插件，结束后删除，不影响已导出的插件。
       </p>
       ${error && html`<div class="error-box small">${error}</div>`}
       ${(!info || info.status === 'idle') && html`<div class="actions"><button class="primary" onClick=${start}>开始试</button></div>`}
@@ -72,10 +72,10 @@ export function TrialPanel({ Panel, onClose, onExport }) {
             ? html`<button class="ghost" onClick=${stop}>停下</button>`
             : html`<button class="primary" onClick=${start}>再试一次</button>`}
         </div>
-        ${info.status === 'stopped' && html`<p class="muted small">已经停下了，试用插件也删掉了。</p>`}
+        ${info.status === 'stopped' && html`<p class="muted small">已停止，试用插件已删除。</p>`}
         ${info.status === 'failed' && html`<div class="error-box small">
           <strong>没试成：</strong>${info.error}
-          ${/导出/.test(info.error ?? '') && html` <button class="link" onClick=${onExport}>打开「导出到游戏」看问题</button>`}
+          ${/导出/.test(info.error ?? '') && html` <button class="link" onClick=${onExport}>打开“导出到游戏”看问题</button>`}
         </div>`}
         ${info.status === 'done' && info.empty && html`<p class="small">${info.empty}</p>`}
         ${info.status === 'done' && !info.empty && html`<p class="small"><strong>${summary(info)}</strong></p>`}
@@ -90,7 +90,7 @@ export function TrialPanel({ Panel, onClose, onExport }) {
           <summary>没试的（${info.skipped.length}）</summary>
           <ul>${info.skipped.map((s) => html`<li class="muted">${s}</li>`)}</ul>
         </details>`}
-        ${info.status === 'done' && !info.empty && html`<p class="muted small">自动试一下只看战斗开始后 40 秒和回合开始、休整期结束时；别的时机（被击倒、购买、刷新、升级……）和真人对局的感觉，导出后开测试房间再看。</p>`}
+        ${info.status === 'done' && !info.empty && html`<p class="muted small">自动试用只检查战斗开始后 40 秒、回合开始和休整期结束时。其他时机（被击倒、购买、刷新、升级等）和真人对局的手感，请导出后在测试房间中确认。</p>`}
       `}
     </div>
   </${Panel}>`;

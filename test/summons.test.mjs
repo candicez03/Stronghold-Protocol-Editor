@@ -36,7 +36,7 @@ test('攻击范围：自己画的格子去重排序、编辑器外的去掉；�
   assert.equal(normalizeSummon({ key: 's1', name: 'x', style: 'wall', range: { cells: [[0, 1]], far: [] } }).range, null);
   // 空范围提醒
   const empty = normalizeSummon({ key: 's1', name: 'x', style: 'melee', range: { cells: [], far: [] }, look: { ref: 'a' } });
-  assert.match(checkSummon(empty, { looks: { a: 1 } }).warnings.map((w) => w.message).join(), /攻击范围是空的/);
+  assert.match(checkSummon(empty, { looks: { a: 1 } }).warnings.map((w) => w.message).join(), /攻击范围为空/);
   // 记录里写的就是这个范围
   const p = updateSummon(addSummon({ pluginId: 'p' }, { name: '机枪' }).project, 's1', { style: 'ranged', range: RANGE_PRESETS.find((x) => x.id === 'row').range });
   const out = buildSummons(p, { looks: {} });
@@ -83,7 +83,7 @@ test('新盟约的召唤物和寒风效果 → 脚本规则；脚本里写着这
   assert.deepEqual(out.problems, []);
   assert.deepEqual(out.script.summons, [{ bond: 'bond_x_my_plugin_b1', tier: 2, core: false, token: 'token_x_my_plugin_s1', count: 2, ranged: true, place: 'near', grow: null }]);
   assert.deepEqual(out.script.winds, [{ bond: 'bond_x_my_plugin_b1', tier: 2, interval: 8, duration: 3 }]);
-  assert.match(out.entries[0].value.desc, /战斗开始时，场上出现2个「冰淇淋机」/);
+  assert.match(out.entries[0].value.desc, /战斗开始时，场上出现2个“冰淇淋机”/);
   const src = simScript(out.script);
   assert.match(src, /export default function setup\(sp\)/);
   assert.match(src, /"token": "token_x_my_plugin_s1"/);
@@ -146,7 +146,7 @@ test('接口：新建召唤物、列表、被盟约用着时不能删', async ()
     const bond = await call('POST', 'newbond', {});
     out = await call('POST', 'newbond/update', { key: bond.view.bond.key, patch: { effects: [{ tier: 1, kind: 'summon', summon: key, count: 1 }] } });
     assert.deepEqual(out.view.summons, [{ key, name: '冰淇淋机', skill: null, thumb: null }]);
-    await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /还在用/.test(e.message));
+    await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /仍在使用/.test(e.message));
     const view = await call('GET', `newsummon?key=${key}`);
     assert.equal(view.usedBy.length, 1);
     await call('POST', 'newbond/remove', { key: bond.view.bond.key });

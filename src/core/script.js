@@ -57,7 +57,7 @@ export default function setup(sp) {
       const boosted = new Set();
 
       // 积木写的、下面这几段以外的效果：通用解释器（src/core/rules/runtimeBattle.js）。
-      // 它放的召唤物和盟约的「战斗开始时出现召唤物」一样：带技能和攻击倍率、随层数成长、有自己的弹药条
+      // 它放的召唤物和盟约的“战斗开始时出现召唤物”一样：带技能和攻击倍率、随层数成长、有自己的弹药条
       if (RULES.generic.length) {
         installRules(battle, RULES, {
           spawn(ps, act) {
@@ -68,7 +68,7 @@ export default function setup(sp) {
           onSummon(ps, act, u, extra, rule) {
             const st = extra.st;
             const owner = (rule && rule.owner) || {};
-            // 「本盟约任意成员」的开启条件只对盟约的效果有意义；策略、特质放的召唤物看自己
+            // “本盟约任意成员”的开启条件只对盟约的效果有意义；策略、特质放的召唤物看自己
             const ref = owner.kind === 'bond' ? { bond: owner.bond, core: !!owner.core } : null;
             st.unit = u;
             placed.push(st);
@@ -227,7 +227,7 @@ function playerOf(battle, playerId) {
   return null;
 }
 
-/** 干员是不是这个盟约的成员：自己的盟约，或者核心盟约在「调和」激活时（和原版一样）。 */
+/** 干员是不是这个盟约的成员：自己的盟约，或者核心盟约在“调和”激活时（和原版一样）。 */
 function hasBond(u, rule, ps) {
   const def = u.def || {};
   const list = Array.isArray(def.bonds) ? def.bonds : def.raw && Array.isArray(def.raw.bonds) ? def.raw.bonds : [];
@@ -255,7 +255,7 @@ function grow(battle, g) {
 
 /**
  * 召唤物出场时交给引擎的 kit：普通攻击倍率（profile 覆盖）和技能（SkillSpec）。
- * 开启条件不用引擎的「普通攻击前检查」：trigger.allies 加一个达不到的血量线让它永远不成立，
+ * 开启条件不用引擎的“普通攻击前检查”：trigger.allies 加一个达不到的血量线让它永远不成立，
  * 真正的条件在 watchTrigger 里用触发范围（引擎每帧检查）。
  */
 function kitFor(cfg, st) {

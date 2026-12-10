@@ -48,7 +48,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
   return html`<section data-section="band-rules" class="addon">
     <h3>在插件里给这个策略加效果 ${view.saved && html`<span class="chip">已修改</span>`}</h3>
     <p class="muted small">
-      官方效果照旧（数字在下面的「数值」里改），这里拼的积木是额外加的，只在玩家选了【${view.band.name}】时生效，由插件自带的脚本执行。
+      官方效果保持不变，数值在下面的“数值”中修改。这里拼的积木是额外的效果，只在玩家选择“${view.band.name}”时生效，由插件自带的脚本执行。
       ${saving ? ' 正在保存…' : ''}
     </p>
     ${error && html`<div class="error">${error}</div>`}
@@ -57,7 +57,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
       thisBond="本盟约" options=${options} summons=${[]} />
     <h4>游戏里显示的说明</h4>
     <pre class="desc-preview">${view.preview || '（没有说明）'}</pre>
-    <p class="muted small">新效果的白话接在官方说明后面，随积木自动更新。</p>
+    <p class="muted small">新效果的说明接在官方说明之后，随积木自动更新。</p>
     ${view.saved && html`<div class="actions"><button class="ghost small" onClick=${() => confirm(`去掉【${view.band.name}】的所有新效果？`) && save({}, true)}>去掉所有新效果</button></div>`}
   </section>`;
 }

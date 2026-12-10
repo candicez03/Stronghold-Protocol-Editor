@@ -36,7 +36,7 @@ test('规整：认不得的积木丢掉，数值、id 去重、上限', () => {
   assert.equal(rules[1].if[0].n, 99);
   assert.deepEqual(rules[1].do[0].do[0].value, { n: 1, layer: { add: 0.5, every: 1, bond: 'this' } });
   assert.equal(flatten(rules[1]).length, 1);
-  assert.equal(flatten(rules[1])[0].if.length, 2, '「如果」块的条件并进去');
+  assert.equal(flatten(rules[1])[0].if.length, 2, '“如果”块的条件并进去');
 });
 
 test('白话：层数、精锐、每有几个、上限', () => {
@@ -364,7 +364,7 @@ test('AI 兜底：说明由词表生成；回答逐条规整检查，词表外�
   assert.equal(out.rules[0].problems.length, 0);
   assert.equal(out.rules[0].rule.tier, undefined);
   assert.equal(out.rules[0].line, 1);
-  assert.match(out.rules[1].problems.join(), /找不到盟约「nope」/);
+  assert.match(out.rules[1].problems.join(), /找不到盟约“nope”/);
   assert.equal(out.rules[2].line, null);
   assert.match(out.rules[2].problems.join(), /只能照搬官方/);
   assert.equal(out.rules[3].rule, null);
@@ -416,7 +416,7 @@ test('散积木（还没接「当…时」）：单独存在 loose 里，不生�
   // 检查：只是提示，不算问题；说明里没有触发
   const c = checkRule(normalizeRule(loose), { attach: 'band' });
   assert.deepEqual(c.problems, []);
-  assert.match(c.warnings[0], /还没接「当…时」/);
+  assert.match(c.warnings[0], /尚未接上“当…时”/);
   // 四个挂载点都分开存
   assert.deepEqual(normalizeBandAddon({ band: 'b', rules: [loose] }).rules, []);
   assert.equal(normalizeBandAddon({ band: 'b', rules: [loose] }).loose.length, 1);

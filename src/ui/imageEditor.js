@@ -40,13 +40,13 @@ const BOND_DIM = '#999999';
  * @returns {Promise<{ w: number, h: number, px: Uint8ClampedArray }>}
  */
 async function loadPixels(source) {
-  if (typeof source !== 'string' && source.size > MAX_FILE) throw new Error('图片太大了（超过 20 MB）。');
+  if (typeof source !== 'string' && source.size > MAX_FILE) throw new Error('图片过大（超过 20 MB）。');
   const url = typeof source === 'string' ? `data:image/png;base64,${source}` : URL.createObjectURL(source);
   try {
     const img = await new Promise((resolve, reject) => {
       const el = new Image();
       el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error('读不了这张图片，请换一张 PNG、JPG 或 WebP。'));
+      el.onerror = () => reject(new Error('无法读取这张图片，请换一张 PNG、JPG 或 WebP 图片。'));
       el.src = url;
     });
     const k = Math.min(1, MAX_SOURCE / Math.max(img.naturalWidth, img.naturalHeight));
@@ -189,7 +189,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
         setSrc(s);
         setKey(k);
         setView(autoPlace(contentBox(keyed, s.w, s.h), s.w, s.h, target, transparentShare(keyed) > 0.02));
-        setNote(bg ? `自动认出背景是${colorName(bg)}，已经设成透明。不对的话可以关掉，或者在图上点选别的颜色。` : null);
+        setNote(bg ? `已识别出背景为${colorName(bg)}并设为透明。如果不正确，可以关闭此选项，或者在图上点选其他颜色。` : null);
       },
       (err) => alive && setError(err.message),
     );
@@ -313,12 +313,12 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
       const x = Math.floor(p.x);
       const y = Math.floor(p.y);
       setPicking(false);
-      if (x < 0 || y < 0 || x >= src.w || y >= src.h) return setNote('点在图片外面了，请点图片上的颜色。');
+      if (x < 0 || y < 0 || x >= src.w || y >= src.h) return setNote('点击位置在图片外，请点击图片上的颜色。');
       const i = (y * src.w + x) * 4;
-      if (src.px[i + 3] < 128) return setNote('这里本来就是透明的。');
+      if (src.px[i + 3] < 128) return setNote('此处已经是透明的。');
       const color = { r: src.px[i], g: src.px[i + 1], b: src.px[i + 2] };
       setKey((k) => ({ ...k, on: true, color }));
-      setNote(`把${colorName(color)}（${toHex(color)}）设成了透明。`);
+      setNote(`已把${colorName(color)}（${toHex(color)}）设为透明。`);
       return;
     }
     e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -351,7 +351,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     c.width = c.height = OUTPUT_SIZE;
     drawSquare(c.getContext('2d'), keyed.canvas, view, OUTPUT_SIZE);
     const data = c.toDataURL('image/png').split(',')[1];
-    if (data.length * 0.75 > MAX_PNG) return setError('处理后的图片仍然超过 512 KB，请换一张简单一些的图。');
+    if (data.length * 0.75 > MAX_PNG) return setError('处理后的图片仍超过 512 KB，请换一张更简单的图片。');
     setBusy(true);
     setError(null);
     try {
@@ -389,7 +389,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
             onWheel=${onWheel}
           ></canvas>`}
           <p class="muted small">
-            ${picking ? '在图上点一下要变成透明的颜色（Esc 取消）。' : `拖动可以移动，滚轮或下面的滑块可以缩放。${target === 'summon' ? '虚线菱形外面在游戏里看不到。' : ''}`}
+            ${picking ? '在图上点击要设为透明的颜色（按 Esc 取消）。' : `拖动可以移动图片，滚轮或下方的滑块可以缩放。${target === 'summon' ? '虚线菱形以外的部分在游戏中不可见。' : ''}`}
           </p>
           ${src &&
           html`<div class="image-controls">
@@ -408,7 +408,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
             </label>
             <div class="input-row">
               <button class="small" onClick=${auto}>自动摆放</button>
-              <span class="muted small">${target === 'summon' ? '去掉背景的图会整个放进菱形里；照片会像游戏里一样铺满。' : '主体放大到方框里。'}</span>
+              <span class="muted small">${target === 'summon' ? '去掉背景的图片会完整放入菱形，照片会像游戏中一样铺满。' : '主体放大到方框内。'}</span>
             </div>
             <fieldset class="key-box">
               <legend>
@@ -427,25 +427,25 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
               </label>
               <label class="check small">
                 <input type="checkbox" checked=${key.edgeOnly} disabled=${!key.on} onChange=${(e) => setKey({ ...key, edgeOnly: e.currentTarget.checked })} />
-                只去掉和图片边缘连着的部分（关掉后，主体里同样颜色的地方也会变透明）
+                只去掉与图片边缘相连的部分（关闭后，主体中相同颜色的区域也会变透明）
               </label>
             </fieldset>
             ${note && html`<p class="small note">${note}</p>`}
           </div>`}
         </div>
         <div class="image-preview-col">
-          <h3>游戏里的样子</h3>
+          <h3>游戏中的效果</h3>
           ${target === 'summon'
             ? html`<div class="previews">
-                <figure><canvas ref=${diamondBig} width="160" height="160"></canvas><figcaption class="muted small">菱形头像（游戏里的贴图）</figcaption></figure>
+                <figure><canvas ref=${diamondBig} width="160" height="160"></canvas><figcaption class="muted small">菱形头像（游戏中的贴图）</figcaption></figure>
                 <figure><canvas ref=${diamondBoard} width="192" height="128"></canvas><figcaption class="muted small">站在格子上（大致大小）</figcaption></figure>
               </div>
-              <p class="muted small">没有模型的单位在战斗里画成这样的菱形，没有动作。图片的四个角会被裁掉，透明的地方露出深色底。</p>`
+              <p class="muted small">没有模型的单位在战斗中显示为这样的菱形，没有动作。图片的四个角会被裁掉，透明区域显示深色底。</p>`
             : html`<div class="previews">
-                <figure><canvas ref=${bondDiscs} width="240" height="80"></canvas><figcaption class="muted small">点亮 / 没点亮 / 小图标（大致样子）</figcaption></figure>
+                <figure><canvas ref=${bondDiscs} width="240" height="80"></canvas><figcaption class="muted small">点亮 / 未点亮 / 小图标（大致效果）</figcaption></figure>
               </div>
-              <p class="muted small">游戏把盟约图标画成灰色剪影：不透明的地方都是同一种灰色，只靠透明背景看出形状。</p>
-              ${bondOpaque && html`<div class="warn-box small">这张图没有透明的地方，在游戏里会是一个灰色方块。请设一个透明色，或者换一张透明背景的 PNG。</div>`}`}
+              <p class="muted small">游戏会把盟约图标显示为灰色剪影：不透明的区域都是同一种灰色，只能靠透明背景区分形状。</p>
+              ${bondOpaque && html`<div class="warn-box small">这张图片没有透明区域，在游戏中会显示为一个灰色方块。请设置透明色，或者换一张透明背景的 PNG 图片。</div>`}`}
         </div>
       </div>
       <footer>

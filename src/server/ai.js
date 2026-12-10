@@ -11,15 +11,15 @@ export class AiError extends Error {
 /** 检查接口地址：要以 http:// 或 https:// 开头，不带 /chat/completions。 */
 export function checkBaseUrl(url) {
   const s = String(url ?? '').trim();
-  if (!s) return '请填接口地址。';
+  if (!s) return '请填写接口地址。';
   let u;
   try {
     u = new URL(s);
   } catch {
-    return '接口地址的格式不对。';
+    return '接口地址格式不正确。';
   }
-  if (u.protocol !== 'https:' && u.protocol !== 'http:') return '接口地址要以 http:// 或 https:// 开头。';
-  if (u.username || u.password) return '接口地址里不要写用户名和密码，key 请填在下面。';
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return '接口地址必须以 http:// 或 https:// 开头。';
+  if (u.username || u.password) return '接口地址中不能包含用户名和密码，key 请填写在下方。';
   return null;
 }
 
@@ -55,11 +55,11 @@ export async function chatComplete({ baseUrl, apiKey = '', model, system, user, 
   }
   if (!res.ok) {
     const msg = body?.error?.message ?? body?.message ?? raw.slice(0, 200);
-    const hint = res.status === 401 || res.status === 403 ? 'key 不对或没有权限。' : res.status === 404 ? '接口地址或模型名不对。' : res.status === 429 ? '请求太频繁或额度用完了。' : '';
+    const hint = res.status === 401 || res.status === 403 ? 'key 不正确或没有权限。' : res.status === 404 ? '接口地址或模型名不正确。' : res.status === 429 ? '请求过于频繁或额度已用完。' : '';
     throw new AiError('AI_HTTP', `AI 接口返回 HTTP ${res.status}。${hint}${msg ? `（${String(msg).slice(0, 200)}）` : ''}`);
   }
   const content = body?.choices?.[0]?.message?.content;
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((p) => (typeof p === 'string' ? p : p?.text ?? '')).join('') : '';
-  if (!text.trim()) throw new AiError('AI_EMPTY', 'AI 接口没有返回文字。换一个模型试试，或者用「复制任务包」的方式。');
+  if (!text.trim()) throw new AiError('AI_EMPTY', 'AI 接口没有返回文字。请换一个模型，或者改用“复制任务包”。');
   return text;
 }

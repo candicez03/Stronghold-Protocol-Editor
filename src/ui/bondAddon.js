@@ -70,7 +70,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
             <label class="choice inline"><input type="radio" checked=${!dropped} onChange=${() => dropped && toggleDrop(tier)} />保留</label>
             <label class="choice inline"><input type="radio" checked=${dropped} onChange=${() => !dropped && toggleDrop(tier)} />去掉（换成下面的新效果）</label>
           </span>`
-        : tier > 1 && html`<span class="muted small">这一档的官方效果不能整档去掉，新效果会和它一起生效。</span>`}
+        : tier > 1 && html`<span class="muted small">这一档的官方效果不能整档去掉，新效果会与它同时生效。</span>`}
     </div>`;
   };
   const used = (a.rules ?? a.effects).length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
@@ -78,8 +78,8 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   return html`<section data-section="addon" class="addon">
     <h3>在插件里改这个盟约的效果 ${used && html`<span class="chip">已修改</span>`}</h3>
     <p class="muted small">
-      给【${view.bond.name}】的每一档加新效果，或者把官方的高档位效果整档换掉（例如把 6 人档换成召唤物）。
-      召唤物和弹药效果要用原版的「脚本（沙箱）」插件实现：编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。
+      给“${view.bond.name}”的每一档添加新效果，或者整档替换官方的高档位效果，例如把 6 人档换成召唤物。
+      召唤物和弹药效果需要通过原版的“脚本（沙箱）”插件实现。编辑器的“启动游戏”已按此模式启动，房间中这类对局会标记为非正式。
       ${saving ? ' 正在保存…' : ''}
     </p>
     ${error && html`<div class="error">${error}</div>`}
@@ -88,11 +88,11 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
       ${view.bond.thresholds.map((n, i) => html`<div class="tier"><h4>${n} 人时</h4>${tierTop(i + 1, n)}</div>`)}
     </div>
     <h4>新效果</h4>
-    <p class="muted small">想用自己的话写效果、让 AI 翻译：点积木上方的「从说明文字读 · 让 AI 翻译」，每档写一行（例如「${view.bond.thresholds.at(-1) ?? 6}人：战斗开始时在场上放一台冰淇淋机」），再点「复制任务包」贴给任意聊天 AI，或者「直接让 AI 翻译」。</p>
+    <p class="muted small">如需用自己的话描述效果并交给 AI 翻译，点击积木上方的“从说明文字读 · 让 AI 翻译”，每档写一行，例如“${view.bond.thresholds.at(-1) ?? 6}人：战斗开始时在场上放一台冰淇淋机”。然后点击“复制任务包”粘贴给任意聊天 AI，或者点击“直接让 AI 翻译”。</p>
     <${RuleBlocks} attach="addon" rules=${a.rules ?? []} loose=${a.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${view.bond.thresholds}
       thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <div data-section="addon-desc">
-      <h4>盟约说明（玩家在游戏里看到的文字）</h4>
+      <h4>盟约说明（玩家在游戏中看到的文字）</h4>
       <${Issues} list=${issues('desc')} />
       <span class="input-row">
         <label class="choice inline"><input type="radio" checked=${a.autoDesc} onChange=${() => { setDraft(null); save({ autoDesc: true }); }} />官方原文 + 新效果（自动）</label>
@@ -101,8 +101,8 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
       ${a.autoDesc
         ? html`<pre class="desc-preview">${view.generatedDesc || view.officialDesc}</pre>`
         : html`<textarea rows="5" value=${desc} onInput=${(e) => setDraft(e.currentTarget.value)} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
-            <p class="muted small">自己写的说明不会随效果自动更新；官方原文里的层数数字（例如「+{0:0%}」）要自己写成具体的值。</p>`}
+            <p class="muted small">自己写的说明不会随效果自动更新。官方原文中的层数占位符（例如“+{0:0%}”）需要改写成具体数值。</p>`}
     </div>
-    ${used && html`<button class="ghost small" onClick=${() => confirm(`把【${view.bond.name}】恢复成官方效果？加的新效果会删掉。`) && save({}, true)}>恢复成官方效果</button>`}
+    ${used && html`<button class="ghost small" onClick=${() => confirm(`把“${view.bond.name}”恢复成官方效果？添加的新效果将被删除。`) && save({}, true)}>恢复成官方效果</button>`}
   </section>`;
 }

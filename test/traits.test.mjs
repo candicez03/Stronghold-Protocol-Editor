@@ -51,7 +51,7 @@ test('效果目录：商店干员能用官方时机，自选干员只能用自�
   const shop = kindsFor({ diy: false }).flatMap((g) => g.kinds.map((k) => k.kind));
   const diy = kindsFor({ diy: true }).flatMap((g) => g.kinds.map((k) => k.kind));
   assert.ok(shop.includes('prepEnd.bond') && shop.includes('gain.bond') && shop.includes('gain.funds'));
-  assert.ok(!shop.includes('gain.layers') && !shop.includes('gain.gainItem'), '商店干员用官方的「获得时」代替');
+  assert.ok(!shop.includes('gain.layers') && !shop.includes('gain.gainItem'), '商店干员用官方的“获得时”代替');
   assert.ok(diy.includes('gain.layers') && diy.includes('deploy.funds'));
   assert.ok(diy.every((k) => !TRAIT_KINDS[k].official));
   assert.ok(!kindsFor({ diy: true }).some((g) => g.when.id === 'prepEnd'), '自选干员没有休整期结束时');
@@ -99,16 +99,16 @@ test('这一期没有的官方特质从别的期借：提示一句，插件里�
   const effect = { ...newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' }), normal: { count: 5 }, elite: { count: 9 } };
   const p = setTrait(p0, 'char_b', { effects: [effect] });
   // 别的期也没有：不能导出
-  assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有「休整期结束时·.*」这种特质，哪一期也借不到/);
+  assert.match(checkTrait(p.traits[0], c).problems.map((x) => x.message).join(), /没有“休整期结束时·.*”这种特质，其他期也没有可借用的/);
   // 别的期有：照着做
   c.otherGarrisons = [{ label: '第二期', garrisons: {} }, { label: '第一期', garrisons: fin }];
   assert.equal(borrowedSample('prepEnd.bond', c.otherGarrisons, { bond: 'x', conditionkey: 'y' }).label, '第一期');
   const check = checkTrait(p.traits[0], c);
   assert.deepEqual(check.problems, []);
-  assert.match(check.warnings.map((x) => x.message).join(), /借用「第一期」的同类官方特质/);
+  assert.match(check.warnings.map((x) => x.message).join(), /借用“第一期”的同类官方特质/);
   // 提示里说清楚工程是哪一期，不会让人以为编辑器把这一期认成了别的期
   c.versionLabel = '第三期下半';
-  assert.match(checkTrait(p.traits[0], c).warnings[0].message, /^你的工程是「第三期下半」，这一期的官方数据里没有.*借用「第一期」/);
+  assert.match(checkTrait(p.traits[0], c).warnings[0].message, /^工程使用的“第三期下半”的官方数据中没有.*借用“第一期”/);
   const out = buildTraits(p, c);
   assert.deepEqual(out.problems, []);
   const entry = out.entries.find((e) => e.id === traitGarrisonId('my-plug', 'char_b', effect.id, 'normal'));
@@ -127,14 +127,14 @@ test('检查：自选干员不能用官方特质；没选盟约、装备，数�
   const c = ctx();
   const at = (t) => checkTrait(normalizeTrait(t), c).problems.map((p) => p.message).join('\n');
   assert.equal(at({ charId: 'char_c', effects: [newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' })] }), '');
-  assert.match(at({ charId: 'char_d', effects: [newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' })] }), /只能给商店干员用/);
+  assert.match(at({ charId: 'char_d', effects: [newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' })] }), /只能用于商店干员/);
   assert.match(at({ charId: 'char_e', effects: [newTraitEffect('gain.funds')] }), /没有完整资料/);
-  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepEnd.bond')] }), /还没有选盟约/);
-  assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('prepEnd.bond'), bonds: ['nopeShip'] }] }), /不存在了：nopeShip/);
-  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('gain.item')] }), /还没有选装备/);
-  assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('gain.refresh'), elite: { count: 11 } }] }), /次数（精锐）要是 1 到 10/);
-  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepStart.bond', [], { bond: 'yanShip' })] }), /没有「进入休整期时·使已激活的指定盟约层数增加」这种特质/);
-  assert.match(at({ charId: 'char_zz', effects: [] }), /没有干员「char_zz」/);
+  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepEnd.bond')] }), /尚未选择盟约/);
+  assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('prepEnd.bond'), bonds: ['nopeShip'] }] }), /已不存在：nopeShip/);
+  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('gain.item')] }), /尚未选择装备/);
+  assert.match(at({ charId: 'char_c', effects: [{ ...newTraitEffect('gain.refresh'), elite: { count: 11 } }] }), /次数（精锐）必须是 1 到 10/);
+  assert.match(at({ charId: 'char_c', effects: [newTraitEffect('prepStart.bond', [], { bond: 'yanShip' })] }), /没有“进入休整期时·使已激活的指定盟约层数增加”这种特质/);
+  assert.match(at({ charId: 'char_zz', effects: [] }), /没有干员“char_zz”/);
   const tooMany = Array.from({ length: 9 }, (_, i) => ({ ...newTraitEffect('gain.funds'), id: `e${i + 1}` }));
   assert.match(at({ charId: 'char_c', effects: tooMany }), /最多 8 个/);
   assert.match(checkTrait(normalizeTrait({ charId: 'char_c', keepOfficial: false, effects: [] }), c).warnings[0].message, /官方特质会被去掉/);
@@ -146,7 +146,7 @@ test('加入官方盟约：商店干员的普通和精锐棋子加盟约、普�
   p = setJoin(p, 'lateranoShip', { members: ['char_c', 'char_h', 'char_a'], diyMembers: ['char_d', 'char_e'] });
   const out = buildTraits(p, c);
   assert.deepEqual(out.problems, []);
-  assert.deepEqual(out.warnings.map((w) => w.message), ['「甲」本来就是【拉特兰】成员。', '自选干员「戊」本来就是【拉特兰】成员。']);
+  assert.deepEqual(out.warnings.map((w) => w.message), ['“甲”本来就是【拉特兰】成员。', '自选干员“戊”本来就是【拉特兰】成员。']);
   assert.deepEqual(out.ops, [
     { op: 'append', file: 'chess', id: 'c1', path: ['bonds'], value: ['lateranoShip'] },
     { op: 'append', file: 'chess', id: 'c2', path: ['bonds'], value: ['lateranoShip'] },
@@ -156,7 +156,7 @@ test('加入官方盟约：商店干员的普通和精锐棋子加盟约、普�
     { op: 'append', file: 'bonds', id: 'lateranoShip', path: ['visibleMembers'], value: ['c1'] },
   ]);
   const bad = buildTraits(setJoin(p, 'nopeShip', { members: ['char_c'] }), c);
-  assert.match(bad.problems.map((x) => x.message).join(), /没有盟约「nopeShip」/);
+  assert.match(bad.problems.map((x) => x.message).join(), /没有盟约“nopeShip”/);
   const wrong = buildTraits(setJoin(newProject({ id: 't', name: 't', pluginId: 'my-plug', gameVersion: 'v' }), 'yanShip', { members: ['char_d'], diyMembers: ['char_c'] }), c);
   assert.equal(wrong.problems.length, 2);
   // 空的加入记录从工程里删掉
@@ -170,7 +170,7 @@ test('移出官方成员：棋子去掉盟约、盟约的成员名单去掉棋�
   assert.deepEqual(p.joins, [{ bond: 'lateranoShip', members: [], diyMembers: [], leave: ['char_a', 'char_c'], diyLeave: ['char_e', 'char_d'] }]);
   const out = buildTraits(p, c);
   assert.deepEqual(out.problems, []);
-  assert.deepEqual(out.warnings.map((w) => w.message), ['「丙」本来就不是【拉特兰】成员，不用移出。', '自选干员「丁」本来就不是【拉特兰】成员，不用移出。']);
+  assert.deepEqual(out.warnings.map((w) => w.message), ['“丙”本来就不是【拉特兰】成员，不用移出。', '自选干员“丁”本来就不是【拉特兰】成员，不用移出。']);
   assert.deepEqual(out.ops, [
     { op: 'remove', file: 'chess', id: 'a1', path: ['bonds'], match: 'lateranoShip' },
     { op: 'remove', file: 'bonds', id: 'lateranoShip', path: ['members'], match: 'a1' },
@@ -291,7 +291,7 @@ test('接口：干员列表、特质、加入官方盟约、改动清单、导�
     assert.equal(j.view.reach, 3);
     await assert.rejects(call('POST', 'join/update', { bond: 'nopeShip', members: ['char_a'] }), /没有盟约/);
     v = (await call('POST', 'operator/update', { charId: 'char_c', patch: { effects: [newTraitEffect('prepEnd.bond', [], { bond: 'testShip' })] } })).view;
-    assert.match(v.problems[0].message, /只能给商店干员用/);
+    assert.match(v.problems[0].message, /只能用于商店干员/);
     assert.deepEqual(v.bonds.map((b) => [b.id, b.how]), [['testShip', 'joined']]);
     v = (await call('POST', 'operator/update', { charId: 'char_c', patch: { effects: [newTraitEffect('gain.funds')] } })).view;
     assert.deepEqual(v.problems, []);

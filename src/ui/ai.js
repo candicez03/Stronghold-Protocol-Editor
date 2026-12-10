@@ -94,27 +94,27 @@ export function AiSection({ b, onAccepted, onState }) {
 
   return html`<section data-section="ai" class="ai-box">
     <h3>用自己的话写效果，让 AI 翻译 <span class="chip">可选</span></h3>
-    <p class="muted small">每一档写一行，想怎么写都行（例如「6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风」）。AI 会翻译成下面能做的效果，附上平衡说明；做不到的部分会单独列出来。AI 的方案先放进「待批准」，你点接受才会改。</p>
+    <p class="muted small">每档写一行，写法不限，例如“6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风”。AI 会把它翻译成可用的效果并附上平衡说明，无法实现的部分单独列出。AI 的方案先放进“待批准”，接受后才会生效。</p>
     <textarea rows=${Math.min(14, Math.max(3, b.thresholds.length + 1, Math.ceil(text.length / 48) + text.split('\n').length))} value=${text} onInput=${(e) => setText(e.currentTarget.value)} maxlength="4000"></textarea>
     <div class="actions">
-      <button onClick=${makePackage} disabled=${!!busy || !text.trim()} title="不需要 key：复制到任意聊天 AI（网页版也行），再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制任务包'}</button>
-      <button class=${ready ? 'primary' : ''} onClick=${direct} disabled=${!!busy || !ready || !text.trim()} title=${ready ? `用 ${settings.model} 直接翻译` : '先在「AI 设置」里填接口'}>${busy === 'run' ? 'AI 正在翻译…（可能要一两分钟）' : '直接让 AI 翻译'}</button>
-      <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>
+      <button onClick=${makePackage} disabled=${!!busy || !text.trim()} title="不需要 key：复制到任意聊天 AI（包括网页版），再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制任务包'}</button>
+      <button class=${ready ? 'primary' : ''} onClick=${direct} disabled=${!!busy || !ready || !text.trim()} title=${ready ? `用 ${settings.model} 直接翻译` : '请先在“AI 设置”中填写接口'}>${busy === 'run' ? 'AI 正在翻译…（可能需要一两分钟）' : '直接让 AI 翻译'}</button>
+      <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>
     </div>
     ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
     ${error && html`<div class="error-box small">${error}</div>`}
     ${pkg &&
     html`<div class="ai-paste">
-      <p class="small">${copied ? '任务包已经复制好了。' : '把下面的任务包复制下来。'}粘贴到任意聊天 AI（DeepSeek、ChatGPT、Claude、Kimi、通义等都行），把它的整段回答粘贴到下面：</p>
-      <details class="small"><summary>看任务包（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="8">${pkg}</textarea></details>
+      <p class="small">${copied ? '任务包已复制。' : '复制下面的任务包。'}粘贴到任意聊天 AI（DeepSeek、ChatGPT、Claude、Kimi、通义等），再把完整回答粘贴到下面：</p>
+      <details class="small"><summary>查看任务包（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="8">${pkg}</textarea></details>
       <textarea rows="6" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
       <div class="actions"><button class="primary" onClick=${check} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '检查回答'}</button></div>
     </div>`}
     ${result && !result.ok && result.problems.length > 0 &&
     html`<div class="error-box small">
-      <strong>AI 的回答没通过检查，没有放进待批准区：</strong>
+      <strong>AI 的回答未通过检查，没有放进待批准区：</strong>
       <ul>${result.problems.map((p) => html`<li>${p}</li>`)}</ul>
-      <p>可以在下面让 AI 按这些问题改${result.reply ? '；这是它的原话' : ''}。</p>
+      <p>可以在下面让 AI 按这些问题修改${result.reply ? '。AI 的原话如下' : ''}。</p>
       ${result.reply && html`<details><summary>AI 的原话</summary><pre class="log">${result.reply}</pre></details>`}
     </div>`}
     ${result && !result.ok && result.thread &&
@@ -167,9 +167,9 @@ function NoteCard({ p, onDone, onOpen }) {
     ${error && html`<div class="error-box small">${error}</div>`}
     ${p.status === 'pending' &&
     html`<div class="actions">
-      ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加进这个盟约的「用自己的话写效果」，然后由你交给 AI" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: 'ai' })}>交给 AI 翻译</button>`}
+      ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加入这个盟约的“用自己的话写效果”，再交给 AI 翻译" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: 'ai' })}>交给 AI 翻译</button>`}
       ${target && onOpen && html`<button disabled=${busy} onClick=${() => onOpen(target, p.target?.label)}>去看看</button>`}
-      <button disabled=${busy} title="你已经看过或自己改好了" onClick=${() => run(() => api.acceptProposal(p.id))}>标记已处理</button>
+      <button disabled=${busy} title="已经看过，或者已经自己改好" onClick=${() => run(() => api.acceptProposal(p.id))}>标记已处理</button>
       <button disabled=${busy} onClick=${() => run(() => api.rejectProposal(p.id))}>不采用</button>
     </div>`}
   </div>`;
@@ -206,12 +206,12 @@ function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
       <span class="small muted">${STATUS_LABEL[p.status]}</span>
     </div>
     ${p.summary && html`<p class="small">${p.summary}</p>`}
-    <h4>效果（会替换这个盟约现在的效果）</h4>
+    <h4>效果（将替换这个盟约当前的效果）</h4>
     ${p.lines.length ? html`<ul class="small">${p.lines.map((l) => html`<li><strong>${l.at} 人：</strong>${l.text}</li>`)}</ul>` : html`<p class="small muted">没有效果。</p>`}
     ${p.summons.length > 0 &&
     html`<h4>新建召唤物</h4>
-      <ul class="small">${p.summons.map((s) => html`<li><strong>${s.name}</strong>：${s.style}。生命 ${s.stats.maxHp}，攻击 ${s.stats.atk}，防御 ${s.stats.def}，法抗 ${s.stats.res}，阻挡 ${s.stats.blockCnt}，攻击间隔 ${s.stats.bat} 秒。外观接受后在召唤物页里选。</li>`)}</ul>`}
-    ${p.unsupported.length > 0 && html`<h4>做不到的部分</h4><ul class="small warn">${p.unsupported.map((x) => html`<li>${x}</li>`)}</ul>`}
+      <ul class="small">${p.summons.map((s) => html`<li><strong>${s.name}</strong>：${s.style}。生命 ${s.stats.maxHp}，攻击 ${s.stats.atk}，防御 ${s.stats.def}，法抗 ${s.stats.res}，阻挡 ${s.stats.blockCnt}，攻击间隔 ${s.stats.bat} 秒。接受后在召唤物页面选择外观。</li>`)}</ul>`}
+    ${p.unsupported.length > 0 && html`<h4>无法实现的部分</h4><ul class="small warn">${p.unsupported.map((x) => html`<li>${x}</li>`)}</ul>`}
     <h4>平衡说明（AI）</h4>
     <ul class="small">${p.balance.map((x) => html`<li>${x}</li>`)}</ul>
     ${p.editorNotes.length > 0 &&
@@ -226,7 +226,7 @@ function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
     </div>`}
     ${p.status === 'pending' && onTalk && !p.missing && talking && html`
       ${notice?.problems?.length > 0 && html`<div class="error-box small">
-        <strong>AI 这次给的方案没通过检查，上面还是原来的方案：</strong>
+        <strong>AI 这次给出的方案未通过检查，上面仍是原来的方案：</strong>
         <ul>${notice.problems.map((x) => html`<li>${x}</li>`)}</ul>
       </div>`}
       <${Discuss} key=${`${p.id}-${p.discussion?.length ?? 0}`} log=${p.discussion ?? []} prefill=${fixRequest(notice?.problems)} ready=${ready} model=${model}
@@ -234,7 +234,7 @@ function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
         copy=${async (feedback, full) => (await api.aiTalkTask({ key: p.bondKey, id: p.id, feedback, full })).package}
         paste=${(feedback, reply) => talked(() => api.aiReply(p.bondKey, reply, { id: p.id, feedback }))} />`}
     ${p.status === 'replaced' && p.discussion?.length > 1 && html`<details class="small"><summary>讨论记录</summary>
-      <ol class="ai-log">${p.discussion.map((m) => html`<li class=${m.who}><strong>${m.who === 'me' ? '你' : 'AI'}：</strong>${m.text}${m.plan && html` <span class="chip">给了一版方案</span>`}</li>`)}</ol>
+      <ol class="ai-log">${p.discussion.map((m) => html`<li class=${m.who}><strong>${m.who === 'me' ? '我' : 'AI'}：</strong>${m.text}${m.plan && html` <span class="chip">给出了新方案</span>`}</li>`)}</ol>
     </details>`}
   </div>`;
 }
@@ -255,9 +255,9 @@ export function ProposalsPanel({ Panel, onClose, onChanged, onJump, onOpen, vers
   const pending = rows?.filter((r) => r.status === 'pending') ?? [];
   const done = rows?.filter((r) => r.status !== 'pending') ?? [];
   return html`<${Panel} title="待批准" onClose=${onClose} wide=${true}>
-    <p class="muted small">AI 的方案和朋友的建议先放在这里，你接受了才会改进工程。</p>
+    <p class="muted small">AI 的方案和朋友的建议先放在这里，接受后才会写入工程。</p>
     ${error && html`<div class="error">${error}</div>`}
-    ${rows && pending.length === 0 && html`<p class="muted">现在没有待批准的提案。</p>`}
+    ${rows && pending.length === 0 && html`<p class="muted">没有待批准的提案。</p>`}
     ${pending.map((p) => html`<${ProposalCard} key=${p.id} p=${p} onJump=${onJump} onOpen=${onOpen} ready=${ready} model=${settings?.model}
       onTalk=${(out) => { if (out.rows) setRows(out.rows); onChanged(out.state); }}
       onDone=${(out) => { setRows(out.rows); onChanged(out.state, out.accepted ? out.bondKey : null, out.focus); }} />`)}
@@ -279,14 +279,14 @@ export function AiSettings({ settings, onSaved }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.currentTarget.value });
   const commit = (k) => (e) => s.commit({ ...form, [k]: e.currentTarget.value });
   return html`<div class="ai-settings">
-    <p class="small muted">任何 OpenAI 兼容的接口都可以，包括本机跑的模型。点「直接让 AI 翻译」时，会把这个盟约的资料和你写的效果发给这里填的地址；不填也能用「复制任务包」。</p>
+    <p class="small muted">支持任何 OpenAI 兼容的接口，包括本机运行的模型。点击“直接让 AI 翻译”时，会把这个盟约的资料和填写的效果发送到这里的地址。不设置也可以使用“复制任务包”。</p>
     <div class="chips">
       ${settings.presets.map((p) => html`<button class="chip" onClick=${() => { const next = { ...form, baseUrl: p.baseUrl || form.baseUrl, model: p.model || (p.baseUrl ? '' : form.model) }; setForm(next); s.commit(next); }}>${p.label}</button>`)}
     </div>
     <label class="field small"><span>接口地址（到 /v1 为止）</span><input value=${form.baseUrl} onInput=${set('baseUrl')} onChange=${commit('baseUrl')} placeholder="https://api.example.com/v1" /></label>
     <label class="field small"><span>模型名</span><input value=${form.model} onInput=${set('model')} onChange=${commit('model')} placeholder="服务商文档里写的模型名" /></label>
-    <label class="field small"><span>${settings.hasKey ? 'key（已保存，不改就留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} onChange=${commit('apiKey')} /></label>
-    <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹里（没有加密）。'}</p>
+    <label class="field small"><span>${settings.hasKey ? 'key（已保存，不修改请留空）' : 'key（本机模型可以不填）'}</span><input type="password" autocomplete="off" value=${form.apiKey} onInput=${set('apiKey')} onChange=${commit('apiKey')} /></label>
+    <p class="small muted">${settings.secure ? 'key 用系统钥匙串加密后保存在这台电脑上。' : 'key 保存在这台电脑的编辑器数据文件夹中，未加密。'}</p>
     <${SaveNote} s=${s} />
   </div>`;
 }
@@ -345,20 +345,20 @@ export function Discuss({ log, prefill = '', ready, model, ask, copy, paste, wha
     <strong class="small">跟 AI 接着讨论</strong>
     ${log.length > 1 || log.some((m) => m.who === 'ai' && m.text)
       ? html`<ol class="ai-log small">${log.map((m) => html`<li class=${m.who}>
-          <strong>${m.who === 'me' ? '你' : 'AI'}：</strong>${m.text || (m.plan ? '' : '（没有说话）')}${m.plan && html` <span class="chip">给了一版${what}</span>`}
+          <strong>${m.who === 'me' ? '我' : 'AI'}：</strong>${m.text || (m.plan ? '' : '（没有说话）')}${m.plan && html` <span class="chip">给出了新${what}</span>`}
         </li>`)}</ol>`
       : null}
     <textarea rows="3" aria-label="跟 AI 说的话" maxlength="2000" value=${text} onInput=${(e) => setText(e.currentTarget.value)}
-      placeholder=${`想改哪里、有什么疑问都可以说（例如「6 人档太强了，召唤物攻击降一半」「为什么 3 人档要加防御？」）。AI 可以只回答问题，也可以给一版新的${what}。`}></textarea>
+      placeholder=${`写下想修改的地方或疑问，例如“6 人档太强了，召唤物攻击降一半”“为什么 3 人档要加防御？”。AI 可以只回答问题，也可以给出新的${what}。`}></textarea>
     <div class="actions">
-      <button class=${ready ? 'primary' : ''} onClick=${doAsk} disabled=${!!busy || !ready || !said} title=${ready ? `发给 ${model}` : '先在「AI 设置」里填接口'}>${busy === 'run' ? 'AI 正在回答…' : '直接问 AI'}</button>
-      <button onClick=${() => doCopy(false)} disabled=${!!busy || !said} title="贴到刚才那个聊天 AI 的对话里接着问">复制追问</button>
-      <button class="ghost small" onClick=${() => doCopy(true)} disabled=${!!busy || !said} title="开了新对话时用：带上完整的规则、资料和之前说过的话">复制完整版（新对话用）</button>
+      <button class=${ready ? 'primary' : ''} onClick=${doAsk} disabled=${!!busy || !ready || !said} title=${ready ? `发给 ${model}` : '请先在“AI 设置”中填写接口'}>${busy === 'run' ? 'AI 正在回答…' : '直接问 AI'}</button>
+      <button onClick=${() => doCopy(false)} disabled=${!!busy || !said} title="粘贴到之前的聊天 AI 对话中继续提问">复制追问</button>
+      <button class="ghost small" onClick=${() => doCopy(true)} disabled=${!!busy || !said} title="用于新对话：包含完整的规则、资料和之前的对话">复制完整版（新对话用）</button>
     </div>
     ${error && html`<div class="error-box small">${error}</div>`}
     ${pkg && html`<div class="ai-paste">
-      <p class="small">${pkg.copied ? '已经复制好了。' : '把下面这段复制下来。'}${pkg.full ? '贴到一个新的聊天 AI 对话里' : '贴到刚才那个聊天 AI 的对话里'}，把它的整段回答粘贴到下面：</p>
-      <details class="small"><summary>看要复制的话（${pkg.text.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg.text}</textarea></details>
+      <p class="small">${pkg.copied ? '已复制。' : '复制下面的内容。'}${pkg.full ? '粘贴到新的聊天 AI 对话中' : '粘贴到之前的聊天 AI 对话中'}，再把完整回答粘贴到下面：</p>
+      <details class="small"><summary>查看要复制的内容（${pkg.text.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg.text}</textarea></details>
       <textarea rows="5" placeholder="把 AI 这次的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
       <div class="actions"><button class="primary" onClick=${doPaste} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在读…' : '读 AI 这次的回答'}</button></div>
     </div>`}

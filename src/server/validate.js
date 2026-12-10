@@ -35,7 +35,7 @@ export function validatePlugin(gameDir, pluginDir, { timeoutMs = 120_000, versio
               code: 'EDITOR_VALIDATOR',
               level: 'problem',
               where: '',
-              message: err?.killed ? '原版检查器超时' : '原版检查器没有给出结果',
+              message: err?.killed ? '原版检查器超时' : '原版检查器没有返回结果',
               fix: '确认原版能正常启动。',
               detail: String(stderr || err?.message || '').slice(0, 4000),
             }],

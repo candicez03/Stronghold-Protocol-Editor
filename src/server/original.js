@@ -11,14 +11,14 @@ export const ORIGINAL = Object.freeze({
       size: 1199194087,
       sha256: '05266fd656c7b1fe8f43faddf60480293d34e170576b3deb87faf447a4f4def3',
       label: '完整包',
-      note: '已含美术、音频、战场场景和官方特效，下载完就能玩。推荐。',
+      note: '包含美术、音频、战场场景和官方特效，下载后即可游玩。推荐。',
     }),
     lite: Object.freeze({
       file: 'Stronghold-Protocol-v0.4.2-lite.zip',
       size: 32221401,
       sha256: '48ff08a7af6be6863d56219e85ecf24d161bdaedff8b35fea549277f08716f15',
       label: '精简包',
-      note: '第一次启动游戏时再下载美术和音频；没有官方战场场景和特效（棋盘用金属地块）。',
+      note: '首次启动游戏时再下载美术和音频。不含官方战场场景和特效，棋盘使用金属地块。',
     }),
   }),
 });

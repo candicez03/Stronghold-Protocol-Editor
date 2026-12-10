@@ -37,7 +37,7 @@ export function useAutoSave(save) {
 }
 
 /** 保存状态：正在保存 / 已自动保存 / 出错的原因。 */
-export function SaveNote({ s, idle = '改了会自动保存' }) {
+export function SaveNote({ s, idle = '修改后自动保存' }) {
   if (s.status === 'error') return html`<div class="error small save-note">没有保存：${s.error}</div>`;
   return html`<span class="muted small save-note">${s.status === 'saving' ? '正在保存…' : s.status === 'saved' ? '已自动保存 ✓' : idle}</span>`;
 }

@@ -206,12 +206,12 @@ function fill(text, p, names) {
     const v = p[k];
     switch (k) {
       // 对象是召唤物时写出是哪一种
-      case 'who': return v === 'summons' && p.token ? `「${names.token(p.token)}」` : WHO[v]?.label ?? '';
+      case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
       case 'status': return STATUSES[v] ?? v;
       case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
       case 'p': return pctText(v);
-      case 'token': return `「${names.token(v) || '（还没选召唤物）'}」`;
+      case 'token': return `“${names.token(v) || '（还没选召唤物）'}”`;
       case 'item': return `“${names.item(v) || '（还没选装备）'}”`;
       case 'chess': return names.chess(v) || '（还没选干员）';
       case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
@@ -252,7 +252,7 @@ export function actionText(a, names = defaultNames) {
     case 'summon': {
       const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
       const where = a.place === 'left' ? '（地图最左侧）' : a.place === 'around' ? '（触发者周围）' : '';
-      return `场上出现${a.count > 1 ? `${a.count}个` : ''}「${N.token(a.token) || '（还没选召唤物）'}」${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
+      return `场上出现${a.count > 1 ? `${a.count}个` : ''}“${N.token(a.token) || '（还没选召唤物）'}”${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
     }
     case 'battleLayers': return `使${[a.bond].flat().includes('ownActive') ? '自身已激活的盟约' : `已激活的${[a.bond].flat().map((b) => bondName(b, N)).join('')}`}${a.temp === 'yes' ? '临时' : ''}层数+${valueText(a.value, { names: N })}${a.cap ? `（每场战斗至多${a.cap}层）` : ''}`;
     case 'layers': {
@@ -325,7 +325,7 @@ export function ruleText(rule, names = defaultNames) {
 export function checkRule(rule, ctx) {
   const problems = [];
   const warnings = [];
-  if (isLoose(rule)) return { problems, warnings: ['还没接「当…时」：这组积木不会生效，也不会导出。从左边拖一块「当…时」放到它上面的虚线框里。'], side: 'battle' };
+  if (isLoose(rule)) return { problems, warnings: ['尚未接上“当…时”，这组积木不会生效，也不会导出。请从左侧拖一块“当…时”放到它上方的虚线框中。'], side: 'battle' };
   const tdef = TRIGGERS[rule.when.t];
   const side = tdef.side;
   if (rule.official) return { problems, warnings, side };
@@ -333,36 +333,36 @@ export function checkRule(rule, ctx) {
   if (!flat.length) problems.push('这条效果还没有动作。');
   if ((ctx.attach === 'bond' || ctx.attach === 'addon') && ctx.tiers && (rule.tier ?? 1) > ctx.tiers) problems.push(`这个盟约没有第 ${rule.tier} 档。`);
   if (rule.when.t === 'gain' || rule.when.t === 'sold') {
-    if (ctx.attach !== 'trait' && rule.when.who === 'self') problems.push(`「${triggerText(rule.when)}」里的「本干员」只有干员特质才有，盟约和策略请改成「本盟约干员」或「所有我方干员」。`);
+    if (ctx.attach !== 'trait' && rule.when.who === 'self') problems.push(`“${triggerText(rule.when)}”中的“本干员”只能用于干员特质，盟约和策略请改为“本盟约干员”或“所有我方干员”。`);
   }
   for (const c of [...rule.if, ...flat.flatMap((f) => f.if)]) {
     const def = CONDITIONS[c.t];
-    if (def.side !== 'both' && def.side !== side) problems.push(`条件「${condText(c)}」用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
-    if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('「本盟约达到第几档」只能写在盟约里。');
+    if (def.side !== 'both' && def.side !== side) problems.push(`条件“${condText(c)}”用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
+    if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
   }
   for (const f of flat) {
     const a = f.act;
     const def = ACTIONS[a.t];
     if (def.side !== 'both' && def.side !== side) {
-      problems.push(`「${actionText(a)}」是${def.side === 'battle' ? '战斗里' : '备战阶段'}的动作，不能接在「${triggerText(rule.when)}」后面。`);
+      problems.push(`“${actionText(a)}”是${def.side === 'battle' ? '战斗里' : '备战阶段'}的动作，不能接在“${triggerText(rule.when)}”后面。`);
       continue;
     }
-    if (def.run.length === 1 && def.run[0] === 'official') problems.push(`「${actionText(a)}」只能照搬官方效果，不能新加。`);
-    if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`「${WHO[a.who].label}」在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
+    if (def.run.length === 1 && def.run[0] === 'official') problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
+    if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
       if (!a.token) problems.push('还没选召唤物。');
-      else if (ctx.tokens && !ctx.tokens.has(a.token)) problems.push(`召唤物「${a.token}」已经被删掉了。`);
+      else if (ctx.tokens && !ctx.tokens.has(a.token)) problems.push(`召唤物“${a.token}”已经被删掉了。`);
     }
-    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备「${a.item}」。` : '还没选装备。');
-    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员「${a.chess}」。` : '还没选干员。');
+    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '还没选装备。');
+    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '还没选干员。');
     for (const b of [a.bond, a.value?.layer?.bond].flat()) {
-      if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约「${b}」。`);
+      if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('还没选要加层数的盟约。');
-    if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('「获得的弹药量」只在「开启技能时」有用。');
-    if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('「直到这名干员的技能结束」最好接在「开启技能时」「每消耗1发弹药时」后面。');
+    if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('“获得的弹药量”只在“开启技能时”有效。');
+    if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
   }
-  if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能照搬官方特质，这条用编辑器的脚本实现。');
+  if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能沿用官方特质，这条效果由编辑器的脚本实现。');
   return { problems: [...new Set(problems)], warnings: [...new Set(warnings)], side };
 }
 

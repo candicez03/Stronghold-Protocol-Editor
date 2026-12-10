@@ -200,17 +200,17 @@ export function checkSummon(s, ctx) {
   const warnings = [];
   const at = (section, message) => ({ summon: s.key, section, message });
   if (!s.name.trim()) problems.push(at('basic', '召唤物还没有名字。'));
-  if (!s.look) warnings.push(at('look', '还没有选外观：游戏里会显示成没有图片的占位方块。'));
-  else if (s.look.ref && !ctx.looks[s.look.ref]) warnings.push(at('look', `这份原版里没有召唤物外观「${s.look.ref}」，游戏里会显示成占位方块。`));
-  if (s.look?.png && s.look.png.length > (512 * 1024 * 4) / 3 + 8) problems.push(at('look', '图片太大了，请换一张 512 KB 以内的 PNG。'));
-  if (s.range && !s.range.cells.length && !s.range.far.length) warnings.push(at('range', '攻击范围是空的：召唤物不会攻击（技能也不会自己开启）。'));
+  if (!s.look) warnings.push(at('look', '尚未选择外观，游戏中会显示为没有图片的占位方块。'));
+  else if (s.look.ref && !ctx.looks[s.look.ref]) warnings.push(at('look', `这份原版中没有召唤物外观“${s.look.ref}”，游戏中会显示为占位方块。`));
+  if (s.look?.png && s.look.png.length > (512 * 1024 * 4) / 3 + 8) problems.push(at('look', '图片过大，请换一张 512 KB 以内的 PNG。'));
+  if (s.range && !s.range.cells.length && !s.range.far.length) warnings.push(at('range', '攻击范围为空，召唤物不会攻击，技能也不会自动开启。'));
   const k = s.skill;
   if (k) {
     if (!k.name.trim()) problems.push(at('skill', '技能还没有名字。'));
-    if (k.initSp > k.spCost) warnings.push(at('skill', `初始技力（${k.initSp}）比技力上限（${k.spCost}）还高，出场就能开技能。`));
-    if (k.spPerSec === 0) warnings.push(at('skill', '技力不会自动回复：只能靠盟约效果回复技力（例如「成员每消耗1发弹药…回复技力」）。'));
+    if (k.initSp > k.spCost) warnings.push(at('skill', `初始技力（${k.initSp}）比技力上限（${k.spCost}）还高，出场即可开启技能。`));
+    if (k.spPerSec === 0) warnings.push(at('skill', '技力不会自动回复，只能通过盟约效果回复（例如“成员每消耗1发弹药…回复技力”）。'));
     if (k.kind === 'ammo' && k.ammo < k.perAttack) {
-      warnings.push(at('skill', `每次开启只装填 ${k.ammo} 发，不够一次攻击（${k.perAttack} 发）：要等盟约效果填充够弹药才会开技能。`));
+      warnings.push(at('skill', `每次开启只装填 ${k.ammo} 发，不足一次攻击（${k.perAttack} 发），需要等盟约效果填充足够弹药后才会开启技能。`));
     }
     if (k.bat > 0 && k.bat < 0.1 * s.stats.bat) problems.push(at('skill', `技能期间的攻击间隔最短是平时的十分之一（${Math.round(s.stats.bat * 10) / 100} 秒）。`));
   }

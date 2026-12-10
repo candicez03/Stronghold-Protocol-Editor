@@ -61,7 +61,7 @@ test('keyOut：去掉和边缘连着的背景，主体中间同样颜色的地�
   assert.equal(alpha(out, W, 25, 35), 255, '主体不动');
   assert.equal(alpha(out, W, 40, 55), 255, '窗口没和边缘连着，保留');
   const all = keyOut(figure, W, H, { color: { r: 255, g: 255, b: 255 }, edgeOnly: false });
-  assert.equal(alpha(all, W, 40, 55), 0, '关掉「只去边缘」后窗口也透明');
+  assert.equal(alpha(all, W, 40, 55), 0, '关掉“只去边缘”后窗口也透明');
   assert.equal(alpha(all, W, 25, 35), 255);
 });
 

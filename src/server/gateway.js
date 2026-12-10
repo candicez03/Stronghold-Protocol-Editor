@@ -74,8 +74,8 @@ export function parseProxyLine(line) {
 }
 
 const UNAVAILABLE = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>房间还没准备好</title><body style="font-family:system-ui,sans-serif;max-width:32em;margin:3em auto;padding:0 1em;line-height:1.6">
-<h1>房间还没准备好</h1><p>房主的游戏服务器现在没有运行。请让房主在编辑器里点「启动游戏」，然后刷新这个页面。</p>
+<title>房间尚未就绪</title><body style="font-family:system-ui,sans-serif;max-width:32em;margin:3em auto;padding:0 1em;line-height:1.6">
+<h1>房间尚未就绪</h1><p>房主的游戏服务器目前没有运行。请让房主在编辑器中点击“启动游戏”，然后刷新此页面。</p>
 <p style="color:#666">The host's game server is not running yet. Ask the host to start it, then reload this page.</p></body>`;
 
 function newStats() {

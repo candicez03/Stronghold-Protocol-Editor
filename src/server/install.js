@@ -44,10 +44,10 @@ export async function openInstall(dir) {
   try {
     pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
   } catch {
-    throw new InstallError('INSTALL_NOT_GAME', '这个文件夹里没有原版的 package.json，请选择「卫戍协议」原版解压或克隆后的那一层文件夹。');
+    throw new InstallError('INSTALL_NOT_GAME', '这个文件夹中没有原版的 package.json，请选择“卫戍协议”原版解压或克隆后的那一层文件夹。');
   }
   if (pkg.name !== ORIGINAL_PACKAGE) {
-    throw new InstallError('INSTALL_NOT_GAME', `这个文件夹看起来不是「卫戍协议」原版（package.json 的 name 是 ${pkg.name ?? '空'}）。`);
+    throw new InstallError('INSTALL_NOT_GAME', `这个文件夹看起来不是“卫戍协议”原版（package.json 的 name 是 ${pkg.name ?? '空'}）。`);
   }
   const app = parseAppVersion(pkg.version);
   if (!app || app.major !== SUPPORTED_APP.major || app.minor !== SUPPORTED_APP.minor) {
@@ -71,7 +71,7 @@ export async function openInstall(dir) {
   const versions = (mod.VERSIONS ?? [])
     .map((v) => ({ id: v.id, label: v.label, family: v.family, dir: v.dir ?? '' }))
     .filter((v) => fs.existsSync(path.join(root, 'data', v.dir, 'bonds.json')));
-  if (!versions.length) throw new InstallError('INSTALL_INCOMPLETE', '原版里没有找到任何游戏版本的数据。');
+  if (!versions.length) throw new InstallError('INSTALL_INCOMPLETE', '原版中没有找到任何游戏版本的数据。');
   const preferred = versions.find((v) => v.id === mod.LOBBY_DEFAULT_VERSION) ?? versions[0];
   return new GameInstall(root, pkg.version, versions, preferred.id);
 }
@@ -102,7 +102,7 @@ export class GameInstall {
   /** @param {string} versionId */
   version(versionId) {
     const v = this.versions.find((x) => x.id === versionId);
-    if (!v) throw new InstallError('INSTALL_GAME_VERSION', `原版里没有这个游戏版本：${versionId}`);
+    if (!v) throw new InstallError('INSTALL_GAME_VERSION', `原版中没有这个游戏版本：${versionId}`);
     return v;
   }
 
@@ -117,7 +117,7 @@ export class GameInstall {
    * @returns {any}
    */
   table(versionId, name) {
-    if (!TABLES.includes(name)) throw new Error(`不认识的数据表：${name}`);
+    if (!TABLES.includes(name)) throw new Error(`未知的数据表：${name}`);
     const key = `${versionId}/${name}`;
     if (!this.cache.has(key)) {
       const file = path.join(this.dataDir(versionId), `${name}.json`);

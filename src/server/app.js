@@ -213,7 +213,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /** 原版文件夹还在不在（编辑器开着的时候可能被挪走或删掉）。 */
   function requireOriginalOnDisk() {
     if (!fs.existsSync(path.join(install.root, 'package.json'))) {
-      throw new HttpError(409, `找不到原版了（${install.root}）。是不是被挪走或删掉了？请到「切换工程」页点「换一个原版…」重新选择。`);
+      throw new HttpError(409, `找不到原版（${install.root}），可能已被移动或删除。请在“切换工程”页面点击“换一个原版…”重新选择。`);
     }
   }
 
@@ -333,7 +333,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   function targetVersion(to) {
     const v = install.versions.find((x) => x.id === to);
-    if (!v) throw new HttpError(400, `这份原版里没有游戏版本「${to}」。`);
+    if (!v) throw new HttpError(400, `这份原版里没有游戏版本“${to}”。`);
     return v;
   }
 
@@ -482,7 +482,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function addonView(project, bondId) {
     const t = bondTables(project);
     const record = t.bonds[bondId];
-    if (!record) throw new HttpError(404, `这个游戏版本没有盟约「${bondId}」。`);
+    if (!record) throw new HttpError(404, `这个游戏版本没有盟约“${bondId}”。`);
     const saved = (project.bondAddons ?? []).find((a) => a.bond === bondId);
     const addon = saved ?? normalizeAddon({ bond: bondId });
     const summons = project.summons ?? [];
@@ -519,7 +519,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const t = bondTables(project);
     const bands = install.table(project.gameVersion, 'bands');
     const record = bands[bandId];
-    if (!record) throw new HttpError(404, `这个游戏版本没有策略「${bandId}」。`);
+    if (!record) throw new HttpError(404, `这个游戏版本没有策略“${bandId}”。`);
     const saved = (project.bandAddons ?? []).find((a) => a.band === bandId);
     const addon = saved ?? normalizeBandAddon({ band: bandId });
     const newBonds = new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key]));
@@ -646,8 +646,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /** 一名干员能不能换到另一边（商店 ⇄ 自选）：能就是 null，不能是原因。和 /api/roster/switch 的检查一样。 */
   function switchBlock(project, op) {
     const reach = rosterReach(project);
-    if (op.diy) return reach.canShop(op.charId) ? null : '哪一期都没有这名干员的商店棋子和自选资料，不能放进商店';
-    return reach.canDiy(op.charId) ? null : '哪一期都没有这名干员的完整资料，不能放进自选';
+    if (op.diy) return reach.canShop(op.charId) ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
+    return reach.canDiy(op.charId) ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
   }
 
   /**
@@ -663,7 +663,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const field = op.diy ? 'diyMembers' : 'members';
       return { ...project, bonds: project.bonds.map((b) => (b.key === key ? { ...b, [field]: toggle(b[field], member) } : b)), updatedAt: new Date().toISOString() };
     }
-    if (!ctx.bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
+    if (!ctx.bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约“${bond}”。`);
     const join = (project.joins ?? []).find((j) => j.bond === bond) ?? normalizeJoin({ bond });
     const [add, leave] = op.diy ? ['diyMembers', 'diyLeave'] : ['members', 'leave'];
     const patch = op.bonds.includes(bond) ? { [leave]: toggle(join[leave], !member) } : { [add]: toggle(join[add], member) };
@@ -729,7 +729,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function operatorView(project, charId) {
     const ctx = traitCtx(project);
     const op = operatorOf(charId, ctx);
-    if (!op) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+    if (!op) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
     const saved = (project.traits ?? []).find((t) => t.charId === charId);
     const trait = saved ?? normalizeTrait({ charId, effects: [] });
     const names = { bondName: (id) => ctx.bonds[id]?.name ?? ctx.newBonds.get(id) ?? id, itemName: (id) => ctx.items[id]?.name ?? id };
@@ -773,7 +773,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function joinView(project, bondId) {
     const ctx = traitCtx(project);
     const b = ctx.bonds[bondId];
-    if (!b) throw new HttpError(404, `这个游戏版本没有盟约「${bondId}」。`);
+    if (!b) throw new HttpError(404, `这个游戏版本没有盟约“${bondId}”。`);
     const join = (project.joins ?? []).find((j) => j.bond === bondId) ?? normalizeJoin({ bond: bondId });
     const shop = [...new Map(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId && !r.isGolden && (r.bonds ?? []).includes(bondId)).map((r) => [r.charId, { charId: r.charId, name: r.name ?? r.charId, tier: r.tier }])).values()];
     // 这名干员现在在商店里时，自选那边的资料不算（一名干员不能同时在两边）
@@ -878,14 +878,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function talkBase(project, body) {
     const bond = findBond(project, String(body.key));
     const feedback = String(body.feedback ?? '').trim().slice(0, THREAD_LIMITS.feedbackMax);
-    if (!feedback) throw new HttpError(400, '先写想跟 AI 说的话。');
+    if (!feedback) throw new HttpError(400, '请先填写要发给 AI 的内容。');
     if (body.id) {
       const rec = (project.proposals ?? []).find((x) => x.id === body.id);
       if (!rec || rec.status !== 'pending' || rec.kind === 'note' || rec.bondKey !== bond.key) throw new HttpError(404, '找不到这条待批准的方案，可能已经处理过了。');
       return { bond, feedback, text: rec.text ?? bond.intent, thread: rec.thread?.length ? rec.thread : [{ role: 'assistant', content: planAsReply(rec, bond) }], replaces: rec.id };
     }
     const thread = cleanThread(body.thread);
-    if (!thread) throw new HttpError(400, '没有可以接着说的讨论。');
+    if (!thread) throw new HttpError(400, '没有可以继续的讨论。');
     return { bond, feedback, text: bond.intent, thread, replaces: null };
   }
 
@@ -957,7 +957,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
             key: `official:${a.bond}`,
             official: true,
             name: record.name ?? a.bond,
-            kind: '官方盟约 · 改了效果',
+            kind: '官方盟约 · 已修改效果',
             thresholds: record.thresholds ?? [],
             members: [...new Set([...shop, ...(join?.members ?? [])])].filter((id) => !(join?.leave ?? []).includes(id)).map((id) => names.get(id) ?? id),
             diyMembers: (join?.diyMembers ?? []).map((id) => names.get(id) ?? id),
@@ -985,26 +985,26 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   function guestSuggest({ projectId, name, target, text }) {
     const p = currentProject();
-    if (!p || !install) throw new GuestError(409, '房主现在没有打开工程。');
-    if (projectId !== p.id) throw new GuestError(409, '房主换了一个工程，请刷新页面再看。');
+    if (!p || !install) throw new GuestError(409, '房主目前没有打开工程。');
+    if (projectId !== p.id) throw new GuestError(409, '房主已切换工程，请刷新页面。');
     let label = '整体建议';
     if (target.kind === 'bond' && target.key.startsWith('official:')) {
       const id = target.key.slice('official:'.length);
       const record = install.table(p.gameVersion, 'bonds')[id];
-      if (!record || !(p.bondAddons ?? []).some((a) => a.bond === id)) throw new GuestError(409, '房主已经把这个盟约恢复成官方效果了，请刷新页面。');
-      label = `官方盟约「${record.name ?? id}」的新效果`;
+      if (!record || !(p.bondAddons ?? []).some((a) => a.bond === id)) throw new GuestError(409, '房主已把这个盟约恢复成官方效果，请刷新页面。');
+      label = `官方盟约“${record.name ?? id}”的新效果`;
     } else if (target.kind === 'bond') {
       const b = (p.bonds ?? []).find((x) => x.key === target.key);
-      if (!b) throw new GuestError(409, '这个盟约已经被房主删掉了，请刷新页面。');
-      label = `新盟约「${b.name || '（没有名字）'}」`;
+      if (!b) throw new GuestError(409, '房主已删除这个盟约，请刷新页面。');
+      label = `新盟约“${b.name || '（没有名字）'}”`;
     } else if (target.kind === 'summon') {
       const x = (p.summons ?? []).find((y) => y.key === target.key);
-      if (!x) throw new GuestError(409, '这个召唤物已经被房主删掉了，请刷新页面。');
-      label = `新召唤物「${x.name || '（没有名字）'}」`;
+      if (!x) throw new GuestError(409, '房主已删除这个召唤物，请刷新页面。');
+      label = `新召唤物“${x.name || '（没有名字）'}”`;
     } else if (target.kind === 'change') {
       const r = changeList(p).find((y) => guestChangeRef(y.key) === target.key);
-      if (!r) throw new GuestError(409, '房主已经改回这一项了，请刷新页面。');
-      label = `${r.kindLabel ?? ''}「${r.name}」的${r.label}`;
+      if (!r) throw new GuestError(409, '房主已恢复这一项，请刷新页面。');
+      label = `${r.kindLabel ?? ''}“${r.name}”的${r.label}`;
     }
     const record = {
       id: `g${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`,
@@ -1091,8 +1091,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     if (body.feedback != null) {
       const feedback = String(body.feedback).trim().slice(0, THREAD_LIMITS.feedbackMax);
       const thread = cleanThread(body.thread);
-      if (!feedback) throw new HttpError(400, '先写想跟 AI 说的话。');
-      if (!thread) throw new HttpError(400, '没有可以接着说的讨论。');
+      if (!feedback) throw new HttpError(400, '请先填写要发给 AI 的内容。');
+      if (!thread) throw new HttpError(400, '没有可以继续的讨论。');
       talk = { feedback, thread };
     }
     return { task: blocksTask(o), check, talk };
@@ -1111,7 +1111,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const k = config.ai?.apiKey;
     if (!k?.value) return '';
     if (k.enc === 'os') {
-      if (!secrets) throw new HttpError(400, 'key 是用桌面版的系统钥匙串加密保存的，这里读不出来。请重新填写 key。');
+      if (!secrets) throw new HttpError(400, 'key 由桌面版通过系统钥匙串加密保存，此处无法读取。请重新填写 key。');
       return secrets.decrypt(k.value);
     }
     return String(k.value);
@@ -1252,7 +1252,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/projects/open': (body) => {
       const p = store.get(String(body.id));
       if (install && !install.versions.some((v) => v.id === p.gameVersion)) {
-        throw new HttpError(409, `这个工程用的游戏版本（${p.gameVersion}）在现在选的原版里没有。换回做这个工程时用的原版，或者点工程旁边的「换版本 / 拷贝…」换到这份原版里有的一期。`);
+        throw new HttpError(409, `这个工程用的游戏版本（${p.gameVersion}）在当前选择的原版中不存在。请换回制作这个工程时使用的原版，或者点击工程旁的“换版本 / 拷贝…”换到这份原版中存在的一期。`);
       }
       config.currentProject = String(body.id);
       saveConfig();
@@ -1272,7 +1272,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         config.currentProject = copy.id;
       } else {
         if (target.id === p.gameVersion) throw new HttpError(400, `这个工程已经是${target.label}了。`);
-        if (trial.info().status === 'running' && config.currentProject === p.id) throw new HttpError(409, '「自动试一下」还在跑：等它跑完或者先停下，再换游戏版本。');
+        if (trial.info().status === 'running' && config.currentProject === p.id) throw new HttpError(409, '“自动试一下”正在运行，请等待完成或先停止，再更换游戏版本。');
         store.save({ ...p, gameVersion: target.id, updatedAt: new Date().toISOString() });
         config.currentProject = p.id;
       }
@@ -1294,18 +1294,18 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         next.pluginId = body.pluginId;
       }
       if (body.pluginVersion !== undefined) {
-        if (!/^\d+\.\d+\.\d+$/.test(body.pluginVersion)) throw new HttpError(400, '版本号要写成 x.y.z。');
+        if (!/^\d+\.\d+\.\d+$/.test(body.pluginVersion)) throw new HttpError(400, '版本号格式必须为 x.y.z。');
         next.pluginVersion = body.pluginVersion;
       }
       if (body.authors !== undefined) next.authors = parseAuthors(body.authors);
       if (body.license !== undefined) {
         const license = String(body.license).trim();
-        if (license.length > 100) throw new HttpError(400, '许可证写短一点（100 个字以内），例如 CC-BY-4.0。');
+        if (license.length > 100) throw new HttpError(400, '许可证不能超过 100 个字，例如 CC-BY-4.0。');
         next.license = license || DEFAULT_LICENSE;
       }
       if (body.homepage !== undefined) {
         const homepage = String(body.homepage).trim();
-        if (homepage && !HOMEPAGE_RE.test(homepage)) throw new HttpError(400, '反馈地址要以 http:// 或 https:// 开头，中间不能有空格。');
+        if (homepage && !HOMEPAGE_RE.test(homepage)) throw new HttpError(400, '反馈地址必须以 http:// 或 https:// 开头，且不能包含空格。');
         next.homepage = homepage;
       }
       store.save({ ...next, updatedAt: new Date().toISOString() });
@@ -1315,7 +1315,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const kind = url.searchParams.get('kind') ?? 'bond';
       if (kind === 'operator') return { kind, rows: operatorRows(p, url.searchParams.get('q')) };
-      if (!KINDS[kind]) throw new HttpError(400, `不认识的类型：${kind}`);
+      if (!KINDS[kind]) throw new HttpError(400, `未知的类型：${kind}`);
       const counts = new Map();
       for (const c of p.changes) if (c.file === KINDS[kind].table) counts.set(c.id, (counts.get(c.id) ?? 0) + 1);
       const q = url.searchParams.get('q') ?? '';
@@ -1331,7 +1331,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/change': async (body) => {
       let p = requireProject();
       const kind = KIND_OF_TABLE[body.file];
-      if (!kind) throw new HttpError(400, `不认识的数据表：${body.file}`);
+      if (!kind) throw new HttpError(400, `未知的数据表：${body.file}`);
       if (body.removeKey) {
         p = removeChange(p, String(body.removeKey));
       } else if (body.replace) {
@@ -1351,7 +1351,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/game/start': () => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       requireOriginalOnDisk();
-      if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再启动游戏。');
+      if (assets.busy) throw new HttpError(409, '正在下载美术和音频，请在完成或取消后再启动游戏。');
       return game.start(install.root);
     },
     'GET /api/assets': () => {
@@ -1360,7 +1360,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/assets/start': (body) => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
-      if (game.busy) throw new HttpError(409, '先停止游戏，再下载美术和音频。');
+      if (game.busy) throw new HttpError(409, '请先停止游戏，再下载美术和音频。');
       if (body.mirror !== undefined) {
         config.mirror = !!body.mirror;
         saveConfig();
@@ -1496,8 +1496,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const record = (p.proposals ?? []).find((x) => x.id === body.id);
       if (!record || record.kind !== 'note' || record.status !== 'pending') throw new HttpError(404, '找不到这条朋友的建议。');
       const bond = record.target?.kind === 'bond' ? findBond(p, record.target.key) : null;
-      if (!bond) throw new HttpError(400, '只有对新盟约的建议能交给 AI。');
-      const intent = [bond.intent.trim(), `朋友「${record.from}」的建议：${record.text}`].filter(Boolean).join('\n\n');
+      if (!bond) throw new HttpError(400, '只有针对新盟约的建议可以交给 AI。');
+      const intent = [bond.intent.trim(), `朋友“${record.from}”的建议：${record.text}`].filter(Boolean).join('\n\n');
       p = updateBond(p, bond.key, { intent });
       p = { ...p, proposals: p.proposals.map((x) => (x.id === record.id ? { ...x, usedForAi: true } : x)) };
       const out = decide(p, record.id, 'accepted');
@@ -1515,7 +1515,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!['running', 'starting', 'external'].includes(g.status)) {
         if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
         requireOriginalOnDisk();
-        if (assets.busy) throw new HttpError(409, '正在下载美术和音频，完成或取消后再开房。');
+        if (assets.busy) throw new HttpError(409, '正在下载美术和音频，请在完成或取消后再开房。');
         await game.start(install.root);
       }
       return { ...roomCall(() => room.start(String(body.id))), game: game.info() };
@@ -1641,7 +1641,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const key = String(body.key);
       const officialBonds = install.table(p.gameVersion, 'bonds');
       const users = summonUsers(p, key, (id) => officialBonds[id]?.name ?? id);
-      if (users.length) throw new HttpError(409, `盟约${users.map((b) => `「${b.name}」${b.official ? '（官方）' : ''}`).join('、')}还在用这个召唤物，先把那里的效果删掉。`);
+      if (users.length) throw new HttpError(409, `盟约${users.map((b) => `“${b.name}”${b.official ? '（官方）' : ''}`).join('、')}仍在使用这个召唤物，请先删除相应的效果。`);
       const project = removeSummon(p, key);
       store.save(project);
       return { state: state() };
@@ -1656,7 +1656,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/summon-look': (_body, url, res) => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       const file = install.summonLookFile(String(url.searchParams.get('key')));
-      if (!file) throw new HttpError(404, '这份原版还没有下载美术，看不到官方外观。');
+      if (!file) throw new HttpError(404, '这份原版尚未下载美术，无法显示官方外观。');
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
       res.end(fs.readFileSync(file));
       return SENT;
@@ -1674,17 +1674,17 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const charId = String(body.charId ?? '');
       const to = body.to === 'diy' ? 'diy' : body.to === 'shop' ? 'shop' : null;
-      if (!to || !/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要换的干员或方向不对。');
+      if (!to || !/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要更换的干员或方向不正确。');
       const official = rosterOfficial(p);
       const reach = rosterReach(p);
       const backups = install.table(p.gameVersion, 'backups');
       const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name
         ?? reach.sourceOf(charId)?.normal.name ?? reach.unitOf(charId)?.unit?.name ?? charId;
       if (to === 'diy' && !reach.canDiy(charId)) {
-        throw new HttpError(400, `哪一期都没有「${name}」的完整资料（各练度的技能、模组），编辑器补不了它的自选资料，只能留在商店里。`);
+        throw new HttpError(400, `哪一期都没有“${name}”的完整资料（各练度的技能、模组），编辑器无法补全它的自选资料，只能留在商店中。`);
       }
       if (to === 'shop' && !reach.canShop(charId)) {
-        throw new HttpError(400, `哪一期都没有「${name}」的商店棋子和自选资料，编辑器不知道它的数据，只能留在自选里。`);
+        throw new HttpError(400, `哪一期都没有“${name}”的商店棋子和自选资料，编辑器无法获取它的数据，只能留在自选中。`);
       }
       const roster = setRoster(p, { [to]: { [charId]: true } }, official);
       const { project, moved } = moveMemberSide(roster, charId, to);
@@ -1699,7 +1699,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/operator/update': (body) => {
       const p = requireProject();
       const charId = String(body.charId);
-      if (!operatorOf(charId, traitCtx(p))) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+      if (!operatorOf(charId, traitCtx(p))) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
       const project = setTrait(p, charId, body.patch ?? {});
       store.save(project);
       return { state: state(), view: operatorView(project, charId) };
@@ -1715,7 +1715,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const charId = String(body.charId);
       const ctx = traitCtx(p);
       const op = operatorOf(charId, ctx);
-      if (!op) throw new HttpError(404, `这个游戏版本里没有干员「${charId}」。`);
+      if (!op) throw new HttpError(404, `这个游戏版本里没有干员“${charId}”。`);
       const project = setOperatorBond(p, op, String(body.bond ?? ''), body.member !== false, ctx);
       store.save(project);
       return { state: state(), view: operatorView(project, charId) };
@@ -1724,7 +1724,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/join/update': (body) => {
       const p = requireProject();
       const bond = String(body.bond);
-      if (!traitCtx(p).bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
+      if (!traitCtx(p).bonds[bond]) throw new HttpError(404, `这个游戏版本没有盟约“${bond}”。`);
       const project = setJoin(p, bond, { members: body.members, diyMembers: body.diyMembers, leave: body.leave, diyLeave: body.diyLeave });
       store.save(project);
       return { state: state(), view: joinView(project, bond) };
@@ -1733,7 +1733,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/bond-addon/update': (body) => {
       const p = requireProject();
       const bond = String(body.bond);
-      if (!install.table(p.gameVersion, 'bonds')[bond]) throw new HttpError(404, `这个游戏版本没有盟约「${bond}」。`);
+      if (!install.table(p.gameVersion, 'bonds')[bond]) throw new HttpError(404, `这个游戏版本没有盟约“${bond}”。`);
       const project = setAddon(p, bond, body.reset ? { effects: [], rules: [], dropTiers: [], autoDesc: true, desc: '' } : body.patch ?? {});
       store.save(project);
       return { state: state(), view: addonView(project, bond) };
@@ -1749,7 +1749,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/band-addon/update': (body) => {
       const p = requireProject();
       const band = String(body.band);
-      if (!install.table(p.gameVersion, 'bands')[band]) throw new HttpError(404, `这个游戏版本没有策略「${band}」。`);
+      if (!install.table(p.gameVersion, 'bands')[band]) throw new HttpError(404, `这个游戏版本没有策略“${band}”。`);
       const project = setBandAddon(p, band, body.reset ? { rules: [] } : body.patch ?? {});
       store.save(project);
       return { state: state(), view: bandAddonView(project, band) };
@@ -1784,7 +1784,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/bond-icon': (_body, url, res) => {
       if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
       const file = install.bondIconFile(String(url.searchParams.get('key')));
-      if (!file) throw new HttpError(404, '这份原版还没有下载美术，看不到官方图标。');
+      if (!file) throw new HttpError(404, '这份原版尚未下载美术，无法显示官方图标。');
       res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'max-age=3600', 'x-content-type-options': 'nosniff' });
       res.end(fs.readFileSync(file));
       return SENT;
@@ -1928,7 +1928,7 @@ const SENT = Symbol('sent');
 /** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分>、newsummon|…，或改动的键。 */
 function editorIssue(x, level) {
   if (x.key.startsWith('settings|')) {
-    return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点顶栏的「工程设置」填写。', detail: '' };
+    return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点击顶栏的“工程设置”填写。', detail: '' };
   }
   const m = /^(newbond|newsummon|trait|join|addon|roster)\|([^|]+)\|(.*)$/.exec(x.key);
   return {
@@ -1936,7 +1936,7 @@ function editorIssue(x, level) {
     level,
     where: m ? `${m[1]}.${m[2]}.${m[3]}` : x.key,
     message: x.message,
-    fix: m ? '' : '在改动清单里删掉或改正这一条。',
+    fix: m ? '' : '在改动清单中删除或改正这一条。',
     detail: '',
   };
 }

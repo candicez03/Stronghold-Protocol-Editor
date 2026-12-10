@@ -40,32 +40,32 @@ export function PluginsPanel({ Panel, onClose, currentPluginId, currentProjectId
   const remove = (p) => {
     const mine = p.id === currentPluginId;
     const ask = mine
-      ? `删除「${p.name}」？这是当前工程导出的插件，删掉后再点「导出到游戏」会重新生成。`
-      : `删除「${p.name}」（${p.id}）？插件会移到 plugins/_removed/，可以在「最近删除」里恢复。`;
+      ? `删除“${p.name}”？这是当前工程导出的插件，删除后再点击“导出到游戏”会重新生成。`
+      : `删除“${p.name}”（${p.id}）？插件会移到 plugins/_removed/，可以在“最近删除”中恢复。`;
     if (!confirm(ask)) return;
     run(`rm:${p.id}`, () => api.removePlugin(p.id), (out) => {
       const entry = String(out.to ?? '').split('/').pop();
-      setNotice({ text: `已删除「${p.name}」。${out.via === 'studio' ? '（游戏正在运行，已经通过原版的插件工作室删除）' : ''}`, undo: entry || null });
+      setNotice({ text: `已删除“${p.name}”。${out.via === 'studio' ? '（游戏正在运行，已通过原版的插件工作室删除）' : ''}`, undo: entry || null });
     });
   };
 
   const restore = (entry, name) =>
     run(`re:${entry}`, () => api.restorePlugin(entry), (out) =>
-      setNotice({ text: `已恢复「${name}」。${out.gameRunning ? '游戏正在运行：要是房间的插件列表里还看不到，重启游戏就有了。' : ''}` }),
+      setNotice({ text: `已恢复“${name}”。${out.gameRunning ? '游戏正在运行。如果房间的插件列表中还没有出现，请重启游戏。' : ''}` }),
     );
 
   const purge = (r) => {
-    if (!confirm(`彻底删除「${r.name}」（${r.id}，${fmtTime(r.removedAt)} 删除的那一份）？这一步不能撤销。`)) return;
-    run(`pg:${r.entry}`, () => api.purgePlugin(r.entry), () => setNotice({ text: `已彻底删除「${r.name}」。` }));
+    if (!confirm(`彻底删除“${r.name}”（${r.id}，${fmtTime(r.removedAt)} 删除的那一份）？此操作无法撤销。`)) return;
+    run(`pg:${r.entry}`, () => api.purgePlugin(r.entry), () => setNotice({ text: `已彻底删除“${r.name}”。` }));
   };
 
   const show = (target) => run('show', () => api.showPlugin(target));
 
   return html`<${Panel} title="插件" onClose=${onClose} wide=${true}>
     <div class="plugins">
-      <p class="muted small">原版 <span class="mono">plugins</span> 文件夹里的插件。删除时插件会移到 <span class="mono">plugins/_removed/</span>（和原版插件工作室的做法一样），可以在下面的「最近删除」里恢复。</p>
+      <p class="muted small">原版 <span class="mono">plugins</span> 文件夹中的插件。删除的插件会移到 <span class="mono">plugins/_removed/</span>（与原版插件工作室的做法相同），可以在下面的“最近删除”中恢复。</p>
       <div class="actions"><button class="small" onClick=${() => show()} disabled=${busy === 'show'}>打开 plugins 文件夹</button><button class="small ghost" onClick=${load}>刷新</button></div>
-      ${data?.gameRunning && html`<p class="small warn">游戏正在运行：删除会交给原版的插件工作室，正在被房间使用的插件删不掉。</p>`}
+      ${data?.gameRunning && html`<p class="small warn">游戏正在运行，删除操作会交给原版的插件工作室处理。正在被房间使用的插件无法删除。</p>`}
       ${notice &&
       html`<div class="notice-box small">
         ${notice.text}
@@ -115,11 +115,11 @@ function PluginRow({ p, mine, currentProjectId, busy, onShow, onRemove, onOpenPr
     ${p.versions.length > 0 && html`<div class="small muted">适用：${p.versions.map((v) => v.label).join('、')}${p.app ? `（原版 ${p.app}）` : ''}</div>`}
     ${p.description && html`<div class="small">${p.description}</div>`}
     ${p.problem && html`<div class="small warn">${p.problem}，原版可能不会加载它。</div>`}
-    ${project && !project.projectName && html`<div class="small muted">用本编辑器做的，但工程不在这台电脑的编辑器里。</div>`}
+    ${project && !project.projectName && html`<div class="small muted">用本编辑器制作，但工程不在这台电脑上。</div>`}
     ${p.modified && html`<div class="small muted">最后修改：${fmtTime(p.modified)}</div>`}
     <div class="actions">
       <button class="small" disabled=${!!busy} onClick=${onShow}>在文件夹中显示</button>
-      ${canOpen && html`<button class="small" disabled=${!!busy || opening} onClick=${async () => { setOpening(true); try { await onOpenProject(project.projectId); } finally { setOpening(false); } }}>打开工程「${project.projectName}」</button>`}
+      ${canOpen && html`<button class="small" disabled=${!!busy || opening} onClick=${async () => { setOpening(true); try { await onOpenProject(project.projectId); } finally { setOpening(false); } }}>打开工程“${project.projectName}”</button>`}
       <button class="small ghost danger" disabled=${!!busy} onClick=${onRemove}>${busy === `rm:${p.id}` ? '正在删除…' : '删除'}</button>
     </div>
   </div>`;

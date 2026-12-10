@@ -48,7 +48,7 @@ async function start() {
     reveal: (target) => shell.showItemInFolder(target),
   });
   ipcMain.handle('pick-folder', async () => {
-    const result = await dialog.showOpenDialog(win, { title: '选择「卫戍协议」原版所在的文件夹', properties: ['openDirectory'] });
+    const result = await dialog.showOpenDialog(win, { title: '选择“卫戍协议”原版所在的文件夹', properties: ['openDirectory'] });
     return result.canceled ? null : result.filePaths[0];
   });
   createWindow();

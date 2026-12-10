@@ -93,7 +93,7 @@ export function pngProblem(bytes) {
   const u32 = (o) => ((bytes[o] << 24) | (bytes[o + 1] << 16) | (bytes[o + 2] << 8) | bytes[o + 3]) >>> 0;
   const w = u32(16);
   const h = u32(20);
-  if (!w || !h || w > BOND_LIMITS.iconSide || h > BOND_LIMITS.iconSide) return `图片边长要在 1 到 ${BOND_LIMITS.iconSide} 像素之间。`;
+  if (!w || !h || w > BOND_LIMITS.iconSide || h > BOND_LIMITS.iconSide) return `图片边长必须在 1 到 ${BOND_LIMITS.iconSide} 像素之间。`;
   if (bytes[24] !== 8 || ![2, 6].includes(bytes[25])) return '只支持 8 位 RGB / RGBA 的 PNG。';
   return null;
 }
@@ -200,10 +200,10 @@ export function effectText(e, itemName = (id) => id, summonName = (key) => key, 
   if (e.kind === 'summon') {
     const where = SUMMON_PLACES[e.place]?.text ?? '';
     const grow = [e.atkPerLayer > 0 ? `攻击力+${round(e.atkPerLayer * 100)}%` : '', e.aspdPerLayer > 0 ? `攻击速度+${round(e.aspdPerLayer)}` : ''].filter(Boolean);
-    return `战斗开始时，场上出现${e.count > 1 ? `${e.count}个` : ''}「${summonName(e.summon)}」${where}${grow.length ? `，【${bondName}】每有1层使其${grow.join('、')}` : ''}`;
+    return `战斗开始时，场上出现${e.count > 1 ? `${e.count}个` : ''}“${summonName(e.summon)}”${where}${grow.length ? `，【${bondName}】每有1层使其${grow.join('、')}` : ''}`;
   }
   if (e.kind === 'ammoSummon') {
-    return `【${bondName}】干员技能期间每消耗1发弹药，为「${summonName(e.summon)}」填充${e.ammo}发弹药${e.sp > 0 ? `并回复${round(e.sp)}点技力` : ''}`;
+    return `【${bondName}】干员技能期间每消耗1发弹药，为“${summonName(e.summon)}”填充${e.ammo}发弹药${e.sp > 0 ? `并回复${round(e.sp)}点技力` : ''}`;
   }
   if (e.kind === 'ammoGain') {
     const per = e.perLayer > 0 ? `，【${bondName}】每有1层再+${round(e.perLayer * 100)}%` : '';
@@ -221,7 +221,7 @@ export function effectText(e, itemName = (id) => id, summonName = (key) => key, 
   if (e.kind === 'funds') return `每回合开始时获得${e.value}资金`;
   if (e.kind === 'income') return `每回合收入+${e.value}`;
   if (e.kind === 'layers') return `每回合开始时本盟约层数+${e.value}`;
-  if (e.kind === 'item') return `第${e.round}回合开始时获得「${itemName(e.item)}」`;
+  if (e.kind === 'item') return `第${e.round}回合开始时获得“${itemName(e.item)}”`;
   return '';
 }
 
@@ -274,20 +274,20 @@ export function checkBond(b, ctx) {
   const warnings = [];
   const at = (section, message) => ({ bond: b.key, section, message });
   if (!b.name.trim()) problems.push(at('basic', '盟约还没有名字。'));
-  else if (ctx.officialNames.has(b.name.trim())) warnings.push(at('basic', `官方已经有一个叫「${b.name}」的盟约，玩家可能分不清。`));
+  else if (ctx.officialNames.has(b.name.trim())) warnings.push(at('basic', `官方已经有一个叫“${b.name}”的盟约，玩家可能分不清。`));
   if (!b.thresholds.length) problems.push(at('basic', '至少要有一个人数档位。'));
   if (b.thresholds.length > BOND_LIMITS.thresholds) problems.push(at('basic', `人数档位最多 ${BOND_LIMITS.thresholds} 个。`));
-  if (b.thresholds.some((n) => n < 1 || n > BOND_LIMITS.thresholdMax)) problems.push(at('basic', `人数档位要在 1 到 ${BOND_LIMITS.thresholdMax} 之间。`));
+  if (b.thresholds.some((n) => n < 1 || n > BOND_LIMITS.thresholdMax)) problems.push(at('basic', `人数档位必须在 1 到 ${BOND_LIMITS.thresholdMax} 之间。`));
   const shop = b.members.filter((c) => Object.values(ctx.chess).some((r) => r.charId === c && isShopRecord(r)));
   const nameOf = (c) => Object.values(ctx.chess).find((r) => r.charId === c)?.name ?? ctx.diy[c]?.name ?? c;
   const hidden = b.members.filter((c) => !shop.includes(c) && Object.values(ctx.chess).some((r) => r.charId === c && !r.isDiy && r.isHidden));
   const missing = b.members.filter((c) => !shop.includes(c) && !hidden.includes(c));
-  if (missing.length) problems.push(at('members', `这个游戏版本的商店里没有这些干员：${missing.join('、')}。请从成员里移除，或者在「商店和自选」里把他们加进商店。`));
-  if (hidden.length) warnings.push(at('members', `${hidden.map(nameOf).join('、')} 在「商店和自选」里从商店撤下了，玩家买不到，不会算进人数。`));
+  if (missing.length) problems.push(at('members', `这个游戏版本的商店中没有这些干员：${missing.join('、')}。请从成员中移除，或者在“商店和自选”中把他们加入商店。`));
+  if (hidden.length) warnings.push(at('members', `${hidden.map(nameOf).join('、')} 已在“商店和自选”中从商店撤下，玩家无法购买，不计入人数。`));
   const diyMissing = b.diyMembers.filter((c) => !ctx.diy[c]);
-  if (diyMissing.length) problems.push(at('members', `这个游戏版本的自选里没有这些干员：${diyMissing.join('、')}。请从成员里移除。`));
+  if (diyMissing.length) problems.push(at('members', `这个游戏版本的自选中没有这些干员：${diyMissing.join('、')}。请从成员中移除。`));
   const notPooled = ctx.pool ? b.diyMembers.filter((c) => ctx.diy[c] && !ctx.pool.has(c)) : [];
-  if (notPooled.length) warnings.push(at('members', `${notPooled.map(nameOf).join('、')} 不在自选池里，玩家选不到。可以在「商店和自选」里打开。`));
+  if (notPooled.length) warnings.push(at('members', `${notPooled.map(nameOf).join('、')} 不在自选池中，玩家无法选择。可以在“商店和自选”中开启。`));
   const total = b.members.length + b.diyMembers.length;
   if (!total) problems.push(at('members', '还没有成员。'));
   if (total > BOND_LIMITS.members) problems.push(at('members', `成员最多 ${BOND_LIMITS.members} 名。`));
@@ -300,20 +300,20 @@ export function checkBond(b, ctx) {
     warnings.push(
       at(
         'members',
-        `一名玩家最多凑出 ${reach} 名不同成员（${why}），${unreachable.join('、')} 人档在正常对局里凑不齐。可以：加商店成员；把档位降到 ${reach} 人以内；或者把计数方式改成「在场的所有棋子」（重复的、精英的也算）。`,
+        `一名玩家最多凑齐 ${reach} 名不同成员（${why}），${unreachable.join('、')} 人档在正常对局中无法凑齐。可以增加商店成员，把档位降到 ${reach} 人以内，或者把计数方式改为“在场的所有棋子”（重复和精英棋子也计入）。`,
       ),
     );
   }
-  if (!(b.rules ?? b.effects).length) warnings.push(at('effects', '还没有任何效果：盟约会显示出来，但激活后什么也不发生。'));
+  if (!(b.rules ?? b.effects).length) warnings.push(at('effects', '还没有任何效果。盟约会显示，但激活后不会产生任何效果。'));
   const fx = b.rules ? checkBondRules(b.rules, b.thresholds, ctx, at) : checkEffects(b.effects, b.thresholds, ctx, at, b.name);
   problems.push(...fx.problems);
   warnings.push(...fx.warnings);
   const battle = rulesOf(b).some((r) => sideOf(r) === 'battle');
   const noTrait = b.diyMembers.filter((c) => ctx.diy[c] && !ctx.units[c]);
   if (battle && noTrait.length) {
-    warnings.push(at('members', `自选干员 ${noTrait.map((c) => ctx.diy[c].name ?? c).join('、')} 会计入人数，但拿不到战斗里的属性提升（原版只允许给有完整资料的干员加特性）。`));
+    warnings.push(at('members', `自选干员 ${noTrait.map((c) => ctx.diy[c].name ?? c).join('、')} 会计入人数，但无法获得战斗中的属性提升（原版只允许给有完整资料的干员添加特性）。`));
   }
-  if (b.icon?.png && b.icon.png.length > (BOND_LIMITS.iconBytes * 4) / 3 + 8) problems.push(at('basic', '图标图片太大了，请换一张 512 KB 以内的 PNG。'));
+  if (b.icon?.png && b.icon.png.length > (BOND_LIMITS.iconBytes * 4) / 3 + 8) problems.push(at('basic', '图标图片过大，请换一张 512 KB 以内的 PNG。'));
   return { problems, warnings };
 }
 
@@ -332,39 +332,39 @@ export function checkEffects(effects, thresholds, ctx, at, name) {
   const spawned = ctx.spawned ?? new Set(effects.filter((e) => e.kind === 'summon').map((e) => e.summon));
   for (const e of effects) {
     const text = effectText(e, (id) => ctx.items[id]?.name ?? id, (k) => summonOf(k)?.name ?? '？', name);
-    if (e.tier > thresholds.length) problems.push(at('effects', `「${text}」挂在不存在的第 ${e.tier} 档上。`));
+    if (e.tier > thresholds.length) problems.push(at('effects', `“${text}”挂在不存在的第 ${e.tier} 档上。`));
     if (e.kind === 'summon') {
-      if (!summonOf(e.summon)) problems.push(at('effects', '「战斗开始时出现召唤物」还没有选召唤物，或者选的召唤物已经删掉了。'));
-      if (!Number.isInteger(e.count) || e.count < 1 || e.count > 3) problems.push(at('effects', '每次出现的召唤物数量要是 1 到 3。'));
-      if (!(e.atkPerLayer >= 0 && e.atkPerLayer <= 0.5)) problems.push(at('effects', '召唤物每层的攻击力提升要在 0 到 50% 之间。'));
-      if (!(e.aspdPerLayer >= 0 && e.aspdPerLayer <= 20)) problems.push(at('effects', '召唤物每层的攻击速度提升要在 0 到 20 之间。'));
+      if (!summonOf(e.summon)) problems.push(at('effects', '“战斗开始时出现召唤物”尚未选择召唤物，或者所选的召唤物已被删除。'));
+      if (!Number.isInteger(e.count) || e.count < 1 || e.count > 3) problems.push(at('effects', '每次出现的召唤物数量必须是 1 到 3。'));
+      if (!(e.atkPerLayer >= 0 && e.atkPerLayer <= 0.5)) problems.push(at('effects', '召唤物每层的攻击力提升必须在 0 到 50% 之间。'));
+      if (!(e.aspdPerLayer >= 0 && e.aspdPerLayer <= 20)) problems.push(at('effects', '召唤物每层的攻击速度提升必须在 0 到 20 之间。'));
     } else if (e.kind === 'ammoSummon') {
       const s = summonOf(e.summon);
-      if (!s) problems.push(at('effects', '「给召唤物填充弹药」还没有选召唤物，或者选的召唤物已经删掉了。'));
-      if (!Number.isInteger(e.ammo) || e.ammo < 0 || e.ammo > 99) problems.push(at('effects', '每次填充的弹药要是 0 到 99 发。'));
-      if (!(e.sp >= 0 && e.sp <= 50)) problems.push(at('effects', '每次回复的技力要在 0 到 50 之间。'));
-      if (e.ammo === 0 && !(e.sp > 0)) problems.push(at('effects', '「给召唤物填充弹药」的弹药和技力都是 0，什么也不会发生。'));
-      if (s && !spawned.has(e.summon)) warnings.push(at('effects', `没有盟约效果让「${s.name}」出场：要另外加一条「战斗开始时出现召唤物」，填充才有对象。`));
-      else if (s && !s.skill) warnings.push(at('effects', `「${s.name}」没有技能：填充的弹药和技力用不上。到召唤物页给它加一个技能。`));
-      else if (s && s.skill.kind !== 'ammo' && e.ammo > 0) warnings.push(at('effects', `「${s.name}」的技能不是弹药型，填充的弹药用不上（回复技力仍然有效）。`));
+      if (!s) problems.push(at('effects', '“给召唤物填充弹药”尚未选择召唤物，或者所选的召唤物已被删除。'));
+      if (!Number.isInteger(e.ammo) || e.ammo < 0 || e.ammo > 99) problems.push(at('effects', '每次填充的弹药必须是 0 到 99 发。'));
+      if (!(e.sp >= 0 && e.sp <= 50)) problems.push(at('effects', '每次回复的技力必须在 0 到 50 之间。'));
+      if (e.ammo === 0 && !(e.sp > 0)) problems.push(at('effects', '“给召唤物填充弹药”的弹药和技力都是 0，不会产生任何效果。'));
+      if (s && !spawned.has(e.summon)) warnings.push(at('effects', `没有盟约效果让“${s.name}”出场。需要另外添加一条“战斗开始时出现召唤物”，填充才有对象。`));
+      else if (s && !s.skill) warnings.push(at('effects', `“${s.name}”没有技能，填充的弹药和技力无法使用。请在召唤物页面为它添加技能。`));
+      else if (s && s.skill.kind !== 'ammo' && e.ammo > 0) warnings.push(at('effects', `“${s.name}”的技能不是弹药型，填充的弹药无法使用（回复技力仍然有效）。`));
     } else if (e.kind === 'ammoGain') {
-      if (!(e.base >= 0 && e.base <= 5)) problems.push(at('effects', '开启技能时弹药量的提升要在 0 到 500% 之间。'));
-      if (!(e.perLayer >= 0 && e.perLayer <= 1)) problems.push(at('effects', '每层弹药量的提升要在 0 到 100% 之间。'));
-      if (e.base === 0 && !(e.perLayer > 0)) problems.push(at('effects', '「开启技能时弹药量提升」的两个数都是 0，什么也不会发生。'));
+      if (!(e.base >= 0 && e.base <= 5)) problems.push(at('effects', '开启技能时弹药量的提升必须在 0 到 500% 之间。'));
+      if (!(e.perLayer >= 0 && e.perLayer <= 1)) problems.push(at('effects', '每层弹药量的提升必须在 0 到 100% 之间。'));
+      if (e.base === 0 && !(e.perLayer > 0)) problems.push(at('effects', '“开启技能时弹药量提升”的两个数值都是 0，不会产生任何效果。'));
     } else if (e.kind === 'ammoAtk') {
-      if (!(e.value > 0 && e.value <= 1)) problems.push(at('effects', '每发弹药的攻击力提升要在 0 到 100% 之间。'));
-      if (!(e.cap >= 0 && e.cap <= 20)) problems.push(at('effects', '攻击力提升的上限要在 0 到 2000% 之间（0 表示没有上限）。'));
-      else if (e.cap > 0 && e.cap < e.value) problems.push(at('effects', '攻击力提升的上限比每发的提升还小。'));
+      if (!(e.value > 0 && e.value <= 1)) problems.push(at('effects', '每发弹药的攻击力提升必须在 0 到 100% 之间。'));
+      if (!(e.cap >= 0 && e.cap <= 20)) problems.push(at('effects', '攻击力提升的上限必须在 0 到 2000% 之间（0 表示没有上限）。'));
+      else if (e.cap > 0 && e.cap < e.value) problems.push(at('effects', '攻击力提升的上限小于每发的提升。'));
     } else if (e.kind === 'coldWind') {
-      if (!(e.interval >= 1 && e.interval <= 60)) problems.push(at('effects', '寒风的间隔要在 1 到 60 秒之间。'));
-      if (!(e.duration > 0 && e.duration <= 30)) problems.push(at('effects', '寒冷的时间要在 0 到 30 秒之间。'));
+      if (!(e.interval >= 1 && e.interval <= 60)) problems.push(at('effects', '寒风的间隔必须在 1 到 60 秒之间。'));
+      if (!(e.duration > 0 && e.duration <= 30)) problems.push(at('effects', '寒冷的时间必须在 0 到 30 秒之间。'));
     } else if (e.kind === 'stat') {
       const st = BOND_STATS[e.stat];
-      if (!(e.value > 0) || e.value > st.max) problems.push(at('effects', `${st.label}的提升要在 0 到 ${st.pct ? `${st.max * 100}%` : st.max} 之间。`));
+      if (!(e.value > 0) || e.value > st.max) problems.push(at('effects', `${st.label}的提升必须在 0 到 ${st.pct ? `${st.max * 100}%` : st.max} 之间。`));
     } else if (e.kind === 'item') {
-      if (!ctx.items[e.item]) problems.push(at('effects', `找不到装备「${e.item}」。`));
+      if (!ctx.items[e.item]) problems.push(at('effects', `找不到装备“${e.item}”。`));
     } else if (!Number.isInteger(e.value) || e.value < 1 || e.value > 99) {
-      problems.push(at('effects', `「${EFFECT_KINDS[e.kind].label}」的数量要是 1 到 99 的整数。`));
+      problems.push(at('effects', `“${EFFECT_KINDS[e.kind].label}”的数量必须是 1 到 99 的整数。`));
     }
   }
   return { problems, warnings };
@@ -377,7 +377,7 @@ export function checkBondRules(rules, thresholds, ctx, at) {
   const tokens = new Set((ctx.summons ?? []).map((x) => x.key));
   for (const r of rules) {
     const c = checkRule(r, { attach: 'bond', tiers: thresholds.length, tokens, items: ctx.items });
-    const head = `「${ruleText(r, { token: (k) => (ctx.summons ?? []).find((x) => x.key === k)?.name ?? k, item: (id) => ctx.items[id]?.name ?? id })}」`;
+    const head = `“${ruleText(r, { token: (k) => (ctx.summons ?? []).find((x) => x.key === k)?.name ?? k, item: (id) => ctx.items[id]?.name ?? id })}”`;
     problems.push(...c.problems.map((m) => at('effects', `${head}：${m}`)));
     warnings.push(...c.warnings.map((m) => at('effects', `${head}：${m}`)));
   }
@@ -506,11 +506,11 @@ export function checkAddon(a, ctx) {
   const at = (section, message) => ({ bond: a.bond, section, message });
   const record = ctx.bonds[a.bond];
   if (!record) {
-    problems.push(at('effects', `这个游戏版本没有盟约「${a.bond}」。请删掉给它加的效果。`));
+    problems.push(at('effects', `这个游戏版本没有盟约“${a.bond}”。请删掉给它加的效果。`));
     return { problems, warnings };
   }
   const can = droppableTiers(record).map((x) => x.tier);
-  for (const t of a.dropTiers) if (!can.includes(t)) problems.push(at('effects', `官方【${record.name}】的第 ${t} 档效果去不掉（只有按人数判断的高档位可以整档去掉）。`));
+  for (const t of a.dropTiers) if (!can.includes(t)) problems.push(at('effects', `官方【${record.name}】的第 ${t} 档效果无法去掉（只有按人数判断的高档位可以整档去掉）。`));
   const fx = a.rules ? checkBondRules(a.rules, record.thresholds ?? [], ctx, at) : checkEffects(a.effects, record.thresholds ?? [], ctx, at, record.name ?? a.bond);
   problems.push(...fx.problems);
   warnings.push(...fx.warnings);
@@ -644,7 +644,7 @@ export function buildBonds(project, tables) {
     emit({ id, name: b.name, thresholds: b.thresholds, effects: b.effects, rules: b.rules, holders: [...b.members, ...b.diyMembers.filter((c) => units[c])], core: b.isCore, at: (section, message) => ({ bond: b.key, section, message }) });
     if (b.icon?.ref) {
       if (tables.icons?.[b.icon.ref]) icons[id] = { ref: b.icon.ref };
-      else warnings.push({ bond: b.key, section: 'basic', message: `这份原版里没有图标「${b.icon.ref}」，盟约会用默认图标。` });
+      else warnings.push({ bond: b.key, section: 'basic', message: `这份原版中没有图标“${b.icon.ref}”，盟约会用默认图标。` });
     } else if (b.icon?.png) {
       const rel = `assets/bonds/${b.key}.png`;
       icons[id] = rel;

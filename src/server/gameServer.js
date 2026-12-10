@@ -81,7 +81,7 @@ export class GameServer {
       log: this.lines.slice(-40),
       runtime: rt ? describeRuntime(rt) : null,
       // 找不到真正的 Node，退回了 Electron：脚本插件进不了房间
-      runtimeWarning: rt && !rt.ok ? '没有找到 Node.js（22 以上），游戏用的是编辑器内置的运行时：用到脚本的插件（召唤物、改官方盟约的效果等）会进不了房间。装一个 Node.js 再重启游戏，或者用安装包版的编辑器（自带 Node）。' : null,
+      runtimeWarning: rt && !rt.ok ? '没有找到 Node.js（22 或以上），游戏正在使用编辑器内置的运行时，带脚本的插件（召唤物、修改官方盟约效果等）无法进入房间。请安装 Node.js 后重启游戏，或者使用安装包版的编辑器（自带 Node）。' : null,
     };
   }
 

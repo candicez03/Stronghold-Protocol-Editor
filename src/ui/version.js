@@ -46,7 +46,7 @@ export function VersionSwitch({ versions, project, fromList = false, onDone }) {
   };
 
   return html`<div class="version-switch">
-    ${!known && html`<p class="warn-box small">这份原版里没有这个工程用的游戏版本（${project.gameVersion}），所以打不开。换到这份原版里有的一期就能接着编辑。</p>`}
+    ${!known && html`<p class="warn-box small">这份原版里没有这个工程用的游戏版本（${project.gameVersion}），因此无法打开。换到这份原版中存在的一期即可继续编辑。</p>`}
     <label class="field">
       <span>换到</span>
       <select value=${to} onChange=${(e) => setTo(e.currentTarget.value)} aria-label="换到哪个游戏版本">
@@ -54,13 +54,13 @@ export function VersionSwitch({ versions, project, fromList = false, onDone }) {
       </select>
     </label>
     ${same
-      ? html`<p class="muted small">这就是现在用的版本。要原样复制一份，用下面的「拷贝一份」。</p>`
+      ? html`<p class="muted small">这是当前使用的版本。如需原样复制，请使用下面的“拷贝一份”。</p>`
       : preview
         ? html`<${Preview} p=${preview} />`
-        : !error && html`<p class="muted small">正在看换过去会怎样…</p>`}
+        : !error && html`<p class="muted small">正在检查换版本的影响…</p>`}
     <p class="muted small">
-      换版本不删工程里的任何东西：那一期用不上的改动会留着，导出检查会把它们列出来，换回来就和原来一样。
-      拷贝是另起一个工程，插件 id 也不一样，两份以后各改各的，可以同时导出到游戏里。
+      换版本不会删除工程中的任何内容。新版本用不上的改动会保留，导出检查会列出它们，换回原版本后恢复原样。
+      拷贝会新建一个工程，插件 id 也不同。两份工程互不影响，可以同时导出到游戏中。
     </p>
     <div class="actions wrap">
       <button class="primary" disabled=${busy || same} onClick=${() => go(false)}>把这个工程换到${label}</button>
@@ -79,13 +79,13 @@ function Preview({ p }) {
     ${clean && html`<p class="ok-box">${p.changes} 处改动在${p.to.label}都用得上，没有新的问题。</p>`}
     ${p.problems.length > 0 &&
     html`<div class="warn-box">
-      <strong>换过去以后要处理 ${p.problems.length} 个问题</strong>（处理完才能导出；不处理也可以先换过去，或者换回来）：
+      <strong>换过去以后要处理 ${p.problems.length} 个问题</strong>（处理完才能导出。也可以先换过去再处理，或者换回来）：
       <ul>${p.problems.map((x) => html`<li>${x.message}</li>`)}</ul>
     </div>`}
     ${p.officialDiffs.length > 0 &&
     html`<div>
-      <strong>${p.officialDiffs.length} 处改过的数值，两期的官方值不一样</strong>：你改的值原样照搬过去，不跟着官方变。
-      <ul>${p.officialDiffs.map((x) => html`<li>${x.kindLabel}「${x.name}」${x.label}：官方 ${p.from.label} ${x.from}，${p.to.label} ${x.to}；你改成 ${x.value}</li>`)}</ul>
+      <strong>${p.officialDiffs.length} 处改过的数值，两期的官方值不一样</strong>：改过的值原样保留，不随官方值变化。
+      <ul>${p.officialDiffs.map((x) => html`<li>${x.kindLabel}“${x.name}”${x.label}：官方 ${p.from.label} ${x.from}，${p.to.label} ${x.to}；改为 ${x.value}</li>`)}</ul>
     </div>`}
     ${p.warnings.length > 0 &&
     html`<div>
@@ -94,7 +94,7 @@ function Preview({ p }) {
     </div>`}
     ${p.fixed.length > 0 &&
     html`<div>
-      <strong>换过去就没了的问题（${p.fixed.length}）</strong>：
+      <strong>换版本后消失的问题（${p.fixed.length}）</strong>：
       <ul>${p.fixed.map((x) => html`<li>${x.message}</li>`)}</ul>
     </div>`}
   </div>`;

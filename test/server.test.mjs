@@ -64,19 +64,19 @@ test('导出：写入 plugins/，不覆盖别人的插件', async () => {
   assert.equal(built.manifest.license, 'CC-BY-4.0');
   assert.equal(built.manifest.authors, undefined);
   assert.ok(built.warnings.some((w) => w.key === 'settings|authors'));
-  assert.match(built.files['README.md'], /作者没有填写/);
+  assert.match(built.files['README.md'], /作者和维护者 \| （未填写）/);
   // 只改数值的插件不带脚本，放进 plugins/ 就能用，不提沙箱
-  assert.match(built.files['README.md'], /## 怎么装/);
+  assert.match(built.files['README.md'], /## 安装/);
   assert.doesNotMatch(built.files['README.md'], /sandbox/);
   const signed = buildPlugin({ ...p, authors: ['小明', 'xiaohong'], license: 'CC0-1.0', homepage: 'https://example.com/me' }, inst);
   assert.deepEqual(signed.manifest.authors, ['小明', 'xiaohong']);
   assert.equal(signed.manifest.license, 'CC0-1.0');
   assert.equal(signed.manifest.homepage, 'https://example.com/me');
   assert.ok(!signed.warnings.some((w) => w.key === 'settings|authors'));
-  assert.match(signed.files['README.md'], /作者和维护者：小明、xiaohong/);
-  assert.match(signed.files['README.md'], /许可证：CC0-1\.0/);
+  assert.match(signed.files['README.md'], /作者和维护者 \| 小明、xiaohong/);
+  assert.match(signed.files['README.md'], /许可证 \| CC0-1\.0/);
   assert.match(signed.files['README.md'], /请到 https:\/\/example\.com\/me 联系作者/);
-  assert.match(signed.files['README.md'], /不要报到原版仓库/);
+  assert.match(signed.files['README.md'], /请勿反馈到原版仓库/);
   const dir = writePlugin(p, inst, built);
   assert.ok(ownedBy(dir, p.id));
   assert.ok(fs.existsSync(path.join(dir, 'plugin.json')));

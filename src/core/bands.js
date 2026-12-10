@@ -47,7 +47,7 @@ export function bandRuleLines(a, names) {
 export function checkBandAddon(a, ctx) {
   const problems = [];
   const warnings = [];
-  if (!ctx.bands[a.band]) problems.push({ section: 'effects', message: `这一期没有策略「${a.band}」。` });
+  if (!ctx.bands[a.band]) problems.push({ section: 'effects', message: `这一期没有策略“${a.band}”。` });
   const lowered = lowerBandRules(a.rules, { band: a.band });
   for (const r of a.rules) {
     const c = checkRule(r, { attach: 'band', items: ctx.items, bonds: ctx.isBond ?? (ctx.bonds ? (id) => !!ctx.bonds[id] : undefined) });

@@ -20,7 +20,7 @@ let drag = null;
 /** 按在输入框、下拉框上时不开始拖（不然选不了文字）。 */
 let pressedField = false;
 
-const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段', both: '两边都行' };
+const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段', both: '均可' };
 const ATTACH_TIERED = new Set(['bond', 'addon']);
 
 /** 参数不写在积木的句子里时，前面的小字。 */
@@ -95,7 +95,7 @@ function Palette({ attach, onPick, onTrash }) {
     </div>
     <div class="bk-palette-list">
       ${tab === 'do' && html`<div class="bk-group">
-        <div class="blk blk-ifp" draggable="true" title="满足条件时才做里面的动作，可以套几层"
+        <div class="blk blk-ifp" draggable="true" title="满足条件时才执行里面的动作，可以嵌套多层"
           onDragStart=${start({ kind: 'do', key: 'if', text: '如果…就…' })} onDragEnd=${dragEnd}
           onClick=${() => onPick({ kind: 'do', key: 'if' })}>如果 ◇ 就…</div>
       </div>`}
@@ -105,7 +105,7 @@ function Palette({ attach, onPick, onTrash }) {
           onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`)}
       </div>`)}
     </div>
-    <div class="bk-trash-tip muted small">${hot ? '松开就删除' : '把画布上的积木拖回这里就删除'}</div>
+    <div class="bk-trash-tip muted small">${hot ? '松开即删除' : '把画布上的积木拖到这里即可删除'}</div>
   </div>`;
 }
 
@@ -167,7 +167,7 @@ function ValueField({ value, pct, ctx, onChange, label }) {
         每 <${NumberField} value=${v.per.every ?? 1} min=${1} step=${1} label="每几个" onChange=${(every) => set({ per: { ...v.per, every: Math.max(1, Math.trunc(every)) } })} /> 个再
         <${NumberField} value=${v.per.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ per: { ...v.per, add } })} />
       </span>`}
-      <span class="bk-pop-row">至多 <${NumberField} value=${v.max ?? 0} pct=${pct} min=${0} label="上限" onChange=${(max) => set({ max: max || null })} /><span class="muted small">0 是不限</span></span>
+      <span class="bk-pop-row">至多 <${NumberField} value=${v.max ?? 0} pct=${pct} min=${0} label="上限" onChange=${(max) => set({ max: max || null })} /><span class="muted small">0 表示不限</span></span>
       ${ctx.attach === 'trait' && html`<label class="bk-pop-row"><input type="checkbox" checked=${v.elite != null} onChange=${(ev) => set({ elite: ev.currentTarget.checked ? v.n : null })} />精锐时改为</label>`}
       ${ctx.attach === 'trait' && v.elite != null && html`<span class="bk-pop-row sub"><${NumberField} value=${v.elite} pct=${pct} label="精锐时的数值" onChange=${(elite) => set({ elite })} /></span>`}
       <button class="small" onClick=${() => setOpen(false)}>完成</button>
@@ -190,7 +190,7 @@ function LayerBonds({ value, options, onChange }) {
         onChange=${(x) => put(list.map((y, j) => (j === i ? x : y)))} />
       ${list.length > 1 && html`<button class="bk-x small" title="不算这个盟约" aria-label=${`不算第 ${i + 1} 个盟约`} onClick=${() => put(list.filter((_, j) => j !== i))}>×</button>`}
     </span>`)}
-    ${list.length < 4 && free.length > 0 && html`<button class="ghost small" title="几个盟约的层数加在一起算（只算已激活的）" onClick=${() => put([...list, free[0][0]])}>＋盟约</button>`}
+    ${list.length < 4 && free.length > 0 && html`<button class="ghost small" title="多个盟约的层数合并计算（只计算已激活的）" onClick=${() => put([...list, free[0][0]])}>＋盟约</button>`}
   </span>`;
 }
 
@@ -377,7 +377,7 @@ function IfBlock({ rule, path, step, ops, ctx }) {
       <span class="bk-word">如果</span>
       <${CondBlock} cond=${step.cond} at=${at} ops=${ops} ctx=${ctx} />
       <span class="bk-word">就</span>
-      <button class="bk-x" aria-label="删除这个「如果」块和里面的动作" onClick=${() => ops.removeStep(at)}>×</button>
+      <button class="bk-x" aria-label="删除这个“如果”块和里面的动作" onClick=${() => ops.removeStep(at)}>×</button>
     </div>
     <div class="blk-c-body"><${Steps} rule=${rule} parent=${path} steps=${step.do} ops=${ops} ctx=${ctx} /></div>
     <div class="blk-c-foot"></div>
@@ -417,7 +417,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
         ${limits.map(([k, label]) => html`<label class="bk-limit-row">${label}
           <input class="bk-num" type="number" min="0" value=${rule.limit?.[k] ?? 0}
             onChange=${(ev) => { const lim = { ...(rule.limit ?? {}), [k]: Math.max(0, Number(ev.currentTarget.value) || 0) }; if (!lim[k]) delete lim[k]; ops.patchRule(rule.id, { limit: Object.keys(lim).length ? lim : undefined }); }} />
-          <span class="muted small">0 是不限</span></label>`)}
+          <span class="muted small">0 表示不限</span></label>`)}
       </details>
     </div>
   </div>`;
@@ -427,9 +427,9 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
 function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   return html`<div class=${`bk-stack bk-loose${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>
-    <div class="bk-hat-slot" title="按住这里拖动这组积木；把「当…时」拖进来就接上了" ...${dragProps({ kind: 'rule', rule: rule.id, loose: true })}
+    <div class="bk-hat-slot" title="按住此处拖动这组积木，把“当…时”拖进来即可接上" ...${dragProps({ kind: 'rule', rule: rule.id, loose: true })}
       ...${dropProps((d) => d.src === 'palette' && d.kind === 'when', (d) => ops.setTrigger(rule.id, d.key))}>
-      <span>＋ 把「当…时」拖到这里接上</span>
+      <span>＋ 把“当…时”拖到这里接上</span>
       <button class="bk-x" aria-label="删除这组积木" onClick=${() => ops.removeRule(rule.id)}>×</button>
     </div>
     <div class=${`bk-conds${rule.if.length ? '' : ' empty'}`} ...${dropProps(isCondDrag, (d) => ops.dropCond(d, { rule: rule.id, path: null }))}>
@@ -488,7 +488,7 @@ export function BlockEditor(props) {
   const sideOfRule = (id) => TRIGGERS[rules.find((r) => r.id === id)?.when.t]?.side ?? 'battle';
   const looseRule = (fields) => E.makeRule(rules, { when: { t: LOOSE }, tier: tierOf(), ...fields });
   const real = rules.filter((r) => !isLoose(r));
-  const tooMany = `一处最多 ${RULE_LIMITS.rules} 条效果、每条最多 ${RULE_LIMITS.steps} 个动作、「如果」最多套 ${RULE_LIMITS.depth} 层。`;
+  const tooMany = `一处最多 ${RULE_LIMITS.rules} 条效果、每条最多 ${RULE_LIMITS.steps} 个动作、“如果”最多套 ${RULE_LIMITS.depth} 层。`;
 
   const ops = {
     patchRule: (id, patch) => commit(E.patchRule(rules, id, patch)),
@@ -648,7 +648,7 @@ export function BlockEditor(props) {
   };
   // 从说明读出来的效果：换上不重复的 id，排在画布下面
   const addRead = (list) => {
-    if (rules.length + list.length > RULE_LIMITS.rules) return `放不下了：一处最多 ${RULE_LIMITS.rules} 条效果，现在有 ${rules.length} 条。少勾几条，或者先删掉一些。`;
+    if (rules.length + list.length > RULE_LIMITS.rules) return `超出上限：一处最多 ${RULE_LIMITS.rules} 条效果，当前已有 ${rules.length} 条。请少勾选几条，或者先删除一些。`;
     let next = rules;
     for (const r of list) {
       const { at, official, ...rest } = r;
@@ -661,16 +661,16 @@ export function BlockEditor(props) {
     props.seed?.onAdopt?.();
     commit(next);
     setTextOpen(false);
-    setNote(`放上了 ${list.length} 条效果，排在画布下面，可以接着改。`);
+    setNote(`已放上 ${list.length} 条效果，排在画布下方，可以继续修改。`);
     return null;
   };
   return html`<div class="bk-editor">
     <${Palette} attach=${attach} onPick=${pick} onTrash=${trash} />
     <div class="bk-main">
       <div class="bk-toolbar">
-        <span class="muted small">${real.length ? `${real.length} 条效果` : '还没有效果：从左边拖一块「当…时」到下面，或者点一下。'}${rules.length > real.length ? ` · ${rules.length - real.length} 组还没接「当…时」` : ''}</span>
+        <span class="muted small">${real.length ? `${real.length} 条效果` : '还没有效果。从左侧拖一块“当…时”到下方，或者直接点击它。'}${rules.length > real.length ? ` · ${rules.length - real.length} 组尚未接上“当…时”` : ''}</span>
         ${note && html`<span class="bk-note">${note}</span>`}
-        <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen} title="粘贴官方说明读成积木，或者用自己的话写、交给 AI 翻译">从说明文字读 · 让 AI 翻译</button>
+        <button class="small" onClick=${() => setTextOpen(!textOpen)} aria-expanded=${textOpen} title="粘贴官方说明读成积木，或者用自己的话描述并交给 AI 翻译">从说明文字读 · 让 AI 翻译</button>
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
       </div>
       ${textOpen && html`<${FromText} key=${props.seed?.key ?? 'plain'} attach=${attach} seed=${props.seed} ctx=${parseCtx} check=${checkCtx}

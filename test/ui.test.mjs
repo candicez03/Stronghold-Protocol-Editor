@@ -151,7 +151,7 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     await shop.locator('label.roster-row', { hasText: '乙' }).locator('input[type=checkbox]').click();
     await shop.locator('label.roster-row', { hasText: '乙' }).getByText('已撤下').waitFor();
     // 把演示上半的「丙」加进商店
-    await shop.locator('summary', { hasText: '把别的期的干员加进来（2）' }).click();
+    await shop.locator('summary', { hasText: '加入其他期的干员（2）' }).click();
     await shop.locator('.roster-row', { hasText: '丙' }).getByRole('button', { name: '加进商店' }).click();
     await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
     // 一名干员不能同时在商店和自选里：「丙」勾上自选（有完整资料）就离开商店，「丁」没有资料不能选
@@ -170,11 +170,11 @@ test('商店和自选：撤下商店干员、加入别的期的干员、打开�
     assert.equal(await diy.locator('.roster-row', { hasText: '丁' }).locator('input[type=checkbox]').isDisabled(), true);
     // 也可以直接拖：商店里的「丙」拖到自选，再从自选拖回商店
     await shop.locator('label.roster-row', { hasText: '丙' }).dragTo(diy);
-    await page.getByText('「丙」换成了自选干员').waitFor();
+    await page.getByText('“丙”换成了自选干员').waitFor();
     await shop.locator('label.roster-row', { hasText: '丙' }).waitFor({ state: 'detached' });
     assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), true);
     await diyC.dragTo(shop);
-    await page.getByText('「丙」换成了商店干员').waitFor();
+    await page.getByText('“丙”换成了商店干员').waitFor();
     await shop.locator('label.roster-row', { hasText: '丙' }).getByText('照搬演示上半').waitFor();
     assert.equal(await diyC.locator('input[type=checkbox]').isChecked(), false);
     // 全干员：只在演示上半能自选的「戊」放进这一期的自选（照着那一期补自选资料），再取消
@@ -240,7 +240,7 @@ test('新盟约的成员在商店和自选两行之间拖动：这名干员在�
     // 把「丙」从自选拖到商店那一行
     await diyRow.locator('.chip', { hasText: '丙' }).dragTo(shopRow);
     await shopRow.locator('.chip', { hasText: '丙' }).waitFor();
-    await members.getByText('「丙」换成了商店干员').waitFor();
+    await members.getByText('“丙”换成了商店干员').waitFor();
     assert.equal(await diyRow.locator('.chip', { hasText: '丙' }).count(), 0);
     let roster = await t.api('GET', 'roster');
     assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_c', true]]);
@@ -249,7 +249,7 @@ test('新盟约的成员在商店和自选两行之间拖动：这名干员在�
     // 用按钮换回自选
     await shopRow.locator('.chip', { hasText: '丙' }).getByRole('button', { name: /换成自选干员/ }).click();
     await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
-    await members.getByText('「丙」换成了自选干员').waitFor();
+    await members.getByText('“丙”换成了自选干员').waitFor();
     roster = await t.api('GET', 'roster');
     assert.equal(roster.changes.some((c) => c.side === 'shop' && c.on), false);
     assert.equal(roster.diy.find((o) => o.charId === 'char_c')?.inPool, true);
@@ -290,7 +290,7 @@ test('导出的检查结果过时了：改完再打开导出，自动重新检�
     await page.waitForFunction(() => !document.body.textContent.includes('正在重新导出并检查'));
     await page.locator('aside.panel .ok-box, aside.panel .error-box, aside.panel .error').first().waitFor();
     assert.equal(exports, 2);
-    assert.equal(await page.getByText('检查以后工程又改过').count(), 0);
+    assert.equal(await page.getByText('检查后工程又有修改').count(), 0);
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();
@@ -305,14 +305,14 @@ test('工程设置：作者、许可证、反馈地址；错误的地址提示�
     await page.getByRole('button', { name: '工程设置' }).click();
     // 没有「保存」键：改完（离开输入框）就自动保存，出错在原地说明
     assert.equal(await page.locator('.settings').getByRole('button', { name: '保存' }).count(), 0);
-    await page.getByPlaceholder('你的网名或 GitHub 账号').fill('小明，xiaohong');
-    await page.getByPlaceholder('你的网名或 GitHub 账号').blur();
+    await page.getByPlaceholder('网名或 GitHub 账号').fill('小明，xiaohong');
+    await page.getByPlaceholder('网名或 GitHub 账号').blur();
     await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
-    await page.getByPlaceholder('https://…（可以不填）').fill('ftp://x');
-    await page.getByPlaceholder('https://…（可以不填）').blur();
+    await page.getByPlaceholder('https://…（可选）').fill('ftp://x');
+    await page.getByPlaceholder('https://…（可选）').blur();
     await page.locator('.settings .error').getByText(/http/).first().waitFor();
-    await page.getByPlaceholder('https://…（可以不填）').fill('https://example.com/me');
-    await page.getByPlaceholder('https://…（可以不填）').blur();
+    await page.getByPlaceholder('https://…（可选）').fill('https://example.com/me');
+    await page.getByPlaceholder('https://…（可选）').blur();
     await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     const state = await t.api('GET', 'state');
     assert.deepEqual(state.project.authors, ['小明', 'xiaohong']);
@@ -379,18 +379,18 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     const summonKey = 's1';
     const savedRange = async () => (await t.api('GET', `newsummon?key=${summonKey}`)).summon.range;
     const settledSummon = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
-    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByText('当前使用攻击方式的默认范围').waitFor();
     await range.getByRole('button', { name: '前方整行（到地图尽头）' }).click();
-    await range.getByText(/自己画的范围，共 21 格/).waitFor();
+    await range.getByText(/自定义范围，共 21 格/).waitFor();
     assert.deepEqual((await savedRange()).far, [0]);
     await range.getByRole('button', { name: '同一行一直延伸到地图尽头' }).click();
-    await range.getByText(/自己画的范围，共 10 格/).waitFor();
+    await range.getByText(/自定义范围，共 10 格/).waitFor();
     await range.getByRole('button', { name: '清空' }).click();
     await range.getByText(/共 0 格/).waitFor();
     await range.getByRole('gridcell', { name: '上方第 1 行，前方第 1 格' }).click();
     await range.getByText(/共 1 格/).waitFor();
-    // 等保存完（「攻击范围是空的」的提醒消失，格子会往上挪）再量位置
-    await range.getByText('攻击范围是空的').waitFor({ state: 'detached' });
+    // 等保存完（「攻击范围为空」的提醒消失，格子会往上挪）再量位置
+    await range.getByText('攻击范围为空').waitFor({ state: 'detached' });
     await settledSummon();
     // 按住从（下 1，前 1）拖到（下 1，前 4）：刷上 4 格
     const a = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 1 格' }).boundingBox();
@@ -403,7 +403,7 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     await settledSummon();
     assert.equal(JSON.stringify(await savedRange()), JSON.stringify({ cells: [[-1, 1], [1, 1], [1, 2], [1, 3], [1, 4]], far: [] }));
     await range.getByRole('button', { name: '用攻击方式的默认范围' }).click();
-    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByText('当前使用攻击方式的默认范围').waitFor();
     assert.equal(await savedRange(), null);
 
     await page.getByRole('button', { name: '盟约', exact: true }).click();
@@ -434,8 +434,8 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     const token = blocks.locator('.bk-stack .blk-act').getByLabel('召唤物');
     await token.waitFor();
     if ((await token.inputValue()) === '') await token.selectOption({ label: '冰淇淋机' });
-    await blocks.locator('.bk-read', { hasText: '战斗开始时，场上出现「冰淇淋机」' }).waitFor();
-    await page.locator('pre.desc-preview', { hasText: /场上出现「冰淇淋机」/ }).waitFor();
+    await blocks.locator('.bk-read', { hasText: '战斗开始时，场上出现“冰淇淋机”' }).waitFor();
+    await page.locator('pre.desc-preview', { hasText: /场上出现“冰淇淋机”/ }).waitFor();
     const saved = await t.api('GET', 'newbond?key=b1');
     assert.equal(saved.bond.rules.length, 1);
     assert.deepEqual(saved.bond.rules[0].when, { t: 'battleStart' });
@@ -500,7 +500,7 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
       await input.press('Tab');
       await settled();
     }
-    await skill.locator('label.field', { hasText: '什么时候开启' }).locator('select').selectOption('members');
+    await skill.locator('label.field', { hasText: '开启时机' }).locator('select').selectOption('members');
     await settled();
     await skill.locator('label.field', { hasText: '技能期间的攻击' }).locator('select').selectOption('pierce');
     await settled();
@@ -599,9 +599,9 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     await settled();
 
     const preview = addon.locator('pre.desc-preview');
-    await preview.getByText(/<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1/).waitFor();
+    await preview.getByText(/<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个“信仰和面机”（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1/).waitFor();
     const said = await preview.textContent();
-    assert.match(said, /为「信仰和面机」填充5发弹药；为「信仰和面机」回复1点技力/);
+    assert.match(said, /为“信仰和面机”填充5发弹药；为“信仰和面机”回复1点技力/);
     assert.match(said, /其他本盟约干员攻击力\+3%，直到这名干员的技能结束/);
     assert.doesNotMatch(said, /全体【拉特兰】干员攻击力\+4%|所有【拉特兰】干员攻击力提升/);
     const view = await t.api('GET', 'bond-addon?bond=lateranoShip');
@@ -642,16 +642,16 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     await join.locator('.pick-list label', { hasText: '丙' }).locator('input').check();
     await join.locator('h3', { hasText: '成员（3）' }).waitFor();
     await join.locator('[data-zone="diy"] .chip', { hasText: '丙' }).getByText('插件加入').waitFor();
-    await join.getByText(/一名玩家最多能凑出 3 名不同成员/).waitFor();
+    await join.getByText(/一名玩家最多能凑齐 3 名不同成员/).waitFor();
     // 官方成员也能移出、再放回
     await join.getByRole('button', { name: '把甲移出盟约' }).click();
-    await join.getByText('移出了的官方成员（1）').waitFor();
-    await join.getByText(/一名玩家最多能凑出 2 名不同成员/).waitFor();
+    await join.getByText('已移出的官方成员（1）').waitFor();
+    await join.getByText(/一名玩家最多能凑齐 2 名不同成员/).waitFor();
     let joined = await t.api('GET', 'join?bond=testShip');
     assert.deepEqual(joined.join.leave, ['char_a']);
     await join.getByRole('button', { name: '把甲放回盟约' }).click();
-    await join.getByText(/一名玩家最多能凑出 3 名不同成员/).waitFor();
-    assert.equal(await join.getByText('移出了的官方成员').count(), 0);
+    await join.getByText(/一名玩家最多能凑齐 3 名不同成员/).waitFor();
+    assert.equal(await join.getByText('已移出的官方成员').count(), 0);
 
     // 点官方成员乙：编辑特质，加一条「休整期结束时」，默认选的是刚才的盟约
     await join.getByRole('button', { name: '乙', exact: true }).click();
@@ -677,11 +677,11 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     // 干员页里退出官方盟约、放回、加入别的盟约再退出
     const bonds = page.locator('section[data-section="bonds"]');
     await bonds.getByRole('button', { name: '退出测试盟约' }).click();
-    await bonds.getByText('退出了的官方盟约').waitFor();
+    await bonds.getByText('已退出的官方盟约').waitFor();
     joined = await t.api('GET', 'join?bond=testShip');
     assert.deepEqual(joined.join.leave, ['char_b']);
     await bonds.getByRole('button', { name: '回到测试盟约' }).click();
-    await bonds.getByText('退出了的官方盟约').waitFor({ state: 'detached' });
+    await bonds.getByText('已退出的官方盟约').waitFor({ state: 'detached' });
     const others = await bonds.getByLabel('加入盟约').locator('option').allTextContents();
     assert.ok(others.length > 1, `可以加入的盟约：${others.join('、')}`);
     await bonds.getByLabel('加入盟约').selectOption({ label: '别的盟约（新盟约）' });
@@ -704,7 +704,7 @@ test('官方盟约加人，给成员编辑特质：休整期结束时（照着�
     await page.getByRole('button', { name: '干员', exact: true }).click();
     await page.locator('.sidebar button.row', { hasText: '丙' }).click();
     await page.locator('h2', { hasText: '丙' }).waitFor();
-    await page.getByText('自选干员没有自己的官方特质').waitFor();
+    await page.getByText('自选干员没有独立的官方特质').waitFor();
     await page.locator('section[data-section="bonds"]').getByText('插件加入').waitFor();
     await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
     await palette.locator('.blk', { hasText: '获得本干员时' }).click();
@@ -744,9 +744,9 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
     await panel.getByLabel('精锐').fill('<休整期结束时>使已激活的【测试盟约】层数+8');
     await panel.getByRole('button', { name: '读成积木' }).click();
     await panel.locator('.bk-found-list li', { hasText: '休整期结束时，使已激活的【测试盟约】层数+4' }).waitFor();
-    await panel.getByText('免得算两遍').waitFor();
+    await panel.getByText('避免重复计算').waitFor();
     await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('已放上 1 条效果').waitFor();
     await page.getByText('正在保存…').waitFor({ state: 'hidden' });
     const id = (await page.locator('article.operator header .mono').textContent()).trim();
     let op = await t.api('GET', `operator?id=${encodeURIComponent(id)}`);
@@ -759,9 +759,9 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
     await panel.getByLabel('说明文字').waitFor();
     await panel.getByLabel('说明文字').fill('本干员击倒敌人时，让全场敌人原地跳舞并获得1点部署费用');
     await panel.getByRole('button', { name: '读成积木' }).click();
-    await panel.getByText('还有 1 行没认出来').waitFor();
+    await panel.getByText('还有 1 行未识别').waitFor();
     await panel.getByRole('button', { name: '复制给 AI 的话' }).click();
-    await panel.getByText(/看要复制的话/).waitFor();
+    await panel.getByText(/查看要复制的内容/).waitFor();
     const reply = '```json\n' + JSON.stringify({
       rules: [
         { line: 1, when: { t: 'kill', who: 'self' }, if: [], do: [{ t: 'dp', value: 1 }] },
@@ -773,9 +773,9 @@ test('照着官方特质改：普通和精锐读成一条积木，去掉官方�
     await panel.getByRole('button', { name: '读 AI 的回答' }).click();
     await panel.locator('.bk-found-list li', { hasText: '获得1点部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
     await panel.getByText('里面有编辑器没有的积木').waitFor();
-    await panel.getByText('AI 说这些做不到').waitFor();
+    await panel.getByText('AI 认为以下效果无法实现').waitFor();
     await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('已放上 1 条效果').waitFor();
     await page.getByText('正在保存…').waitFor({ state: 'hidden' });
     op = await t.api('GET', `operator?id=${encodeURIComponent(id)}`);
     assert.equal(op.trait.rules.length, 2);
@@ -805,16 +805,16 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
     await t.api('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
     await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
     const addon = page.locator('section[data-section="addon"]');
-    await addon.getByText('想用自己的话写效果、让 AI 翻译').waitFor();
+    await addon.getByText('如需用自己的话描述效果并交给 AI 翻译').waitFor();
     await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
     const panel = addon.locator('.bk-fromtext');
     // 规则能认的话也不先读：整段交给 AI
     await panel.getByLabel('说明文字').fill('6人：战斗开始时给我方回1点部署费用，再让敌人原地跳舞');
     await panel.getByRole('button', { name: '复制任务包' }).click();
     await panel.getByText('整段交给 AI 的 1 行：').waitFor();
-    await panel.getByText(/看要复制的话/).waitFor();
+    await panel.getByText(/查看要复制的内容/).waitFor();
     const pkg = await panel.locator('textarea.ai-package').inputValue();
-    assert.match(pkg, /官方盟约「测试盟约」新加的效果。档位人数：3 \/ 6/);
+    assert.match(pkg, /官方盟约“测试盟约”新加的效果。档位人数：3 \/ 6/);
     assert.match(pkg, /1\. 6人：战斗开始时给我方回1点部署费用/);
     const reply = '```json\n' + JSON.stringify({
       rules: [{ line: 1, tier: 2, when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: 1 }] }],
@@ -823,9 +823,9 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
     await panel.getByPlaceholder('把 AI 的回答粘贴到这里').fill(reply);
     await panel.getByRole('button', { name: '读 AI 的回答' }).click();
     await panel.locator('.bk-found-list li', { hasText: '部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
-    await panel.getByText('AI 说这些做不到').waitFor();
+    await panel.getByText('AI 认为以下效果无法实现').waitFor();
     await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('已放上 1 条效果').waitFor();
     await addon.locator('.chip', { hasText: '已修改' }).waitFor();
     let view = await t.api('GET', 'bond-addon?bond=testShip');
     assert.deepEqual(view.addon.rules.map((r) => [r.tier, r.when.t, ...r.do.map((x) => x.t)]), [[2, 'battleStart', 'dp']]);
@@ -838,7 +838,7 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
     await panel.locator('.bk-found-list li', { hasText: '部署费用' }).locator('.chip', { hasText: 'AI' }).waitFor();
     assert.match(asked.messages[1].content, /1\. 3人：开局多给一点费用/);
     await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('已放上 1 条效果').waitFor();
     await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 2);
     view = await t.api('GET', 'bond-addon?bond=testShip');
     assert.deepEqual(view.addon.rules.map((r) => [r.tier, r.when.t, r.do[0].value.n]), [[2, 'battleStart', 1], [1, 'battleStart', 2]]);
@@ -915,7 +915,7 @@ test('跟 AI 反复讨论：方案卡片上追问（只回答问题 / 给新方�
     assert.deepEqual(asked[0].messages.map((m) => m.role), ['system', 'user', 'assistant', 'user', 'assistant', 'user', 'assistant', 'user']);
     assert.match(asked[0].messages.at(-1).content, /现在平衡吗/);
     await inPanel.getByRole('button', { name: '接受' }).click();
-    await page.getByText('现在没有待批准的提案').waitFor();
+    await page.getByText('没有待批准的提案').waitFor();
     const saved = await t.api('GET', `newbond?key=${key}`);
     assert.equal(saved.bond.rules[0].do[0].value.n ?? saved.bond.rules[0].do[0].value, 0.15);
     await page.locator('.panel header button[title="关闭"]').click();
@@ -938,7 +938,7 @@ test('跟 AI 反复讨论：方案卡片上追问（只回答问题 / 给新方�
     await panel.locator('.ai-log li.ai', { hasText: '改成 2 点了' }).waitFor();
     assert.match(asked.at(-1).messages.at(-1).content, /给 2 点/);
     await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByText('放上了 1 条效果').waitFor();
+    await page.getByText('已放上 1 条效果').waitFor();
     await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 1);
     assert.deepEqual(t.errors, []);
   } finally {
@@ -964,9 +964,9 @@ test('积木：动作、条件单独放上画布不自动配「当…时」；�
     await palette.locator('.blk', { hasText: /^获得2资金$/ }).click();
     await saved();
     await sec.locator('.bk-loose').waitFor();
-    assert.equal(await canvas.locator('.blk-hat').count(), 0, '没有自动加「当…时」');
-    await sec.getByText('1 组还没接「当…时」').waitFor();
-    await sec.locator('.bk-loose').getByText('还没接「当…时」').waitFor();
+    assert.equal(await canvas.locator('.blk-hat').count(), 0, '没有自动加“当…时”');
+    await sec.getByText('1 组尚未接上“当…时”').waitFor();
+    await sec.locator('.bk-loose').getByText('尚未接上“当…时”').waitFor();
     let a = await addon();
     assert.deepEqual([a.rules.length, a.loose?.length], [0, 1], JSON.stringify(a));
     assert.ok(!(await sec.locator('pre.desc-preview').innerText()).includes('获得2资金'));
@@ -1028,7 +1028,7 @@ test('官方策略加积木：拼一条效果，说明接在官方后面，改�
     await page.getByRole('button', { name: '策略', exact: true }).click();
     await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
     const sec = page.locator('section[data-section="band-rules"]');
-    await sec.getByText('只在玩家选了【测试策略】时生效').waitFor();
+    await sec.getByText('只在玩家选择“测试策略”时生效').waitFor();
     const palette = sec.locator('.bk-palette');
     await palette.locator('.blk', { hasText: '每回合开始时' }).click();
     await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
@@ -1081,7 +1081,7 @@ test('自动试一下：没有能试的时说明试什么；原版没带战斗�
     await newProject(page, '自动试');
     await page.getByRole('button', { name: '自动试一下' }).click();
     await page.getByRole('button', { name: '开始试' }).click();
-    await page.getByText('这个工程里还没有能自动试的东西').waitFor();
+    await page.getByText('这个工程中还没有可以自动试用的内容').waitFor();
     // 给策略加一条战斗效果再试：测试用的原版没有战斗测试工具
     await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: [{ id: 'r', when: { t: 'battleStart' }, do: [{ t: 'dp', value: 1 }] }] } });
     await page.getByRole('button', { name: '再试一次' }).click();
@@ -1125,7 +1125,7 @@ test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约�
     await page.locator('h3', { hasText: '怎么出场' }).waitFor();
     await page.locator('section[data-section="look"] input[type=file]').setInputFiles(fig);
     const dialog = page.getByRole('dialog', { name: '调整图片' });
-    await dialog.getByText('自动认出背景是白色').waitFor();
+    await dialog.getByText('已识别出背景为白色').waitFor();
     await dialog.getByRole('button', { name: '用这张' }).click();
     await dialog.waitFor({ state: 'detached' });
     const key = (await t.api('GET', 'list?kind=token&q=')).rows.find((r) => r.isNew).id.slice('new:'.length);
@@ -1158,14 +1158,14 @@ test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约�
     await page.getByRole('button', { name: '＋ 新建盟约' }).click();
     await page.locator('.icon-field input[type=file]').waitFor({ state: 'attached' });
     await page.locator('.icon-field input[type=file]').setInputFiles(fig);
-    await dialog.getByText('自动认出背景是白色').waitFor();
+    await dialog.getByText('已识别出背景为白色').waitFor();
     await dialog.getByRole('checkbox', { name: '透明色' }).uncheck();
-    await dialog.getByText('在游戏里会是一个灰色方块').waitFor();
+    await dialog.getByText('在游戏中会显示为一个灰色方块').waitFor();
     await dialog.getByRole('button', { name: '在图上点选颜色' }).click();
     // 人形右边的白底（自动摆放后图片的左上角在编辑区外面）
     await dialog.locator('canvas.image-stage').click({ position: { x: 290, y: 160 } });
-    await dialog.getByText(/把白色（#ffffff）设成了透明/).waitFor();
-    assert.equal(await dialog.getByText('在游戏里会是一个灰色方块').count(), 0);
+    await dialog.getByText(/已把白色（#ffffff）设为透明/).waitFor();
+    assert.equal(await dialog.getByText('在游戏中会显示为一个灰色方块').count(), 0);
     await dialog.getByRole('button', { name: '用这张' }).click();
     await dialog.waitFor({ state: 'detached' });
     await page.locator('.icon-field').getByText('上传的图片', { exact: true }).waitFor();
@@ -1174,7 +1174,7 @@ test('上传图片：自动去掉白底并摆进菱形；调整图片；盟约�
     const bad = path.join(tmp, 'not-image.png');
     fs.writeFileSync(bad, 'not an image');
     await page.locator('.icon-field input[type=file]').setInputFiles(bad);
-    await dialog.getByText('读不了这张图片').waitFor();
+    await dialog.getByText('无法读取这张图片').waitFor();
     await dialog.getByRole('button', { name: '取消' }).click();
     await dialog.waitFor({ state: 'detached' });
     assert.deepEqual(t.errors, []);
@@ -1261,8 +1261,8 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
   try {
     await newProject(page, '界面完整流程');
     await page.getByRole('button', { name: '工程设置' }).click();
-    await page.getByPlaceholder('你的网名或 GitHub 账号').fill('ui-test');
-    await page.getByPlaceholder('你的网名或 GitHub 账号').blur();
+    await page.getByPlaceholder('网名或 GitHub 账号').fill('ui-test');
+    await page.getByPlaceholder('网名或 GitHub 账号').blur();
     await page.locator('.settings .save-note', { hasText: '已自动保存' }).first().waitFor();
     await page.locator('.panel header button', { hasText: '✕' }).click();
 
@@ -1293,7 +1293,7 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
       }, name);
       return page.locator('nav.sidebar .list li .name').allTextContents();
     };
-    for (const n of addedNames) assert.deepEqual((await listed(n)).filter((x) => x === n), [n], `「${n}」在干员列表里出现的次数`);
+    for (const n of addedNames) assert.deepEqual((await listed(n)).filter((x) => x === n), [n], `“${n}”在干员列表里出现的次数`);
 
     // 商店阶级：打开第一名放回商店的干员，改成另一阶
     const first = addedNames[0];
@@ -1326,18 +1326,18 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     const summonKey = 's1';
     const saved = async () => (await t.api('GET', `newsummon?key=${summonKey}`)).summon.range;
     const settledSummon = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
-    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByText('当前使用攻击方式的默认范围').waitFor();
     await range.getByRole('button', { name: '前方整行（到地图尽头）' }).click();
-    await range.getByText(/自己画的范围，共 21 格/).waitFor();
+    await range.getByText(/自定义范围，共 21 格/).waitFor();
     assert.deepEqual((await saved()).far, [0]);
     await range.getByRole('button', { name: '同一行一直延伸到地图尽头' }).click();
-    await range.getByText(/自己画的范围，共 10 格/).waitFor();
+    await range.getByText(/自定义范围，共 10 格/).waitFor();
     await range.getByRole('button', { name: '清空' }).click();
     await range.getByText(/共 0 格/).waitFor();
     await range.getByRole('gridcell', { name: '上方第 1 行，前方第 1 格' }).click();
     await range.getByText(/共 1 格/).waitFor();
-    // 等保存完（「攻击范围是空的」的提醒消失，格子会往上挪）再量位置
-    await range.getByText('攻击范围是空的').waitFor({ state: 'detached' });
+    // 等保存完（「攻击范围为空」的提醒消失，格子会往上挪）再量位置
+    await range.getByText('攻击范围为空').waitFor({ state: 'detached' });
     await settledSummon();
     // 按住从（下 1，前 1）拖到（下 1，前 4）：刷上 4 格
     const a = await range.getByRole('gridcell', { name: '下方第 1 行，前方第 1 格' }).boundingBox();
@@ -1350,7 +1350,7 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     await settledSummon();
     assert.deepEqual(await saved(), { cells: [[-1, 1], [1, 1], [1, 2], [1, 3], [1, 4]], far: [] });
     await range.getByRole('button', { name: '用攻击方式的默认范围' }).click();
-    await range.getByText('现在是攻击方式的默认范围').waitFor();
+    await range.getByText('当前使用攻击方式的默认范围').waitFor();
     assert.equal(await saved(), null);
 
     await page.getByRole('button', { name: '盟约', exact: true }).click();
@@ -1407,15 +1407,15 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     const pick = blocks.locator('.bk-stack').nth(2).getByLabel('召唤物');
     if ((await pick.inputValue()) === '') await pick.selectOption({ label: '冰淇淋机' });
     await settled();
-    await page.locator('pre.desc-preview', { hasText: /场上出现「冰淇淋机」/ }).waitFor();
+    await page.locator('pre.desc-preview', { hasText: /场上出现“冰淇淋机”/ }).waitFor();
 
     await page.getByRole('button', { name: '导出到游戏' }).click();
-    await page.getByText(/导出成功，原版检查通过|没有导出|原版检查没有通过/).first().waitFor({ timeout: 120_000 });
+    await page.getByText(/导出成功，原版检查通过|没有导出|未通过原版检查/).first().waitFor({ timeout: 120_000 });
     const panel = await page.locator('.panel').last().innerText();
     const state = await t.api('GET', 'state');
     pluginDir = path.join(GAME, 'plugins', state.project.pluginId);
     assert.match(panel, /导出成功，原版检查通过/, panel);
-    assert.doesNotMatch(panel, /还没有填作者/);
+    assert.doesNotMatch(panel, /尚未填写作者/);
     const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
     assert.equal(manifest.class, 'script');
     assert.deepEqual(manifest.authors, ['ui-test']);

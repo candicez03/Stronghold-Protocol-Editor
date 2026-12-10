@@ -45,7 +45,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
     }
   };
   const remove = async () => {
-    if (!confirm(`删除新召唤物「${view.summon.name}」？这一步不能撤销。`)) return;
+    if (!confirm(`删除新召唤物“${view.summon.name}”？此操作无法撤销。`)) return;
     try {
       onDeleted((await api.removeSummon(summonKey)).state);
     } catch (err) {
@@ -62,7 +62,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
     <article class="record newbond">
       <header>
         <h2>${s.name || '（没有名字）'} <span class="chip">新召唤物</span></h2>
-        <div class="muted small">${saving ? '正在保存…' : '每次修改都会自动保存到工程里。'}</div>
+        <div class="muted small">${saving ? '正在保存…' : '修改会自动保存到工程中。'}</div>
         <div class="muted small mono">tokens / ${view.recordId}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
@@ -70,9 +70,9 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
         <h3>怎么出场</h3>
         ${view.usedBy.length
           ? html`<p>用到它的盟约：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`)}</p>`
-          : html`<p class="muted">还没有盟约用它。到新盟约的「效果」，或者官方盟约页面的「在插件里改这个盟约的效果」，加一条「战斗开始时出现召唤物」，选这个召唤物。</p>`}
-        ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药之类的效果）：再加一条「战斗开始时出现召唤物」。</p>`}
-        <p class="muted small">召唤物由盟约在战斗开始时放到这名玩家的半场里（离干员最近的空位；或者地图最左侧，在地图外面、不占部署格、敌人打不到，攻击范围从那里往前覆盖整行），不需要玩家自己摆。</p>
+          : html`<p class="muted">还没有盟约使用它。在新盟约的“效果”或官方盟约页面的“在插件里改这个盟约的效果”中，添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
+        ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
+        <p class="muted small">召唤物由盟约在战斗开始时放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
       </section>
       <section data-section="basic">
         <h3>基本</h3>
@@ -90,7 +90,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
           </label>
         </div>
         <label class="field">
-          <span>说明（玩家点开召唤物时看到；不写就按攻击方式和技能生成）</span>
+          <span>说明（玩家点开召唤物时显示；留空则按攻击方式和技能生成）</span>
           <textarea rows="3" maxlength="500" value=${s.desc} placeholder=${view.desc ?? style?.label ?? ''} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
         </label>
       </section>
@@ -104,7 +104,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
               onChange=${(e) => save({ stats: { [k]: Number(e.currentTarget.value) } })} />
           </label>`)}
           ${s.style !== 'wall' && html`<label class="field">
-            <span>${options.atkScale.label}<span class="muted small">（攻击力的百分之几，${options.atkScale.min * 100}%–${options.atkScale.max * 100}%）</span></span>
+            <span>${options.atkScale.label}<span class="muted small">（占攻击力的百分比，${options.atkScale.min * 100}%–${options.atkScale.max * 100}%）</span></span>
             <span class="input-row"><input type="number" min=${options.atkScale.min * 100} max=${options.atkScale.max * 100} step="10" value=${Math.round(s.atkScale * 100)}
               onChange=${(e) => save({ atkScale: Number(e.currentTarget.value) / 100 })} /> %</span>
           </label>`}
@@ -168,8 +168,8 @@ function RangeSection({ s, save, options, issues }) {
   return html`<section data-section="range">
     <h3>攻击范围</h3>
     <${Issues} list=${issues} />
-    <p class="muted small">召唤物朝右（敌人从右边来）。◆ 是它自己站的格子。点格子加上或去掉，按住拖着可以一次刷一片；
-      每行最右边的「→」让这一行一直延伸到地图尽头（无限长的直线）。出现在地图最左侧的召唤物配上「前方整行」，可以打穿整个地图。</p>
+    <p class="muted small">召唤物朝右，敌人从右侧来。◆ 是召唤物所在的格子。点击格子可以添加或移除，按住拖动可以一次刷一片。
+      每行最右侧的“→”让这一行一直延伸到地图尽头。出现在地图最左侧的召唤物配合“前方整行”，可以覆盖整个地图。</p>
     <div class="input-row">
       ${options.rangePresets.map((p) => html`<button class="small" onClick=${() => save({ range: p.range })}>${p.label}</button>`)}
       <button class="small ghost" onClick=${() => save({ range: { cells: [], far: [] } })}>清空</button>
@@ -201,7 +201,7 @@ function RangeSection({ s, save, options, issues }) {
           onClick=${() => save({ range: { cells: cur.cells, far: far.has(r) ? cur.far.filter((x) => x !== r) : [...cur.far, r] } })}>→</button>
       `)}
     </div>
-    <p class="muted small">${s.range ? `自己画的范围，共 ${total} 格${cur.far.length ? '（包括延伸到地图尽头的）' : ''}。` : '现在是攻击方式的默认范围；点格子或上面的按钮就改成自己的。'}</p>
+    <p class="muted small">${s.range ? `自定义范围，共 ${total} 格${cur.far.length ? '（包括延伸到地图尽头的行）' : ''}。` : '当前使用攻击方式的默认范围。点击格子或上方的按钮可以改为自定义范围。'}</p>
   </section>`;
 }
 
@@ -213,7 +213,7 @@ function SkillSection({ s, save, options, issues }) {
   if (!k) {
     return html`<section data-section="skill">
       <h3>技能</h3>
-      <p class="muted">没有技能：只做普通攻击。</p>
+      <p class="muted">没有技能，只进行普通攻击。</p>
       <button class="small" onClick=${() => save({ skill: {} })}>加一个技能</button>
     </section>`;
   }
@@ -239,12 +239,12 @@ function SkillSection({ s, save, options, issues }) {
       <div class="field">
         <span>类型</span>
         <span class="input-row">
-          <label class="choice inline"><input type="radio" checked=${k.kind === 'ammo'} onChange=${() => set({ kind: 'ammo' })} />弹药型（打完弹药结束）</label>
+          <label class="choice inline"><input type="radio" checked=${k.kind === 'ammo'} onChange=${() => set({ kind: 'ammo' })} />弹药型（弹药耗尽时结束）</label>
           <label class="choice inline"><input type="radio" checked=${k.kind === 'duration'} onChange=${() => set({ kind: 'duration' })} />持续一段时间</label>
         </span>
       </div>
       <label class="field">
-        <span>什么时候开启（技力满了以后）</span>
+        <span>开启时机（技力回满后）</span>
         <select value=${k.trigger} onChange=${(e) => set({ trigger: e.currentTarget.value })}>
           ${options.skillTriggers.map((x) => html`<option value=${x.id}>${x.label}</option>`)}
         </select>
@@ -266,8 +266,8 @@ function SkillSection({ s, save, options, issues }) {
       ${num('scale', { pct: true })}
     </div>
     ${k.kind === 'ammo' &&
-    html`<p class="muted small">弹药型技能：每次开启装填「每次开启装填的弹药」发，每次攻击消耗「每次攻击消耗的弹药」发，不够一次攻击时结束。
-      盟约效果「成员每消耗1发弹药…给召唤物填充弹药」填进来的弹药也算：技能正在打时会多打几次，没在打时留到下一次开启。</p>`}
+    html`<p class="muted small">弹药型技能：每次开启时装填“每次开启装填的弹药”发，每次攻击消耗“每次攻击消耗的弹药”发，剩余弹药不足一次攻击时结束。
+      盟约效果“成员每消耗1发弹药…给召唤物填充弹药”补充的弹药同样计入：技能进行中时会增加攻击次数，技能未开启时保留到下次开启。</p>`}
     <button class="ghost small" onClick=${() => save({ skill: null })}>去掉技能</button>
   </section>`;
 }
@@ -292,7 +292,7 @@ function LookSection({ s, save, options, issues }) {
       <span class="look-preview">
         ${s.look?.png ? html`<img src=${`data:image/png;base64,${s.look.png}`} alt="" />` : current ? html`<${LookImage} look=${current} />` : html`<span class="icon-missing small">无</span>`}
       </span>
-      <span class="muted small">${s.look?.png ? '上传的图片：战斗里显示成菱形头像（没有动作）' : current ? `借用官方外观：${current.name}（官方模型和动作）` : '还没有外观'}</span>
+      <span class="muted small">${s.look?.png ? '上传的图片：战斗中显示为菱形头像（没有动作）' : current ? `借用官方外观：${current.name}（官方模型和动作）` : '未设置外观'}</span>
       <button class="small" onClick=${() => setOpen(!open)}>借用官方召唤物外观</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
       ${s.look?.png && html`<button class="small" onClick=${() => setEditing(s.look.png)}>调整图片…</button>`}
@@ -319,11 +319,11 @@ function LookSection({ s, save, options, issues }) {
         </button>`)}
       </div>
     </div>`}
-    <p class="muted small">借用官方外观时插件里只写引用，不带任何官方文件。上传的图片可以缩放、拖动、把背景色变透明，存成 256×256 的 PNG 放进插件里。</p>
+    <p class="muted small">借用官方外观时，插件中只写入引用，不包含任何官方文件。上传的图片可以缩放、拖动，并把背景色设为透明，最后存为 256×256 的 PNG 放入插件。</p>
   </section>`;
 }
 
 function LookImage({ look }) {
   return html`<${ArtImage} src=${`/api/summon-look?key=${encodeURIComponent(look.key)}`}
-    fallback=${html`<span class="icon-missing" title="这份原版还没有下载美术：到「原版游戏」面板下载美术后就能看到">${look.name.slice(0, 2)}</span>`} />`;
+    fallback=${html`<span class="icon-missing" title="这份原版尚未下载美术，在“原版游戏”面板下载美术后即可显示">${look.name.slice(0, 2)}</span>`} />`;
 }

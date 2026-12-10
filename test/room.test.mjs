@@ -101,10 +101,10 @@ test('frp 设置检查和配置文件', () => {
   assert.equal(quickTunnelUrl('nothing'), null);
   assert.match(frpProblem('login to server failed: token in login doesn\'t match token from configuration'), /令牌/);
   assert.match(frpProblem('[stronghold] start error: port already used'), /对外端口/);
-  assert.match(frpProblem('dial tcp 1.2.3.4:7000: connect: connection refused'), /连不上/);
+  assert.match(frpProblem('dial tcp 1.2.3.4:7000: connect: connection refused'), /无法连接/);
   assert.equal(frpProblem('start proxy success'), null);
-  assert.match(cloudflareProblem('quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed'), /开得太多了（429）/);
-  assert.match(cloudflareProblem('failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": EOF'), /没有给出隧道/);
+  assert.match(cloudflareProblem('quick tunnel provisioning failed with status 429: [10000] Tunnelstore request failed'), /开启次数过多（429）/);
+  assert.match(cloudflareProblem('failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": EOF'), /未分配隧道/);
   assert.equal(cloudflareProblem('INF Registered tunnel connection'), null);
   assert.equal(fmtBytes(0), '0');
   assert.equal(fmtBytes(1536 * 1024), '1.5 MB');
@@ -221,7 +221,7 @@ test('网关：WebSocket 升级和数据双向转发；游戏没开时给说明�
     const port = await dead.listen('lan', { host: '127.0.0.1' });
     const r = await get(port, '/');
     assert.equal(r.status, 503);
-    assert.match(r.body, /房间还没准备好/);
+    assert.match(r.body, /房间尚未就绪/);
   } finally {
     await dead.closeAll();
   }
@@ -379,7 +379,7 @@ test('入口：隧道程序中途退出时标成出错，网关端口关掉', as
 
 test('入口：Cloudflare 拒绝或程序直接退出时给白话原因', async () => {
   for (const [mode, re] of [
-    ['cf-429', /开得太多了（429）/],
+    ['cf-429', /开启次数过多（429）/],
     ['cf-quiet-exit', /退出了（退出码 3）/],
   ]) {
     const { room } = newRoom(mode);
@@ -414,7 +414,7 @@ test('入口：frp 连上后显示 http://服务器:对外端口/；令牌不对
     bad.room.saveFrp({ serverAddr: 'frp.example.com', serverPort: 7000, remotePort: 6000, token: 'wrong' });
     bad.room.start('frp');
     assert.ok(await until(() => bad.room.entrances.frp.state === 'error'));
-    assert.match(bad.room.entrances.frp.error, /令牌不对/);
+    assert.match(bad.room.entrances.frp.error, /令牌不正确/);
   } finally {
     await bad.room.close();
   }
@@ -442,7 +442,7 @@ test('入口：局域网入口能从本机访问；健康检查分得清游戏�
     Object.assign(e, { state: 'running', urls: [`http://127.0.0.1:${deadPort}/`] });
     await room.check('cloudflare');
     assert.equal(e.health.ok, false);
-    assert.match(e.health.error, /访问不到自己/);
+    assert.match(e.health.error, /无法通过这个链接访问本机/);
     assert.equal(e.health.fails, 1);
     await room.check('cloudflare');
     assert.equal(e.health.fails, 2);
@@ -454,7 +454,7 @@ test('入口：局域网入口能从本机访问；健康检查分得清游戏�
       Object.assign(noGame.entrances.cloudflare, { state: 'running', urls: [`http://127.0.0.1:${p2}/`] });
       await noGame.check('cloudflare');
       assert.equal(noGame.entrances.cloudflare.health.ok, false);
-      assert.match(noGame.entrances.cloudflare.health.error, /游戏服务器没在运行/);
+      assert.match(noGame.entrances.cloudflare.health.error, /游戏服务器没有运行/);
     } finally {
       await noGame.close();
     }

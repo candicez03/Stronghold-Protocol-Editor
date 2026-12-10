@@ -211,19 +211,19 @@ export class Trial {
         for (const s of this.state.steps) if (s.state === 'wait') s.state = 'skip';
         Object.assign(this.state, {
           status: 'done', endedAt: Date.now(),
-          empty: '这个工程里还没有能自动试的东西：自动试一下只试新盟约、改过效果的官方盟约和策略、用积木写的干员特质。只改了数值的话，导出后开测试房间看。',
+          empty: '这个工程中还没有可以自动试用的内容。自动试一下只检查新盟约、改过效果的官方盟约和策略，以及用积木写的干员特质。只修改了数值时，请导出后在测试房间中查看。',
         });
         return;
       }
       // 发布版原版也带战斗测试工具；没有时什么都试不了，先说清楚，不用等导出和检查
       if (!fs.existsSync(path.join(root, 'test/helpers/battleHarness.js'))) {
         for (const s of this.state.steps) s.state = 'skip';
-        throw new Error('这份原版里没有战斗测试工具（test/helpers/battleHarness.js），自动试一下用不了。请换 0.4 以后的完整原版，或者导出后开测试房间试。');
+        throw new Error('这份原版中没有战斗测试工具（test/helpers/battleHarness.js），无法使用自动试一下。请换用 0.4 或以上的完整原版，或者导出后在测试房间中试用。');
       }
       const built = buildPlugin(trial, install);
       if (built.problems.length) {
         this.step('export', 'fail', `有 ${built.problems.length} 个问题`);
-        throw new Error(`导出有问题，先在「导出」里看：${built.problems[0].message}`);
+        throw new Error(`导出存在问题，请先在“导出”中查看：${built.problems[0].message}`);
       }
       writePlugin(trial, install, built);
       this.step('export', 'ok', `${plan.battles.reduce((n, s) => n + s.variants.length, 0)} 场战斗、${plan.preps.reduce((n, s) => n + s.variants.length, 0)} 次备战要打`);
@@ -234,7 +234,7 @@ export class Trial {
       const val = await validatePlugin(root, dir, { version: project.gameVersion });
       if (!val.ok) {
         this.step('check', 'fail', val.problems[0]?.message ?? '');
-        throw new Error(`原版检查没通过：${val.problems.map((p) => p.message).slice(0, 3).join('；')}。导出时会看到同样的问题。`);
+        throw new Error(`未通过原版检查：${val.problems.map((p) => p.message).slice(0, 3).join('；')}。导出时会显示相同的问题。`);
       }
       this.step('check', 'ok', val.warnings?.length ? `通过（${val.warnings.length} 条提醒）` : '通过');
       if (this.stopped) throw new Error('stopped');
@@ -247,7 +247,7 @@ export class Trial {
       const code = await this.spawn([path.join(tmp, 'compose.mjs')], root, {}, (l) => composeLog.push(l));
       if (code !== 0 || !fs.existsSync(setFile)) {
         this.step('compose', 'fail');
-        throw new Error(`原版读不进试用插件：${composeLog.slice(-3).join(' ') || `退出码 ${code}`}`);
+        throw new Error(`原版无法读取试用插件：${composeLog.slice(-3).join(' ') || `退出码 ${code}`}`);
       }
       this.step('compose', 'ok');
 
@@ -255,9 +255,9 @@ export class Trial {
       const withPrep = fs.existsSync(path.join(root, 'test/match/harness.js'));
       const nb = plan.battles.reduce((n, s) => n + s.variants.length, 0);
       const np = withPrep ? plan.preps.reduce((n, s) => n + s.variants.length, 0) : 0;
-      if (!nb) this.step('battle', 'skip', '没有战斗里的效果');
+      if (!nb) this.step('battle', 'skip', '没有战斗中的效果');
       if (!plan.preps.length) this.step('prep', 'skip', '没有备战的效果');
-      else if (!withPrep) this.step('prep', 'skip', '发布版原版没带对局测试工具，备战效果请开测试房间试');
+      else if (!withPrep) this.step('prep', 'skip', '发布版原版不含对局测试工具，备战效果请在测试房间中试用');
       const enemies = install.table(project.gameVersion, 'enemies');
       fs.writeFileSync(path.join(tmp, 'run.mjs'), runScript(root, { battles: plan.battles, preps: withPrep ? plan.preps : [] }, pickEnemy(enemies), withPrep && plan.preps.length > 0, soloMode(install.table(project.gameVersion, 'config'))));
       const obs = { battle: [], prep: [] };
@@ -279,7 +279,7 @@ export class Trial {
       if (exit !== 0) {
         const running = this.state.steps.find((x) => x.state === 'run');
         if (running) running.state = 'fail';
-        throw new Error(`原版的测试工具中途出错了：${log.slice(-4).join(' ').slice(0, 600) || `退出码 ${exit}`}`);
+        throw new Error(`原版的测试工具运行出错：${log.slice(-4).join(' ').slice(0, 600) || `退出码 ${exit}`}`);
       }
 
       // 6. 整理

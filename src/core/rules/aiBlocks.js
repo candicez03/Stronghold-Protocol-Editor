@@ -12,7 +12,7 @@ function paramDoc(name, d) {
   const when = d.when ? `，只在 ${Object.entries(d.when).map(([k, v]) => `${k}=${v}`).join('、')} 时写` : '';
   const many = d.many ? '，可以写数组（最多 4 个）' : '';
   const type = {
-    int: '整数', num: '数', pct: '比例（0.15 表示 15%）', sec: '秒', value: '数值（见「数值」）', bond: '盟约 id（`this` 是本盟约）',
+    int: '整数', num: '数', pct: '比例（0.15 表示 15%）', sec: '秒', value: '数值（见“数值”）', bond: '盟约 id（`this` 是本盟约）',
     item: '装备 id', chess: '干员 id', token: '召唤物 key', who: '对象', stat: '属性', status: '状态', dmg: '伤害类型', text: '文字',
     enum: `其中之一：${d.options ? keyList(d.options) : ''}`,
   }[d.type] ?? d.type;
@@ -25,7 +25,7 @@ function blockLines(table, { skip = () => false } = {}) {
     .map(([k, d]) => {
       const ps = Object.entries(d.params ?? {}).map(([n, p]) => `      - ${paramDoc(n, p)}`);
       if (d.who) ps.unshift(`      - \`who\`：触发者，默认 \`${d.who}\`（能当触发者的对象见下）`);
-      return [`  - \`${k}\`：「${d.text}」${d.side ? `（${d.side === 'battle' ? '战斗' : d.side === 'prep' ? '备战' : '战斗和备战都行'}）` : ''}${d.hint ? `，${d.hint}` : ''}`, ...ps].join('\n');
+      return [`  - \`${k}\`：“${d.text}”${d.side ? `（${d.side === 'battle' ? '战斗' : d.side === 'prep' ? '备战' : '战斗和备战都行'}）` : ''}${d.hint ? `，${d.hint}` : ''}`, ...ps].join('\n');
     })
     .join('\n');
 }
@@ -37,12 +37,12 @@ export function blocksDoc() {
   const per = Object.entries(VALUE_PER).map(([k, p]) => `\`${k}\`（${p.label}）`).join('、');
   return `# 卫戍协议编辑器：把效果说明翻译成积木
 
-你在帮「卫戍协议：盟约」（明日方舟自走棋的同人网页复刻）的一个插件作者。作者给你几行效果说明（官方的写法或作者自己的话），你把每一行翻译成编辑器的积木。编辑器会逐条检查你的回答，作者确认后才会放上画布。
+你在帮“卫戍协议：盟约”（明日方舟自走棋的同人网页复刻）的一个插件作者。作者给你几行效果说明（官方的写法或作者自己的话），你把每一行翻译成编辑器的积木。编辑器会逐条检查你的回答，作者确认后才会放上画布。
 
 ## 积木
 
-一条效果 = 一个「当…时」（\`when\`）+ 若干「如果…」（\`if\`，都成立才做）+ 若干「做什么」（\`do\`，按顺序做）。
-「做什么」里可以套「如果」块：\`{ "t": "if", "cond": {条件}, "do": [ ... ] }\`，最多套 ${RULE_LIMITS.depth} 层。
+一条效果 = 一个“当…时”（\`when\`）+ 若干“如果…”（\`if\`，都成立才做）+ 若干“做什么”（\`do\`，按顺序做）。
+“做什么”里可以套“如果”块：\`{ "t": "if", "cond": {条件}, "do": [ ... ] }\`，最多套 ${RULE_LIMITS.depth} 层。
 一条效果最多 ${RULE_LIMITS.steps} 个动作、${RULE_LIMITS.conds} 个条件。战斗的触发只能接战斗的动作，备战的触发只能接备战的动作。
 
 每条效果可选：
@@ -70,12 +70,12 @@ ${blockLines(ACTIONS, { skip: (k) => k === 'official' })}
 ## 数值
 
 数值可以直接写数，也可以写对象 \`{ "n": 基础值, ... }\`：
-- \`elite\`：精锐时改成这个基础值（特质「普通 / 精锐」两种写法时用）。
+- \`elite\`：精锐时改成这个基础值（特质“普通 / 精锐”两种写法时用）。
 - \`layer\`：\`{ "add": 每次加多少, "every": 每几层, "bond": 盟约 id 或数组 }\`：盟约每叠加 every 层再加 add（数组时只算已激活的盟约，层数相加）。
 - \`per\`：\`{ "add": 每次加多少, "what": 数什么, "every": 每几个, "eliteAdd": 精锐时的 add, "eliteEvery": 精锐时的 every }\`。what 是：${per}。
 - \`max\`：上限，0 或不写是不限。
 
-比例都写小数：攻击力 +15% 写 0.15；「-1 资金」写 -1。
+比例都写小数：攻击力 +15% 写 0.15；“-1 资金”写 -1。
 
 ## 做不到的
 
@@ -110,10 +110,10 @@ export function blocksTask(o) {
   const lines = (o.lines ?? []).map((l) => cap(l, BLOCK_AI_LIMITS.lineMax)).filter((l) => l.trim()).slice(0, BLOCK_AI_LIMITS.lines);
   const list = (rows, k = 'id') => (rows ?? []).slice(0, BLOCK_AI_LIMITS.names).map((r) => `\`${cap(r[k], 60)}\` ${cap(r.name, 40)}`).join('；') || '（无）';
   const where = {
-    bond: `新盟约「${cap(o.thisBond, 40)}」的效果。档位人数：${(o.thresholds ?? []).join(' / ') || '（还没设）'}，第 1 档是 ${o.thresholds?.[0] ?? '?'} 人。「本盟约」写 \`this\`。`,
-    addon: `官方盟约「${cap(o.thisBond, 40)}」新加的效果。档位人数：${(o.thresholds ?? []).join(' / ') || '?'}。「本盟约」写 \`this\`。`,
-    trait: '一名干员的特质。「本干员」写 `self`；没有「本盟约」，也不能用条件 `tier`。普通和精锐数不同的，用数值的 `elite`。',
-    band: '一个策略（整局生效）。没有「本干员」「本盟约」，也不能用条件 `tier`。',
+    bond: `新盟约“${cap(o.thisBond, 40)}”的效果。档位人数：${(o.thresholds ?? []).join(' / ') || '（还没设）'}，第 1 档是 ${o.thresholds?.[0] ?? '?'} 人。“本盟约”写 \`this\`。`,
+    addon: `官方盟约“${cap(o.thisBond, 40)}”新加的效果。档位人数：${(o.thresholds ?? []).join(' / ') || '?'}。“本盟约”写 \`this\`。`,
+    trait: '一名干员的特质。“本干员”写 `self`；没有“本盟约”，也不能用条件 `tier`。普通和精锐数不同的，用数值的 `elite`。',
+    band: '一个策略（整局生效）。没有“本干员”“本盟约”，也不能用条件 `tier`。',
   }[o.attach] ?? '';
   return `## 任务
 
@@ -159,7 +159,7 @@ export function checkBlocksReply(data, ctx) {
     const line = Number.isInteger(r?.line) && r.line >= 1 && r.line <= ctx.lines.length ? r.line : null;
     const rule = normalizeRule({ ...r, id: `ai${i + 1}`, at: undefined, official: undefined }, i);
     if (!rule) {
-      rules.push({ rule: null, line, text: '', problems: [`第 ${i + 1} 条的「当…时」不是编辑器有的积木（${cap(r?.when?.t, 30) || '空'}）。`], warnings: [] });
+      rules.push({ rule: null, line, text: '', problems: [`第 ${i + 1} 条的“当…时”不是编辑器有的积木（${cap(r?.when?.t, 30) || '空'}）。`], warnings: [] });
       continue;
     }
     if (!['bond', 'addon'].includes(ctx.attach)) delete rule.tier;

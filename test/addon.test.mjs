@@ -86,8 +86,8 @@ test('addonTexts：留下的官方档位照抄原文（含层数参数），去�
     const lines = out[f].split('\n');
     assert.equal(lines.length, 2, f);
     assert.equal(lines[0], LATERANO[f].split('\n')[0], `${f}：3 人档照抄`);
-    assert.match(lines[1], /^<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1；/);
-    assert.match(lines[1], /为「信仰和面机」填充5发弹药并回复1点技力/);
+    assert.match(lines[1], /^<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个“信仰和面机”（地图最左侧），【拉特兰】每有1层使其攻击力\+2%、攻击速度\+1；/);
+    assert.match(lines[1], /为“信仰和面机”填充5发弹药并回复1点技力/);
     assert.match(lines[1], /其他【拉特兰】干员攻击力\+3%，持续至该干员技能结束$/);
     assert.doesNotMatch(lines[1], /至多/);
   }
@@ -127,17 +127,17 @@ test('checkAddon：去不掉的档位、没有出场的召唤物、没有技能�
   });
   const check = checkAddon(bad, { ...ctx, spawned: new Set() });
   const text = check.problems.map((p) => p.message).join('\n');
-  assert.match(text, /第 1 档效果去不掉/);
+  assert.match(text, /第 1 档效果无法去掉/);
   assert.match(text, /弹药和技力都是 0/);
   assert.match(text, /0 到 100%/);
   assert.match(text, /不存在的第 3 档/);
-  assert.match(text, /上限比每发的提升还小/);
-  assert.ok(check.warnings.some((w) => /没有盟约效果让「信仰和面机」出场/.test(w.message)));
+  assert.match(text, /上限小于每发的提升/);
+  assert.ok(check.warnings.some((w) => /没有盟约效果让“信仰和面机”出场/.test(w.message)));
   // 召唤物没有技能：填充用不上
   const plain = { ...project, summons: [normalizeSummon({ ...project.summons[0], skill: null })] };
   const w = checkAddon(plain.bondAddons[0], { ...ctx, summons: plain.summons });
   assert.ok(w.warnings.some((x) => /没有技能/.test(x.message)));
-  assert.match(checkAddon(normalizeAddon({ bond: 'nope' }), ctx).problems[0].message, /没有盟约「nope」/);
+  assert.match(checkAddon(normalizeAddon({ bond: 'nope' }), ctx).problems[0].message, /没有盟约“nope”/);
 });
 
 test('buildBonds：去掉 6 人档（人数改成 64）、重写说明、脚本规则（左边中间、随层数成长、填充弹药、攻击力叠加）', () => {
@@ -213,7 +213,7 @@ test('召唤物的技能：整理、说明、交给引擎的 kit、检查', () =
   // 检查：初始技力比上限高、不自动回复、装填不够一次攻击、攻击间隔太短
   const w = checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, initSp: 60, spPerSec: 0, ammo: 3, bat: 0.01 } }), { looks: {} });
   assert.ok(w.problems.some((p) => p.section === 'skill' && /十分之一/.test(p.message)));
-  for (const re of [/初始技力/, /不会自动回复/, /不够一次攻击/]) assert.ok(w.warnings.some((x) => x.section === 'skill' && re.test(x.message)), String(re));
+  for (const re of [/初始技力/, /不会自动回复/, /不足一次攻击/]) assert.ok(w.warnings.some((x) => x.section === 'skill' && re.test(x.message)), String(re));
   assert.ok(checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, name: ' ' } }), { looks: {} }).problems.some((p) => /技能还没有名字/.test(p.message)));
 });
 
@@ -277,7 +277,7 @@ test('导出：官方盟约的新效果和描述修改改同一处时以新效�
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
   // 拿到插件的人要知道原版默认不运行脚本插件，以及怎么打开
-  assert.match(built.files['README.md'], /## 怎么装/);
+  assert.match(built.files['README.md'], /## 安装/);
   assert.match(built.files['README.md'], /scripts\\start-windows-sandbox\.bat/);
   assert.match(built.files['README.md'], /scripts\/start\.sh --scripts sandbox/);
   const ops = JSON.parse(built.files['data/patch.json']).ops.filter((o) => o.id === 'lateranoShip');
@@ -317,14 +317,14 @@ test('接口：官方盟约的新效果（读取、修改、恢复）、召唤�
     view = out.view;
     assert.equal(view.saved, true);
     assert.deepEqual(view.problems, []);
-    assert.match(view.generatedDesc, /^【拉特兰】干员开启技能获得的弹药量提升（受层数影响）\n<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」/);
+    assert.match(view.generatedDesc, /^【拉特兰】干员开启技能获得的弹药量提升（受层数影响）\n<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个“信仰和面机”/);
     assert.equal(out.state.project.changes, 2, '一个召唤物 + 一个官方盟约的新效果');
 
     s = await call('GET', `newsummon?key=${key}`);
     assert.deepEqual(s.usedBy, [{ key: 'lateranoShip', name: '拉特兰', official: true }]);
     assert.equal(s.spawned, true);
     assert.match(s.desc, /任意【拉特兰】干员攻击范围内存在敌人时开启/);
-    await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /「拉特兰」（官方）/.test(e.message));
+    await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /“拉特兰”（官方）/.test(e.message));
 
     const changes = await call('GET', 'changes');
     const row = changes.rows.find((r) => r.key === 'addon|lateranoShip');
@@ -343,8 +343,8 @@ test('接口：官方盟约的新效果（读取、修改、恢复）、召唤�
     const port = await editor.room.gateway.listen('cloudflare', { host: '127.0.0.1' });
     const guest = await (await fetch(`http://127.0.0.1:${port}/editor/api/view`)).json();
     const card = guest.project.bonds.find((b) => b.key === 'official:lateranoShip');
-    assert.equal(card.kind, '官方盟约 · 改了效果');
-    assert.match(card.desc, /<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个「信仰和面机」/);
+    assert.equal(card.kind, '官方盟约 · 已修改效果');
+    assert.match(card.desc, /<在场6名不同【拉特兰】干员>战斗开始时，场上出现2个“信仰和面机”/);
     assert.doesNotMatch(card.desc, /所有【拉特兰】干员攻击力提升/);
     const sent = await fetch(`http://127.0.0.1:${port}/editor/api/suggest`, {
       method: 'POST',
@@ -353,7 +353,7 @@ test('接口：官方盟约的新效果（读取、修改、恢复）、召唤�
     });
     assert.equal(sent.status, 200);
     const proposals = await call('GET', 'proposals');
-    assert.equal((proposals.rows ?? proposals.proposals ?? proposals).find((x) => x.text === '和面机再多一架')?.target.label, '官方盟约「拉特兰」的新效果');
+    assert.equal((proposals.rows ?? proposals.proposals ?? proposals).find((x) => x.text === '和面机再多一架')?.target.label, '官方盟约“拉特兰”的新效果');
     await call('POST', 'room/guests', { on: false });
 
     out = await call('POST', 'bond-addon/update', { bond: 'lateranoShip', reset: true });

@@ -105,7 +105,7 @@ export class AssetTask {
     const setup = path.join(root, 'tools', 'setup.mjs');
     if (!fs.existsSync(setup)) {
       this.state = 'error';
-      this.error = '这份原版没有 tools/setup.mjs，没法自动下载素材。请按原版的说明准备。';
+      this.error = '这份原版没有 tools/setup.mjs，无法自动下载素材。请按原版的说明准备。';
       return this.info();
     }
     this.state = 'running';
@@ -128,7 +128,7 @@ export class AssetTask {
         if (this.child !== child) return resolve();
         this.child = null;
         this.state = 'error';
-        this.error = `没能运行原版的准备步骤：${err.message}`;
+        this.error = `无法运行原版的准备步骤：${err.message}`;
         resolve();
       });
       child.on('exit', (code) => {

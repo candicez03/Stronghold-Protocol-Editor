@@ -117,12 +117,12 @@ function generic(f, owner, i, problems) {
   const side = TRIGGERS[f.when.t].side;
   const def = ACTIONS[f.act.t];
   if (side === 'prep' && !GENERIC_PREP_TRIGGERS.has(f.when.t)) {
-    problems.push(`「${triggerText(f.when)}」只能接一个简单的「获得资金 / 指定盟约层数 / 获得装备」（写在干员特质里，不带别的条件），「${actionText(f.act)}」这样组合原版还跑不了。`);
+    problems.push(`“${triggerText(f.when)}”只能接一个简单的“获得资金 / 指定盟约层数 / 获得装备”（写在干员特质里，不带别的条件），“${actionText(f.act)}”这样的组合原版暂不支持。`);
     return null;
   }
   if (!GENERIC[side].has(f.act.t)) {
-    const why = def?.run.length === 1 && def.run[0] === 'official' ? '只能照搬官方效果' : `不能接在「${triggerText(f.when)}」后面`;
-    problems.push(`「${actionText(f.act)}」${why}。`);
+    const why = def?.run.length === 1 && def.run[0] === 'official' ? '只能照搬官方效果' : `不能接在“${triggerText(f.when)}”后面`;
+    problems.push(`“${actionText(f.act)}”${why}。`);
     return null;
   }
   const rule = { id: flatId(f, i), owner, when: f.when, if: f.if, act: f.act };

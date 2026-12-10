@@ -97,21 +97,21 @@ export class OriginalDownloader {
    * @param {{ kind: string, parentDir: string, useMirror?: boolean }} o
    */
   start({ kind, parentDir, useMirror = false }) {
-    if (this.busy) throw new DownloadError('DOWNLOAD_BUSY', '已经在下载了。');
+    if (this.busy) throw new DownloadError('DOWNLOAD_BUSY', '正在下载中。');
     const pkg = this.packages[kind];
-    if (!pkg) throw new DownloadError('DOWNLOAD_KIND', `不认识的下载包：${kind}`);
+    if (!pkg) throw new DownloadError('DOWNLOAD_KIND', `未知的下载包：${kind}`);
     if (!parentDir || !path.isAbsolute(parentDir)) throw new DownloadError('DOWNLOAD_DIR', '请填写完整的文件夹路径。');
     const parent = path.resolve(parentDir);
     const target = path.join(parent, this.folder);
     if (fs.existsSync(target)) {
-      throw new DownloadError('DOWNLOAD_EXISTS', `这个位置已经有一个 ${this.folder} 文件夹了：${target}。如果它就是原版，直接使用它；否则请换一个位置。`);
+      throw new DownloadError('DOWNLOAD_EXISTS', `这个位置已经有一个 ${this.folder} 文件夹了：${target}。如果它就是原版，请直接使用；否则请换一个位置。`);
     }
     fs.mkdirSync(parent, { recursive: true });
     const partBytes = fileSize(path.join(parent, `.sp-editor-${pkg.file}.part`));
     const need = pkg.size - Math.min(partBytes, pkg.size) + pkg.size * EXTRACT_RATIO + 100 * MB;
     const free = freeBytes(parent);
     if (free !== null && free < need) {
-      throw new DownloadError('DOWNLOAD_SPACE', `磁盘空间不够：需要大约 ${gb(need)}，这个位置只剩 ${gb(free)}。请换一个位置或清理一些空间。`);
+      throw new DownloadError('DOWNLOAD_SPACE', `磁盘空间不足：需要大约 ${gb(need)}，这个位置只剩 ${gb(free)}。请换一个位置或清理一些空间。`);
     }
     this.reset();
     this.state = 'downloading';
@@ -142,7 +142,7 @@ export class OriginalDownloader {
       this.state = 'verifying';
       if (digest !== pkg.sha256) {
         fs.rmSync(part, { force: true });
-        throw new DownloadError('DOWNLOAD_HASH', '下载的文件校验不通过（可能是网络中断或镜像出错），已经删掉，请重新下载。');
+        throw new DownloadError('DOWNLOAD_HASH', '下载的文件未通过校验（可能是网络中断或镜像出错），已删除，请重新下载。');
       }
       this.state = 'extracting';
       await this.extract(part, tmp, signal);
@@ -190,10 +190,10 @@ export class OriginalDownloader {
       res = await fetch(url, { signal, headers: have > 0 ? { range: `bytes=${have}-` } : {}, redirect: 'follow' });
     } catch (err) {
       if (signal.aborted) throw new Cancelled();
-      throw new DownloadError('DOWNLOAD_NETWORK', `连不上下载服务器（${err?.cause?.code ?? err?.message ?? err}）。国内网络可以勾选「使用国内加速」再试。`);
+      throw new DownloadError('DOWNLOAD_NETWORK', `无法连接下载服务器（${err?.cause?.code ?? err?.message ?? err}）。国内网络可以勾选“使用国内加速”后重试。`);
     }
     if (!(res.status === 200 || res.status === 206)) {
-      throw new DownloadError('DOWNLOAD_HTTP', `下载服务器返回了错误（HTTP ${res.status}）。请稍后重试，或者换一种网络。`);
+      throw new DownloadError('DOWNLOAD_HTTP', `下载服务器返回了错误（HTTP ${res.status}）。请稍后重试，或者更换网络。`);
     }
     if (res.status === 200 && have > 0) {
       // 服务器不支持接着下：从头开始
@@ -224,7 +224,7 @@ export class OriginalDownloader {
       }
     } catch (err) {
       if (signal.aborted || err instanceof Cancelled) throw new Cancelled();
-      throw new DownloadError('DOWNLOAD_NETWORK', `下载中断了（${err?.cause?.code ?? err?.message ?? err}）。再点一次下载会接着下。`);
+      throw new DownloadError('DOWNLOAD_NETWORK', `下载中断了（${err?.cause?.code ?? err?.message ?? err}）。再次下载时会从断点继续。`);
     } finally {
       out.end();
       await once(out, 'close').catch(() => {});

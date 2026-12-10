@@ -42,7 +42,7 @@ const GOOD = `好的，下面是方案：
   "summons": [
     { "id": "ice", "name": "冰淇淋机", "style": "wall", "stats": { "maxHp": 4000, "def": 300, "res": 20, "blockCnt": 2, "bat": 1.2 } }
   ],
-  "unsupported": ["「冰淇淋机给周围干员回血」：编辑器做不到治疗"],
+  "unsupported": ["“冰淇淋机给周围干员回血”：编辑器做不到治疗"],
   "balance": ["6 人档只有 4 名成员能凑，正常对局达不到", "3 人档 +15% 攻击和官方炎盟约接近，可以保留"]
 }
 \`\`\``;
@@ -52,7 +52,7 @@ test('规则背景：列出所有效果和属性，以及回答格式', () => {
   for (const k of Object.keys(EFFECT_KINDS)) assert.match(doc, new RegExp(`\`${k}\``));
   for (const k of Object.keys(BOND_STATS)) assert.match(doc, new RegExp(`\`${k}\``));
   assert.match(doc, /```json/);
-  assert.match(doc, /4 个「自选」位/);
+  assert.match(doc, /4 个“自选”位/);
 });
 
 test('任务：成员、最多能凑的人数、用户写的话', () => {
@@ -64,12 +64,12 @@ test('任务：成员、最多能凑的人数、用户写的话', () => {
     summons: [],
     items: [{ id: 'item_x', name: '短剑', tier: 1 }],
     officialBonds: [{ name: '炎', thresholds: [3, 6], desc: '【炎】干员攻击力提升' }],
-    warnings: ['一名玩家最多凑出 4 名不同成员，6 人档凑不齐。'],
+    warnings: ['一名玩家最多凑齐 4 名不同成员，6 人档无法凑齐。'],
   });
   assert.match(task, /空弦（3 阶）、蕾缪安（6 阶）/);
   assert.match(task, /丁（拿不到属性提升）/);
   assert.match(task, /最多能凑出 4 名/);
-  assert.match(task, /6 人档凑不齐/);
+  assert.match(task, /6 人档无法凑齐/);
   assert.match(task, /item_x：短剑（1 阶）/);
   assert.match(task, /炎（3\/6）/);
   assert.match(task, /"""\n3人：攻击提升\n6人：冰淇淋机\n"""/);
@@ -94,7 +94,7 @@ test('检查：好的回答变成提案，人数换成档位，新召唤物用�
   assert.equal(proposal.unsupported.length, 1);
   assert.equal(proposal.balance.length, 2);
   // 编辑器自己的提醒：6 人档凑不齐（商店 2 + 自选 2）
-  assert.ok(proposal.editorNotes.some((n) => n.section === 'members' && /凑不齐/.test(n.message)));
+  assert.ok(proposal.editorNotes.some((n) => n.section === 'members' && /无法凑齐/.test(n.message)));
   const lines = proposalLines(proposal, bond);
   assert.deepEqual(lines.map((l) => l.at), [3, 6, 6]);
   assert.match(lines[1].text, /冰淇淋机（新建）/);
@@ -113,14 +113,14 @@ test('检查：做不到的种类、不存在的档位、超范围、没有平�
   };
   const { problems } = checkReply(data, { bond, summons: [], checkCtx });
   const text = problems.join('\n');
-  assert.match(text, /「heal」编辑器做不到/);
+  assert.match(text, /“heal”编辑器做不到/);
   assert.match(text, /5 人档/);
-  assert.match(text, /攻击力的提升要在 0 到 500% 之间/);
-  assert.match(text, /召唤物「nope」不存在/);
+  assert.match(text, /攻击力的提升必须在 0 到 500% 之间/);
+  assert.match(text, /召唤物“nope”不存在/);
   assert.match(text, /1 到 99 的整数/);
   assert.match(text, /没有平衡说明/);
-  assert.match(text, /id「Bad-Id」不对/);
-  assert.match(text, /攻击方式「laser」不认识/);
+  assert.match(text, /id“Bad-Id”不对/);
+  assert.match(text, /攻击方式“laser”不认识/);
   assert.match(text, /生命上限 999999 超出了/);
   assert.match(text, /没有名字/);
   assert.match(checkReply({ balance: ['x'] }, { bond, summons: [], checkCtx }).problems.join(), /没有 effects/);
@@ -164,7 +164,7 @@ test('OpenAI 兼容接口：地址、key、回答；出错时说白话', async (
   await chatComplete({ baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', system: 's', user: 'u', fetchImpl: ok });
   assert.equal(calls[1].init.headers.authorization, undefined);
   const deny = async () => new Response(JSON.stringify({ error: { message: 'Invalid API key' } }), { status: 401 });
-  await assert.rejects(chatComplete({ baseUrl: 'https://x/v1', model: 'm', system: 's', user: 'u', fetchImpl: deny }), /HTTP 401。key 不对.*Invalid API key/);
+  await assert.rejects(chatComplete({ baseUrl: 'https://x/v1', model: 'm', system: 's', user: 'u', fetchImpl: deny }), /HTTP 401。key 不正确.*Invalid API key/);
   const empty = async () => new Response(JSON.stringify({ choices: [{ message: { content: '' } }] }), { status: 200 });
   await assert.rejects(chatComplete({ baseUrl: 'https://x/v1', model: 'm', system: 's', user: 'u', fetchImpl: empty }), /没有返回文字/);
   await assert.rejects(chatComplete({ baseUrl: 'https://x/v1', model: '', system: 's', user: 'u', fetchImpl: ok }), /模型名/);
@@ -320,7 +320,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.doesNotMatch(short.package, /# 卫戍协议编辑器/);
     const full = await call('POST', 'ai/talk/task', { key, id, feedback: '6 人档太强了', full: true });
     assert.match(full.package, /# 卫戍协议编辑器[\s\S]*3人：加攻击[\s\S]*6 人档太强了/);
-    await assert.rejects(call('POST', 'ai/talk/task', { key, id, feedback: '  ' }), /先写想跟 AI 说的话/);
+    await assert.rejects(call('POST', 'ai/talk/task', { key, id, feedback: '  ' }), /请先填写要发给 AI 的内容/);
 
     // 粘贴回来的只是说话：记在方案上，方案还是待批准
     const said = await call('POST', 'ai/reply', { key, id, feedback: '为什么 6 人档要冰淇淋机？', reply: '因为冰淇淋机能挡住敌人。' });
@@ -364,7 +364,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     const fixed = await call('POST', 'ai/talk/run', { key, thread: nope.thread, feedback: '补上平衡说明' });
     assert.equal(fixed.ok, true);
     assert.equal(fixed.proposal.discussion.length, 3);
-    await assert.rejects(call('POST', 'ai/talk/run', { key, thread: [{ role: 'user', content: 'x' }], feedback: 'y' }), /没有可以接着说的讨论/);
+    await assert.rejects(call('POST', 'ai/talk/run', { key, thread: [{ role: 'user', content: 'x' }], feedback: 'y' }), /没有可以继续的讨论/);
 
     // 积木：带着讨论接着说
     const lines = { attach: 'bond', thisBond: '新拉特兰', thresholds: [3, 6], lines: ['3人：开局多给费用'] };

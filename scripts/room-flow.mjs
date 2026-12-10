@@ -134,7 +134,7 @@ async function runCase(k, c) {
     if (offInData && (await cl.exists('.diff-card'))) {
       await cl.click('.diff-card', '险境模拟');
       await sleep(700);
-      log(`[${k}] 「标准模拟」不载入${c.bondId}，改选「险境模拟」`);
+      log(`[${k}] “标准模拟”不载入${c.bondId}，改选“险境模拟”`);
     }
     if ((await offText()).includes('拉特兰')) {
       const n = await cl.page.$$eval('.diff-card', (l) => l.length);
@@ -143,7 +143,7 @@ async function runCase(k, c) {
         await sleep(700);
       }
       const name = await cl.page.$eval('.diff-card.is-selected .pcard__name', (e) => e.textContent).catch(() => '?');
-      log(`[${k}] 默认难度不载入拉特兰，改选「${name}」：${(await offText()) || '所有盟约都载入'}`);
+      log(`[${k}] 默认难度不载入拉特兰，改选“${name}”：${(await offText()) || '所有盟约都载入'}`);
     }
     await cl.click('.proto-start');
     const room = (await cl.waitFor((s) => !!s.room?.code, 'room created')).room;
@@ -204,7 +204,7 @@ async function loadoutCheck(cl, k, c, shot) {
   await page.$eval(`${sel} .lo-q--skill[data-skill="${pick.i}"]`, (b) => b.click());
   await page.waitForFunction((s) => document.querySelector(s)?.getAttribute('aria-pressed') === 'true', { timeout: 5000 }, `${sel} .lo-q--skill[data-skill="${pick.i}"]`);
   await shot('loadout');
-  log(`[${k}] ✓ 干员调配：${target} 可选 ${skills.length} 个技能，改成「${pick.label.split(' · ').slice(0, 2).join(' ')}」`);
+  log(`[${k}] ✓ 干员调配：${target} 可选 ${skills.length} 个技能，改成“${pick.label.split(' · ').slice(0, 2).join(' ')}”`);
   await page.keyboard.press('Escape');
   await sleep(400);
   if (await cl.exists('[data-testid="loadout-back"]')) await cl.click('[data-testid="loadout-back"]', null, { optional: true, timeout: 2000 });
@@ -318,13 +318,13 @@ async function testCmd(cl, cmd, values) {
   const inputs = await page.$$('.testconsole .testconsole__row input');
   for (let i = 0; i < values.length; i++) {
     const el = inputs[i];
-    if (!el) throw new Error(`测试面板「${cmd}」没有第 ${i + 1} 个输入框`);
+    if (!el) throw new Error(`测试面板“${cmd}”没有第 ${i + 1} 个输入框`);
     await el.click();
     await el.evaluate((x) => x.select());
     await page.keyboard.press('Backspace');
     await el.type(String(values[i]));
     const got = await el.evaluate((x) => x.value);
-    if (got !== String(values[i])) throw new Error(`测试面板输入框是「${got}」，应该是「${values[i]}」`);
+    if (got !== String(values[i])) throw new Error(`测试面板输入框是“${got}”，应该是“${values[i]}”`);
   }
   const before = await page.$eval('.testconsole__head .t-dim', (e) => e.textContent).catch(() => '');
   await cl.click('.testconsole__run');
@@ -494,7 +494,7 @@ async function playRounds(cl, k, c, shot) {
     if (!(await cl.click('.readybtn', null, { optional: true, timeout: 8000 }))) {
       await shot(`r${round}-noready`);
       const why = await cl.page.$eval('.readybtn', (b) => b.title || b.parentElement?.innerText || '').catch(() => '');
-      throw new Error(`第 ${round} 回合点不了「准备就绪」：${why} ${JSON.stringify(await cl.st())}`);
+      throw new Error(`第 ${round} 回合点不了“准备就绪”：${why} ${JSON.stringify(await cl.st())}`);
     }
     await cl.waitFor((x) => x.ready || x.phase !== 'PREP', 'ready', 10000);
     const fight = await cl.waitFor((x) => ['COMBAT', 'UNITE', 'FINAL_ASSAULT', 'HIDDEN_CORE'].includes(x.phase) || x.result, `第 ${round} 回合作战`, 60000);

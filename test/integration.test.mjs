@@ -738,13 +738,13 @@ test('自动试一下：拉特兰（第三期下半）每一档、策略的新�
   assert.deepEqual(info.steps.map((s) => s.state), ['ok', 'ok', 'ok', 'ok', 'ok', 'ok']);
   const text = (title) => info.results.find((r) => r.title.includes(title))?.parts.flatMap((x) => x.lines.map((l) => `${x.side}|${x.label}|${l.level}|${l.text}`)).join('\n') ?? '';
   const lat = text('拉特兰');
-  assert.match(lat, /battle\|第 1 档（3 人）\|ok\|召唤物「冰淇淋机」出场 1 个/, lat);
-  assert.match(lat, /battle\|第 2 档（6 人）\|ok\|召唤物「信仰和面机」出场 2 个/, lat);
+  assert.match(lat, /battle\|第 1 档（3 人）\|ok\|召唤物“冰淇淋机”出场 1 个/, lat);
+  assert.match(lat, /battle\|第 2 档（6 人）\|ok\|召唤物“信仰和面机”出场 2 个/, lat);
   assert.match(lat, /battle\|第 1 档（3 人）\|ok\|弹药型技能开启时的弹药平均/, lat);
   const bandText = text('策略');
   assert.match(bandText, /battle\|选了这个策略\|ok\|上场干员的法术抗性平均 0 → 17/, bandText);
   assert.match(bandText, /prep\|选了这个策略\|ok\|回合开始时资金 \+3/, bandText);
-  assert.match(bandText, /battle\|选了这个策略\|ok\|召唤物「冰淇淋机」出场 1 个/, bandText);
+  assert.match(bandText, /battle\|选了这个策略\|ok\|召唤物“冰淇淋机”出场 1 个/, bandText);
   assert.match(text(op.name), /prep\|获得这名干员、放上场\|ok\|获得这名干员时资金 \+5/, text(op.name));
   assert.equal(fs.existsSync(path.join(inst.pluginsDir, TRIAL_ID)), false, '试用插件删掉了');
 });
@@ -1008,14 +1008,14 @@ test('打几个回合', async () => {
     // ---- 第 3 回合 ----
     const r2 = battles.find((b) => b.round === 2);
     assert.equal(r2.tokens[C.tokens.mixer], 2, '第二档：两架信仰和面机 ' + JSON.stringify(r2.tokens));
-    // 「最左边一列的中间几排」：远程的召唤物只能站高台，真的地图上最左边一列常常没有高台，就用最左边能站的高台
+    // “最左边一列的中间几排”：远程的召唤物只能站高台，真的地图上最左边一列常常没有高台，就用最左边能站的高台
     const R = r2.b.rect;
     for (const t of r2.firstTiles[C.tokens.mixer]) assert.ok(Number(t.split(',')[1]) <= (R.c0 + R.c1) / 2, '信仰和面机在左半边：' + t);
     toBattle(3);
-    // 再打几回合，直到拉特兰干员开过弹药型技能、信仰和面机开过「打发」（最多到第 8 回合）
+    // 再打几回合，直到拉特兰干员开过弹药型技能、信仰和面机开过“打发”（最多到第 8 回合）
     const enough = () => battles.some((b) => b.ammo.length) && battles.some((b) => b.tokenSkills > 0);
     for (let r = 4; r <= 8 && !enough() && ps.alive; r++) toBattle(r);
-    assert.ok(battles.some((b) => b.round >= 2 && b.tokenSkills > 0), '信仰和面机开了技能「打发」 ' + JSON.stringify(battles.map((b) => [b.round, b.tokens, b.tokenSkills, b.ammo.length])));
+    assert.ok(battles.some((b) => b.round >= 2 && b.tokenSkills > 0), '信仰和面机开了技能“打发” ' + JSON.stringify(battles.map((b) => [b.round, b.tokens, b.tokenSkills, b.ammo.length])));
     for (const b of battles.filter((x) => x.round >= 2)) assert.equal(b.tokens[C.tokens.mixer], 2, '第 ' + b.round + ' 回合也有两架信仰和面机');
 
     // 开弹药型技能：弹药量按盟约层数提升（所有开技能的记录）

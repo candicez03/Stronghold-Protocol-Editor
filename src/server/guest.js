@@ -130,7 +130,7 @@ export class GuestDesk {
       if (method !== 'POST') throw new GuestError(405, '只能用 POST。');
       // 只收 JSON：别的网站的表单发不过来（跨站发 JSON 要先问，这里不回答）
       if (!String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) throw new GuestError(415, '格式不对。');
-      if (!this.enabled()) throw new GuestError(403, '房主现在没有开放建议。');
+      if (!this.enabled()) throw new GuestError(403, '房主目前没有开放建议。');
       const body = await readBody(req, GUEST_LIMITS.body);
       let input;
       try {
@@ -142,11 +142,11 @@ export class GuestDesk {
       const text = cleanText(input?.text, GUEST_LIMITS.text);
       const kind = String(input?.target?.kind ?? 'general');
       const key = String(input?.target?.key ?? '');
-      if (!name) throw new GuestError(400, '请写一个称呼，房主好知道是谁提的。');
+      if (!name) throw new GuestError(400, '请填写称呼，方便房主知道建议来自谁。');
       if (!text) throw new GuestError(400, '建议是空的。');
-      if (!TARGET_KINDS.has(kind) || (kind !== 'general' && !KEY_RE.test(key))) throw new GuestError(400, '不知道这条建议是给哪一项的，请刷新页面再试。');
+      if (!TARGET_KINDS.has(kind) || (kind !== 'general' && !KEY_RE.test(key))) throw new GuestError(400, '无法确定这条建议对应的内容，请刷新页面后重试。');
       this.allow(ip);
-      if (this.pendingCount() >= GUEST_LIMITS.pending) throw new GuestError(429, '房主那边待处理的建议太多了，等房主看完再提吧。');
+      if (this.pendingCount() >= GUEST_LIMITS.pending) throw new GuestError(429, '房主待处理的建议过多，请等房主处理后再提交。');
       const out = this.suggest({ projectId: String(input?.projectId ?? ''), name, target: { kind, key: kind === 'general' ? '' : key }, text });
       this.mark(ip);
       return sendJson(res, 200, { ok: true, id: out.id });
@@ -159,8 +159,8 @@ export class GuestDesk {
     const now = this.now();
     const list = (this.recent.get(ip || '?') ?? []).filter((t) => now - t < 3600_000);
     this.recent.set(ip || '?', list);
-    if (list.filter((t) => now - t < 60_000).length >= GUEST_LIMITS.perMinute) throw new GuestError(429, '提得太快了，歇一分钟再提。');
-    if (list.length >= GUEST_LIMITS.perHour) throw new GuestError(429, '这一小时提得太多了，晚点再来。');
+    if (list.filter((t) => now - t < 60_000).length >= GUEST_LIMITS.perMinute) throw new GuestError(429, '提交过于频繁，请一分钟后再试。');
+    if (list.length >= GUEST_LIMITS.perHour) throw new GuestError(429, '这一小时内提交次数过多，请稍后再试。');
   }
 
   mark(ip) {
@@ -186,7 +186,7 @@ function sendJson(res, status, data) {
 
 function readBody(req, max) {
   return new Promise((resolve, reject) => {
-    const tooLong = () => new GuestError(413, `太长了，一条建议最多 ${GUEST_LIMITS.text} 个字。`);
+    const tooLong = () => new GuestError(413, `内容过长，一条建议最多 ${GUEST_LIMITS.text} 个字。`);
     if (Number(req.headers['content-length'] ?? 0) > max) {
       req.resume(); // 丢掉，不读进内存
       return reject(tooLong());

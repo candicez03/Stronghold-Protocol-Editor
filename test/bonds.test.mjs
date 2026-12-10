@@ -123,7 +123,7 @@ test('checkBond：成员不够最高档时提醒', () => {
   const t = tables();
   const ctx = { chess: t.chess, diy: t.backups.diy.operators, units: t.backups.units, items: t.items, officialNames: new Set() };
   const { warnings } = checkBond(normalizeBond({ key: 'b1', name: 'x', thresholds: [3, 6], members: ['char_a'], effects: [] }), ctx);
-  assert.ok(warnings.some((w) => /凑不齐/.test(w.message)));
+  assert.ok(warnings.some((w) => /无法凑齐/.test(w.message)));
   assert.ok(warnings.some((w) => /还没有任何效果/.test(w.message)));
 });
 

@@ -94,7 +94,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       setView(await api.bond(bondKey));
       onChanged(out.state);
       const others = out.moved.filter((n) => n !== (view.bond.name || bondKey));
-      setNotice(`「${out.name}」换成了${to === 'diy' ? '自选' : '商店'}干员${others.length ? `，${others.join('、')}里也一起换了` : ''}。`);
+      setNotice(`“${out.name}”换成了${to === 'diy' ? '自选' : '商店'}干员${others.length ? `，${others.join('、')}中也已同步更换` : ''}。`);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -102,7 +102,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
     }
   };
   const remove = async () => {
-    if (!confirm(`删除新盟约「${view.bond.name}」？这一步不能撤销。`)) return;
+    if (!confirm(`删除新盟约“${view.bond.name}”？此操作无法撤销。`)) return;
     const out = await api.removeBond(bondKey);
     onDeleted(out.state);
   };
@@ -115,7 +115,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
     <article class="record newbond">
       <header>
         <h2>${b.name || '（没有名字）'} <span class="chip">新盟约</span></h2>
-        <div class="muted small">${saving ? '正在保存…' : '每次修改都会自动保存到工程里。导出后在游戏里生效。'}</div>
+        <div class="muted small">${saving ? '正在保存…' : '修改会自动保存到工程中，导出后在游戏中生效。'}</div>
         <div class="muted small mono">bonds / ${view.recordId}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
@@ -126,11 +126,11 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
         onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <section data-section="effects">
         <h3>效果</h3>
-        <p class="muted small">从左边拖「当…时」「如果…」「做什么」拼成效果，每条效果下面写着它读起来是什么意思。
-          战斗里的效果对盟约成员生效（官方技能和特性都保留）；资金、层数、装备这类在备战阶段生效。
-          官方做不到的组合由插件自带的脚本执行，编辑器的「启动游戏」已经按这个模式启动，房间里这类对局会标成非正式。</p>
+        <p class="muted small">从左侧拖动“当…时”“如果…”“做什么”积木拼成效果，每条效果下方会显示对应的说明。
+          战斗中的效果对盟约成员生效，官方技能和特性都会保留。资金、层数、装备等效果在备战阶段生效。
+          官方不支持的组合由插件自带的脚本执行。编辑器的“启动游戏”已按此模式启动，房间中这类对局会标记为非正式。</p>
         <${Issues} list=${issues('effects')} />
-        ${b.thresholds.length === 0 && html`<p class="muted">先在上面添加人数档位。</p>`}
+        ${b.thresholds.length === 0 && html`<p class="muted">请先在上方添加人数档位。</p>`}
         <${RuleBlocks} attach="bond" rules=${b.rules ?? []} loose=${b.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${b.thresholds}
           thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
       </section>
@@ -214,7 +214,7 @@ function IconPicker({ b, save, options }) {
       <span class="icon-preview">
         ${b.icon?.png ? html`<img src=${`data:image/png;base64,${b.icon.png}`} alt="" />` : current ? html`<${IconImage} icon=${current} />` : html`<span class="icon-missing small">默认</span>`}
       </span>
-      <span class="muted small">${b.icon?.png ? '上传的图片' : current ? `借用官方图标：${iconLabel(current)}` : '没有设置图标，游戏里用默认图标'}</span>
+      <span class="muted small">${b.icon?.png ? '上传的图片' : current ? `借用官方图标：${iconLabel(current)}` : '未设置图标，游戏中使用默认图标'}</span>
       <button class="small" onClick=${() => setOpen(!open)}>借用官方图标</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
       ${b.icon?.png && html`<button class="small" onClick=${() => setEditing(b.icon.png)}>调整图片…</button>`}
@@ -238,13 +238,13 @@ function IconPicker({ b, save, options }) {
         <${IconImage} icon=${i} /><span class="small">${iconLabel(i)}</span>
       </button>`)}
     </div>`}
-    <span class="muted small">借用官方图标时插件里只写引用，不带图片文件。游戏把盟约图标画成灰色剪影，上传的图片要有透明背景：上传后可以把背景色变透明、缩放和拖动。</span>
+    <span class="muted small">借用官方图标时，插件中只写入引用，不包含图片文件。游戏会把盟约图标显示为灰色剪影，因此上传的图片需要透明背景。上传后可以把背景色设为透明，并缩放和拖动图片。</span>
   </div>`;
 }
 
 function IconImage({ icon }) {
   return html`<${ArtImage} src=${icon.url}
-    fallback=${html`<span class="icon-missing" title="这份原版还没有下载美术：到「原版游戏」面板下载美术后就能看到">${iconLabel(icon).slice(0, 2)}</span>`} />`;
+    fallback=${html`<span class="icon-missing" title="这份原版尚未下载美术，在“原版游戏”面板下载美术后即可显示">${iconLabel(icon).slice(0, 2)}</span>`} />`;
 }
 
 // ---- 成员：商店干员和自选干员，可以按势力一次加进来 ----
@@ -286,17 +286,17 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
   /** 能不能换到另一边；不能时是原因 */
   const blocked = (side, c) => {
     const o = byId.get(`${side}:${c}`);
-    if (side === 'shop') return o?.canDiy ? null : '这一期没有这名干员的完整自选资料，不能放进自选';
-    return o?.canShop ? null : '哪一期的商店里都没有这名干员，不能放进商店';
+    if (side === 'shop') return o?.canDiy ? null : '这一期没有这名干员的完整自选资料，无法放入自选';
+    return o?.canShop ? null : '所有一期的商店中都没有这名干员，无法放入商店';
   };
   const chip = (side, c) => {
     const o = byId.get(`${side}:${c}`);
     const why = blocked(side, c);
     return html`<span class=${`chip member${dnd.item?.c === c ? ' dragging' : ''}`} data-char=${c}
-      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下面「自选干员」' : '上面「商店里的干员」'}那一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
+      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下方“自选干员”' : '上方“商店里的干员”'}一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
       ...${busy ? {} : dnd.handle({ c, side }, o?.name ?? c)}>
       <button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${o?.name ?? c}</button>${side === 'shop' && o ? html`<span class="muted small"> ${o.tier}阶</span>` : ''}
-      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程里都换）`} aria-label=${`把${o?.name ?? c}换成${side === 'shop' ? '自选' : '商店'}干员`}
+      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程同步更换）`} aria-label=${`把${o?.name ?? c}换成${side === 'shop' ? '自选' : '商店'}干员`}
         onClick=${() => onSwitch(c, other(side))}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>
       <button class="ghost tiny" title="移出盟约" onClick=${() => toggle(side, c)}>✕</button></span>`;
   };
@@ -318,7 +318,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
     ${notice && html`<p class="small member-notice" role="status">${notice}</p>`}
     ${dnd.ghost}
     <div class=${shopZone.class} data-zone="shop" data-drop="shop">
-      <div class="muted small">商店里的干员（${b.members.length}）：普通和精英棋子都会加上这个盟约。点名字可以给这名干员加特质（获得时、休整期结束时……）</div>
+      <div class="muted small">商店里的干员（${b.members.length}）：普通和精英棋子都会加入这个盟约。点击名字可以为干员添加特质（获得时、休整期结束时等）。</div>
       <div class="chips">${b.members.map((c) => chip('shop', c))}${b.members.length === 0 && html`<span class="muted small">无</span>`}</div>
       ${shopZone.why && html`<div class="small warn">${shopZone.why}</div>`}
     </div>
@@ -327,7 +327,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
       <div class="chips">${b.diyMembers.map((c) => chip('diy', c))}${b.diyMembers.length === 0 && html`<span class="muted small">无</span>`}</div>
       ${diyZone.why && html`<div class="small warn">${diyZone.why}</div>`}
     </div>
-    <p class="muted small">把成员在两行之间拖动（或点名字旁的「↓ 自选」「↑ 商店」），这名干员在整个工程里就换成自选或商店干员：一名干员不能同时在商店和自选里，其他盟约的名单也会一起换。</p>
+    <p class="muted small">在两行之间拖动成员，或点击名字旁的“↓ 自选”“↑ 商店”，可以把干员在整个工程中换成自选或商店干员。一名干员不能同时出现在商店和自选中，其他盟约的名单也会同步更换。</p>
     <div class="input-row">
       <select value=${faction} onChange=${(e) => setFaction(e.currentTarget.value)}>
         <option value="">按势力添加…</option>
@@ -346,7 +346,7 @@ function MembersSection({ b, save, options, issues, openOperator, onSwitch, busy
         </label>
       </li>`)}
     </ul>`}
-    ${needle && matches.length === 0 && html`<p class="muted small">没有找到「${q}」。</p>`}
+    ${needle && matches.length === 0 && html`<p class="muted small">没有找到“${q}”。</p>`}
   </section>`;
 }
 
@@ -373,7 +373,7 @@ export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBon
 function DescSection({ b, view, save }) {
   const [draft, setDraft] = useState(b.desc || view.generatedDesc);
   return html`<section data-section="desc">
-    <h3>盟约说明（玩家在游戏里看到的文字）</h3>
+    <h3>盟约说明（玩家在游戏中看到的文字）</h3>
     <span class="input-row">
       <label class="choice inline"><input type="radio" checked=${b.autoDesc} onChange=${() => save({ autoDesc: true })} />按效果自动生成</label>
       <label class="choice inline"><input type="radio" checked=${!b.autoDesc} onChange=${() => { setDraft(b.desc || view.generatedDesc); save({ autoDesc: false, desc: b.desc || view.generatedDesc }); }} />自己写</label>
@@ -381,6 +381,6 @@ function DescSection({ b, view, save }) {
     ${b.autoDesc
       ? html`<pre class="desc-preview">${view.generatedDesc || '（还没有效果）'}</pre>`
       : html`<textarea rows="5" value=${draft} onInput=${(e) => setDraft(e.currentTarget.value)} onChange=${(e) => save({ desc: e.currentTarget.value })}></textarea>
-          <p class="muted small">自己写的说明不会随效果自动更新。改了效果以后记得同步文字。</p>`}
+          <p class="muted small">自己写的说明不会随效果自动更新，修改效果后请同步修改文字。</p>`}
   </section>`;
 }

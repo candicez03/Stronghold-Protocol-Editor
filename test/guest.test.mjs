@@ -138,7 +138,7 @@ test('待处理的朋友建议太多时先不收', async () => {
   try {
     const res = await post(s.base, { name: '小明', text: 'x' });
     assert.equal(res.status, 429);
-    assert.match((await res.json()).error, /太多/);
+    assert.match((await res.json()).error, /过多/);
   } finally {
     await s.close();
   }
@@ -242,7 +242,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     const note = rows.find((r) => r.id === r1.id);
     assert.equal(note.kind, 'note');
     assert.equal(note.from, '小明');
-    assert.equal(note.target.label, '新盟约「新拉特兰」');
+    assert.equal(note.target.label, '新盟约“新拉特兰”');
     assert.equal(note.bondKey, key);
     assert.equal(rows.find((r) => r.id === r2.id).summonKey, sv.summon.key);
 
@@ -250,7 +250,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     await call('POST', 'ai/task', { key, text: '3人：加攻击' });
     const toAi = await call('POST', 'proposals/to-ai', { id: r1.id });
     assert.equal(toAi.bondKey, key);
-    assert.equal((await call('GET', `newbond?key=${key}`)).bond.intent, '3人：加攻击\n\n朋友「小明」的建议：6 人档改成 5 人');
+    assert.equal((await call('GET', `newbond?key=${key}`)).bond.intent, '3人：加攻击\n\n朋友“小明”的建议：6 人档改成 5 人');
     await assert.rejects(call('POST', 'proposals/to-ai', { id: r2.id }), (e) => e.status === 400);
     await call('POST', 'proposals/accept', { id: r2.id });
     const last = await call('POST', 'proposals/reject', { id: r3.id });

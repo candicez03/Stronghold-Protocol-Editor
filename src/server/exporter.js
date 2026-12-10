@@ -205,7 +205,7 @@ export function buildPlugin(project, install) {
   const label = install.version(project.gameVersion).label;
   const meta = pluginMeta(project);
   if (!meta.authors.length) {
-    warnings.push({ key: 'settings|authors', message: '还没有填作者。别人拿到这个插件，不知道有问题该找谁。在「工程设置」里写上你的网名或 GitHub 账号。' });
+    warnings.push({ key: 'settings|authors', message: '尚未填写作者，拿到插件的人遇到问题时无法联系作者。请在“工程设置”中填写网名或 GitHub 账号。' });
   }
   const manifest = {
     manifest: 2,
@@ -348,46 +348,56 @@ export function otherGarrisons(install, current) {
  * @param {boolean} scripted 插件带脚本：原版默认不运行，要告诉拿到插件的人怎么打开
  */
 function pluginReadme(project, meta, label, scripted) {
-  const who = meta.authors.length ? meta.authors.join('、') : '（作者没有填写）';
-  const contact = meta.homepage ? `请到 ${meta.homepage} 联系作者` : meta.authors.length ? '请联系上面的作者' : '请联系把插件发给你的人';
+  const cell = (s) => String(s).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
+  const who = meta.authors.length ? meta.authors.join('、') : '（未填写）';
+  const contact = meta.homepage ? `请到 ${meta.homepage} 联系作者` : meta.authors.length ? '请联系上述作者' : '请联系插件的分享者';
   return [
     `# ${project.name}`,
     '',
     ...(project.description ? [project.description, ''] : []),
-    `- 作者和维护者：${who}`,
-    `- 插件版本：${project.pluginVersion}`,
-    `- 适用：卫戍协议：盟约 网页复刻（原版）的「${label}」（${project.gameVersion}）`,
-    `- 许可证：${meta.license}`,
-    ...(meta.homepage ? [`- 主页：${meta.homepage}`] : []),
+    '| 项目 | 内容 |',
+    '|---|---|',
+    `| 作者和维护者 | ${cell(who)} |`,
+    `| 插件版本 | ${cell(project.pluginVersion)} |`,
+    `| 适用版本 | 卫戍协议：盟约 网页复刻（原版）的“${cell(label)}”（${cell(project.gameVersion)}） |`,
+    `| 许可证 | ${cell(meta.license)} |`,
+    ...(meta.homepage ? [`| 主页 | ${cell(meta.homepage)} |`] : []),
     '',
-    '## 怎么装',
+    '## 安装',
     '',
-    '把整个文件夹放进原版的 `plugins/` 里，开房后在房间的「原版 / 插件」面板里选上它。插件改了以后替换文件夹就行，不用重启游戏。',
+    '1. 把整个文件夹放入原版的 `plugins/` 目录。',
+    '2. 开房后，在房间的 **原版 / 插件** 面板中启用这个插件。',
+    '',
+    '插件更新后，直接替换文件夹即可，无需重启游戏。',
     '',
     ...(scripted
       ? [
-          '这个插件带脚本（召唤物、寒风、弹药或者官方没有的效果组合），原版默认不运行脚本插件，房间里会选不上。下面三种办法任选一种：',
-          '',
-          `- 装一个 [Stronghold-Protocol-Editor](${EDITOR_REPO})，用它的「启动游戏」打开原版；`,
-          '- Windows：双击原版的 `scripts\\start-windows-sandbox.bat`；',
-          '- macOS、Linux：在原版文件夹里运行 `scripts/start.sh --scripts sandbox`。',
-          '',
-          '脚本在原版的沙箱里运行，读不了你电脑上的文件。',
+          '> [!IMPORTANT]',
+          '> 这个插件带有脚本（召唤物、寒风、弹药，或官方不支持的效果组合）。原版默认不运行脚本插件，房间中无法启用。请用以下任一方式启动原版：',
+          '>',
+          `> - 安装 [Stronghold-Protocol-Editor](${EDITOR_REPO})，点击 **启动游戏** 打开原版。`,
+          '> - Windows：双击原版的 `scripts\\start-windows-sandbox.bat`。',
+          '> - macOS、Linux：在原版文件夹中运行 `scripts/start.sh --scripts sandbox`。',
+          '>',
+          '> 脚本在原版的沙箱中运行，无法读取电脑上的文件。',
           '',
         ]
       : []),
-    '## 有问题找谁',
+    '## 反馈',
     '',
-    `这是非官方插件，由上面的作者自己维护。插件里的内容、数值和平衡有问题，${contact}。`,
+    `这是非官方插件，由上述作者自行维护。插件的内容、数值和平衡问题，${contact}。`,
     '',
-    `- 不要报到原版仓库：原版作者不负责别人做的插件。`,
-    `- 怀疑是编辑器本身生成错了（例如原版的检查器报错、导出的文件打不开），请到 [Stronghold-Protocol-Editor](${EDITOR_REPO}/issues) 反馈。`,
+    '> [!WARNING]',
+    '> 请勿反馈到原版仓库，原版作者不负责第三方插件。',
     '',
-    '## 说明',
+    `如果怀疑是编辑器生成的文件有误，例如原版的检查器报错或导出的文件无法打开，请到 [Stronghold-Protocol-Editor](${EDITOR_REPO}/issues) 反馈。`,
     '',
-    `由 [Stronghold-Protocol-Editor](${EDITOR_REPO}) 生成。编辑器写进这个文件夹的文件不受编辑器的 GPL 许可证约束，按上面的许可证发布（见编辑器的 NOTICE.md）；游戏的名称、美术、模型和数据不属于插件作者，仅限非商业用途。`,
+    '## 许可',
     '',
-    '请不要手动修改这个文件夹，重新导出会覆盖它；要改请回到编辑器里修改工程。',
+    `本插件由 [Stronghold-Protocol-Editor](${EDITOR_REPO}) 生成。编辑器写入这个文件夹的文件不受编辑器的 GPL 许可证约束，按上述许可证发布，详见编辑器的 NOTICE.md。游戏的名称、美术、模型和数据不属于插件作者，仅限非商业用途。`,
+    '',
+    '> [!NOTE]',
+    '> 请勿手动修改这个文件夹，重新导出时会被覆盖。如需修改，请在编辑器中修改工程后重新导出。',
     '',
     `<!-- ${MARKER}${project.id} -->`,
     '',
@@ -413,7 +423,7 @@ export function ownedBy(dir, projectId) {
 export function writePlugin(project, install, built) {
   // 原版文件夹被挪走或删掉时不要在原来的位置凭空建出一个 plugins/
   if (!fs.existsSync(install.pluginsDir)) {
-    throw new ExportError('EXPORT_NO_ORIGINAL', `找不到原版的 plugins 文件夹（${install.pluginsDir}）。原版是不是被挪走或删掉了？请到「切换工程」页点「换一个原版…」重新选择。`);
+    throw new ExportError('EXPORT_NO_ORIGINAL', `找不到原版的 plugins 文件夹（${install.pluginsDir}）。原版是不是被挪走或删掉了？请到“切换工程”页点“换一个原版…”重新选择。`);
   }
   const dir = path.join(install.pluginsDir, project.pluginId);
   if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !ownedBy(dir, project.id))) {

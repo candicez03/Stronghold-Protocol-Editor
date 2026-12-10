@@ -136,7 +136,7 @@ test('frp：本机起真的 frps，编辑器用真的 frpc 开入口，朋友从
     room.saveFrp({ serverAddr: '127.0.0.1', serverPort: bindPort, remotePort, token: 'wrong-token' });
     room.start('frp');
     assert.ok(await until(() => room.entrances.frp.state === 'error', 60_000), room.entrances.frp.log.join('\n'));
-    assert.match(room.entrances.frp.error, /令牌不对|登录 frp 服务器失败/);
+    assert.match(room.entrances.frp.error, /令牌不正确|登录 frp 服务器失败/);
   } finally {
     await room.close();
     server.kill();
@@ -156,7 +156,7 @@ test('Cloudflare：真的开一个免注册隧道，从公网访问回来，关�
     room.start('cloudflare');
     await until(() => !['preparing', 'starting'].includes(room.entrances.cloudflare.state), 180_000);
     const e = room.entrances.cloudflare;
-    if (e.state !== 'running' && /Cloudflare 暂时不给|没有给出隧道/.test(e.error ?? '')) {
+    if (e.state !== 'running' && /Cloudflare 暂时不分配|未分配隧道/.test(e.error ?? '')) {
       t.skip(`Cloudflare 这次没给隧道：${e.error}`);
       return;
     }

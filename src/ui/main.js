@@ -64,11 +64,11 @@ function SetupScreen({ state, onDone, onCancel = null }) {
       <div class="setup-stack">
         <form class="card setup" onSubmit=${submit}>
           <h1>卫戍协议编辑器</h1>
-          <p>编辑器需要读取你电脑上的「卫戍协议」原版（0.4.x）。请选择原版所在的文件夹，就是里面有 <code>package.json</code>、<code>server</code>、<code>data</code> 的那一层。</p>
+          <p>编辑器需要读取本机上的“卫戍协议”原版（0.4.x）。请选择原版所在的文件夹，即包含 <code>package.json</code>、<code>server</code> 和 <code>data</code> 的那一层。</p>
           <label class="field">
             <span>原版文件夹</span>
             <span class="input-row">
-              <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/你/Stronghold-Protocol" autofocus />
+              <input value=${dir} onInput=${(e) => setDir(e.currentTarget.value)} placeholder="/Users/name/Stronghold-Protocol" autofocus />
               ${window.spEditor?.pickFolder &&
               html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setDir(picked); }}>选择…</button>`}
             </span>
@@ -78,7 +78,7 @@ function SetupScreen({ state, onDone, onCancel = null }) {
             <button class="primary" disabled=${busy || !dir.trim()}>${busy ? '正在检查…' : '使用这个文件夹'}</button>
             ${onCancel && html`<button type="button" class="ghost" onClick=${onCancel}>返回，不换了</button>`}
           </div>
-          <p class="muted small">编辑器只读取原版的数据，导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
+          <p class="muted small">编辑器只读取原版的数据。导出插件时写入原版的 <code>plugins/</code> 文件夹，不会改动原版的其他文件。</p>
         </form>
         <${DownloadOriginal} onDone=${onDone} />
       </div>
@@ -139,7 +139,7 @@ function DownloadOriginal({ onDone }) {
   const target = `${parent.trim().replace(/[\\/]+$/, '')}${sep}${meta.folder}`;
   if (!open) {
     return html`<div class="card setup">
-      <p>还没有原版？编辑器可以替你下载原版作者发布的 ${meta.tag}，装好后直接使用。</p>
+      <p>还没有原版？编辑器可以下载原版作者发布的 ${meta.tag}，安装后直接使用。</p>
       <div class="actions"><button onClick=${() => setOpen(true)}>下载原版…</button></div>
     </div>`;
   }
@@ -154,20 +154,20 @@ function DownloadOriginal({ onDone }) {
         </label>`,
       )}
       <label class="field">
-        <span>放在哪里</span>
+        <span>安装位置</span>
         <span class="input-row">
           <input value=${parent} onInput=${(e) => setParent(e.currentTarget.value)} />
           ${window.spEditor?.pickFolder &&
           html`<button type="button" onClick=${async () => { const picked = await window.spEditor.pickFolder(); if (picked) setParent(picked); }}>选择…</button>`}
         </span>
-        <span class="muted small">会装到 <code>${target}</code></span>
+        <span class="muted small">将安装到 <code>${target}</code></span>
       </label>
       <label class="choice">
         <input type="checkbox" checked=${mirror} onChange=${(e) => setMirror(e.currentTarget.checked)} />
-        <span>使用国内加速（经 gh-proxy.com 下载 GitHub 文件；下载后仍按官方发布的校验码检查，内容不会被换掉）</span>
+        <span>使用国内加速（通过 gh-proxy.com 下载 GitHub 文件。下载后仍按官方发布的校验码检查，内容不会被替换）</span>
       </label>
       ${(error || dl.state === 'error') && html`<div class="error">${error || dl.error}</div>`}
-      ${dl.state === 'cancelled' && html`<p class="muted small">已取消。已经下载的部分保留着，再点下载会接着下。</p>`}
+      ${dl.state === 'cancelled' && html`<p class="muted small">已取消。已下载的部分会保留，再次下载时从断点继续。</p>`}
       <div class="actions">
         <button class="primary" onClick=${start} disabled=${!parent.trim()}>${dl.state === 'error' || dl.state === 'cancelled' ? '继续下载' : '下载并安装'}</button>
       </div>
@@ -180,10 +180,10 @@ function DownloadOriginal({ onDone }) {
         ${dl.state === 'downloading' && html`${mb(dl.received)} / ${mb(dl.total)}${dl.speed > 0 ? ` · ${mb(dl.speed)}/秒` : ''}`}
         ${dl.state === 'extracting' && html`${dl.files} / ${dl.filesTotal} 个文件`}
       </p>
-      <p class="muted small">装到 <code>${dl.target}</code></p>
+      <p class="muted small">安装到 <code>${dl.target}</code></p>
       ${dl.state === 'downloading' && html`<div class="actions"><button onClick=${cancel}>取消</button></div>`}
     </div>`}
-    <p class="muted small">原版是独立的同人项目，下载来自它的 GitHub Release。完整包包含原版作者附带的美术和音频，仅供非商业使用。</p>
+    <p class="muted small">原版是独立的同人项目，从它的 GitHub Release 下载。完整包含有原版作者附带的美术和音频，仅供非商业使用。</p>
   </div>`;
 }
 
@@ -218,7 +218,7 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
           <button type="button" class="ghost small" onClick=${onChangeOriginal}>换一个原版…</button>
         </p>
         ${state.install.missing &&
-        html`<div class="error">找不到这份原版了：文件夹可能被挪走或删掉了。工程都还在，点「换一个原版…」重新选择原版所在的文件夹。</div>`}
+        html`<div class="error">找不到这份原版，文件夹可能已被移动或删除。工程不受影响，点击“换一个原版…”重新选择原版所在的文件夹。</div>`}
         <form class="new-project" onSubmit=${create}>
           <h2>新建</h2>
           <label class="field"><span>插件名字</span><input value=${name} onInput=${(e) => setName(e.currentTarget.value)} placeholder="我的插件" /></label>
@@ -238,9 +238,9 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
                 <div class="project-line">
                   <button class="row" onClick=${() => open(p.id)}>
                     <span class="name">${p.name}</span>
-                    <span class="muted small">${versionLabel(p.gameVersion)}${hasVersion(p) ? '' : '（这份原版里没有）'} · ${p.changes} 处改动 · ${new Date(p.updatedAt).toLocaleString()}</span>
+                    <span class="muted small">${versionLabel(p.gameVersion)}${hasVersion(p) ? '' : '（这份原版中没有）'} · ${p.changes} 处改动 · ${new Date(p.updatedAt).toLocaleString()}</span>
                   </button>
-                  <button class="ghost small" aria-expanded=${switching === p.id} onClick=${() => setSwitching(switching === p.id ? null : p.id)} title="把这个工程换到别的一期，或者拷贝一份">换版本 / 拷贝…</button>
+                  <button class="ghost small" aria-expanded=${switching === p.id} onClick=${() => setSwitching(switching === p.id ? null : p.id)} title="把这个工程换到其他一期，或者拷贝一份">换版本 / 拷贝…</button>
                 </div>
                 ${switching === p.id && html`<${VersionSwitch} versions=${state.install.versions} project=${p} fromList=${true} onDone=${onDone} />`}
               </li>`,
@@ -248,12 +248,12 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
           </ul>`}
         ${state.retiredProjects &&
         html`<div class="warn-box small">
-          <strong>1.0.0 改用积木写效果，以前的 ${state.retiredProjects.names.length} 个工程不再打开</strong>：${state.retiredProjects.names.join('、')}。
-          文件没有删除，挪到了 <code>${state.retiredProjects.dir}</code>。导出过的插件不受影响，可以照常使用。
+          <strong>1.0.0 改用积木编写效果，之前的 ${state.retiredProjects.names.length} 个工程无法再打开</strong>：${state.retiredProjects.names.join('、')}。
+          文件没有删除，已移到 <code>${state.retiredProjects.dir}</code>。已导出的插件不受影响，可以照常使用。
         </div>`}
         ${state.brokenProjects &&
         html`<div class="warn-box small">
-          <strong>有 ${state.brokenProjects.files.length} 个工程文件读不了</strong>，没有显示在上面。文件还在，编辑器没有删除它们：
+          <strong>有 ${state.brokenProjects.files.length} 个工程文件无法读取</strong>，没有显示在上面。编辑器没有删除这些文件：
           <ul>
             ${state.brokenProjects.files.map((f) => html`<li><code>${f.file}</code>：${f.reason}</li>`)}
           </ul>
@@ -325,13 +325,13 @@ function EditorScreen({ state, setState }) {
           改动清单 <span class="badge">${state.project.changes}</span>
         </button>
         ${state.project.pending > 0 &&
-        html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="AI 的方案和朋友的建议等你决定">
+        html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="等待处理的 AI 方案和朋友的建议">
           待批准 <span class="badge">${state.project.pending}</span>
         </button>`}
-        <button onClick=${() => setPanel(panel === 'trial' ? null : 'trial')} class=${panel === 'trial' ? 'active' : ''} title="在原版里把改了的东西各打几场，看效果有没有出来">自动试一下</button>
+        <button onClick=${() => setPanel(panel === 'trial' ? null : 'trial')} class=${panel === 'trial' ? 'active' : ''} title="在原版中对改过的内容各模拟几场，检查效果是否生效">自动试一下</button>
         <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
         <${GameControl} onShowLog=${() => setPanel('game')} />
-        <button class=${`ghost small${panel === 'plugins' ? ' active' : ''}`} onClick=${() => setPanel(panel === 'plugins' ? null : 'plugins')} title="原版 plugins 文件夹里的插件：查看、删除、恢复">插件…</button>
+        <button class=${`ghost small${panel === 'plugins' ? ' active' : ''}`} onClick=${() => setPanel(panel === 'plugins' ? null : 'plugins')} title="查看、删除、恢复原版 plugins 文件夹中的插件">插件…</button>
         <button onClick=${() => setPanel(panel === 'room' ? null : 'room')} class=${panel === 'room' ? 'active' : ''} title="把游戏分享给朋友">开房</button>
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
         <button class="ghost" onClick=${async () => { resetBondOptions(); resetSummonOptions(); setState(await api.closeProject()); }}>切换工程</button>
@@ -450,13 +450,13 @@ function EditorScreen({ state, setState }) {
 
 function Welcome({ version }) {
   return html`<div class="welcome">
-    <h2>从左边选一项开始</h2>
-    <p>每个数值旁边都有官方值。改过的数值会标出来，可以单独恢复原版。</p>
-    <p>想加一个全新的盟约，在「盟约」列表顶上点「＋ 新建盟约」；新的召唤物在「召唤物」列表顶上新建，再到盟约的效果里让它在战斗开始时出现。</p>
-    <p>想把干员加进官方盟约（比如拉特兰），打开那个盟约，在「成员」里搜索添加；每名干员的特质（获得时、休整期结束时……）在「干员」里编辑。</p>
-    <p>改完点「导出到游戏」：编辑器会生成插件，放进原版的 <code>plugins/</code>，并用原版自己的检查器检查。</p>
+    <h2>从左侧选择一项开始</h2>
+    <p>每个数值旁边都显示官方值。改过的数值会被标出，可以单独恢复。</p>
+    <p>新建盟约：在“盟约”列表顶部点击“＋ 新建盟约”。新建召唤物：在“召唤物”列表顶部新建，再在盟约的效果中让它在战斗开始时出现。</p>
+    <p>把干员加入官方盟约（例如拉特兰）：打开该盟约，在“成员”中搜索并添加。干员的特质（获得时、休整期结束时等）在“干员”中编辑。</p>
+    <p>修改完成后点击“导出到游戏”。编辑器会生成插件，放入原版的 <code>plugins/</code>，并用原版的检查器检查。</p>
     <p class="muted small">
-      ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请写上这个版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
+      ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请注明此版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
     </p>
   </div>`;
 }
@@ -554,7 +554,7 @@ function RecordView({ target, focusKey, onChanged, openOperator, createSummon, o
         <ul>
           ${record.texts.map(
             (t) => html`<li>
-              「${t.from}」→「${t.to}」
+              “${t.from}”→“${t.to}”
               <button class="ghost small" onClick=${() => apply({ removeKey: t.key })}>恢复</button>
             </li>`,
           )}
@@ -646,7 +646,7 @@ function FieldRow({ field, apply }) {
     <div class=${`field-row ${field.changed ? 'changed' : ''}`} data-field=${field.key}>
       <div class="label">
         <div>${field.label}</div>
-        <div class="muted small mono" title=${field.path.join('.')}>${field.bbKey}${field.mirrors > 0 ? html` · <span title="这个数值在记录里还有副本，会一起修改">共 ${field.mirrors + 1} 处</span>` : ''}</div>
+        <div class="muted small mono" title=${field.path.join('.')}>${field.bbKey}${field.mirrors > 0 ? html` · <span title="这个数值在记录中还有副本，会同时修改">共 ${field.mirrors + 1} 处</span>` : ''}</div>
       </div>
       <div class="official muted" title="官方值">${field.official}</div>
       <div class="value">
@@ -669,11 +669,11 @@ function FieldRow({ field, apply }) {
       ${error && html`<div class="row-note error small">${error}</div>`}
       ${field.mentions.length > 0 &&
       html`<div class="row-note warn small">
-        描述里还写着「${field.mentions.join('」「')}」，改数值不会自动改描述。
+        描述里还写着“${field.mentions.join('”“')}”，修改数值不会自动更新描述。
         ${!syncing && html`<button class="small" onClick=${() => setSyncing({ from: field.mentions[0], to: suggestText(field.mentions[0], field.official, field.value) })}>同步描述</button>`}
         ${syncing &&
         html`<span class="sync">
-          「${syncing.from}」改成
+          “${syncing.from}”改成
           <input class="short" value=${syncing.to} onInput=${(e) => setSyncing({ ...syncing, to: e.currentTarget.value })} />
           <button class="small primary" onClick=${async () => { await apply({ replace: syncing }); setSyncing(null); }}>替换</button>
           <button class="small ghost" onClick=${() => setSyncing(null)}>取消</button>
@@ -713,7 +713,7 @@ function ChangesPanel({ onClose, onJump, onChanged, version }) {
   };
   return html`<${Panel} title="改动清单" onClose=${onClose}>
     ${error && html`<div class="error">${error}</div>`}
-    ${rows && rows.length === 0 && html`<p class="muted">还没有改动。这个插件现在和官方完全一样。</p>`}
+    ${rows && rows.length === 0 && html`<p class="muted">还没有改动，这个插件目前与官方完全相同。</p>`}
     ${rows &&
     html`<ul class="changes">
       ${rows.map(
@@ -765,17 +765,17 @@ function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
   }, []);
   const issues = result ? [...result.problems, ...result.warnings] : [];
   return html`<${Panel} title="导出到游戏" onClose=${onClose}>
-    ${busy && html`<p class="muted">${stale ? '工程改过了，正在重新导出并检查…' : '正在生成插件并用原版检查器检查…'}</p>`}
+    ${busy && html`<p class="muted">${stale ? '工程已修改，正在重新导出并检查…' : '正在生成插件并用原版检查器检查…'}</p>`}
     ${error && html`<div class="error">${error}</div>`}
     ${result && !busy &&
     html`<div>
-      ${stale && html`<div class="warn-box small">检查以后工程又改过，下面的结果可能已经过时。<button class="small" onClick=${run}>重新导出并检查</button></div>`}
+      ${stale && html`<div class="warn-box small">检查后工程又有修改，下面的结果可能已过时。<button class="small" onClick=${run}>重新导出并检查</button></div>`}
       ${result.ok
         ? html`<div class="ok-box">
             <strong>导出成功，原版检查通过。</strong>
-            <p class="small">插件在原版的 <code>plugins/${result.pluginId}</code>。点顶上的「启动游戏」或「打开游戏」，建好房间后在房间的「插件」面板里打开它（原版会自动发现新插件，不用重启）。</p>
+            <p class="small">插件位于原版的 <code>plugins/${result.pluginId}</code>。点击顶部的“启动游戏”或“打开游戏”，创建房间后在房间的“插件”面板中启用它。原版会自动发现新插件，无需重启。</p>
           </div>`
-        : html`<div class="error-box"><strong>${result.written ? '插件已写入，但原版检查没有通过' : '没有导出'}</strong><p class="small">按下面的问题逐条修改，改完再导出一次。</p></div>`}
+        : html`<div class="error-box"><strong>${result.written ? '插件已写入，但未通过原版检查' : '没有导出'}</strong><p class="small">请按下面的问题逐条修改，然后重新导出。</p></div>`}
       ${issues.length > 0 &&
       html`<ol class="issues">
         ${issues.map((p, i) => {
@@ -897,13 +897,13 @@ function GameControl({ onShowLog }) {
   const more = html`<button class="ghost small" onClick=${onShowLog} title="原版游戏的状态、美术和音频">原版…</button>`;
   if (info.status === 'running' || info.status === 'external') {
     return html`<span class="game-control">
-      <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已经在运行的原版' : '在浏览器里打开游戏'}>打开游戏 ↗</a>
-      ${info.runtimeWarning && html`<button class="error-button small" onClick=${onShowLog} title=${info.runtimeWarning}>脚本插件进不了房间</button>`}
+      <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已在运行的原版' : '在浏览器中打开游戏'}>打开游戏 ↗</a>
+      ${info.runtimeWarning && html`<button class="error-button small" onClick=${onShowLog} title=${info.runtimeWarning}>脚本插件无法进入房间</button>`}
       ${info.status === 'running' && html`<button class="ghost small" onClick=${stop} title="停止编辑器启动的游戏服务器">停止</button>`}
       ${more}
     </span>`;
   }
-  if (info.status === 'error') return html`<span class="game-control"><button class="error-button" onClick=${onShowLog}>游戏没能启动</button></span>`;
+  if (info.status === 'error') return html`<span class="game-control"><button class="error-button" onClick=${onShowLog}>游戏启动失败</button></span>`;
   if (info.status === 'starting') {
     return html`<span class="game-control"><button class="ghost" onClick=${onShowLog} title=${info.log?.at(-1) ?? ''}>游戏启动中…</button></span>`;
   }
@@ -925,11 +925,11 @@ function GamePanel({ onClose }) {
   return html`<${Panel} title="原版游戏" onClose=${onClose}>
     ${info &&
     html`<div>
-      <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已经在运行的原版）', error: '出错' }[info.status]}</p>
+      <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已在运行的原版）', error: '出错' }[info.status]}</p>
       ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
       ${info.runtimeWarning && html`<div class="error-box"><strong>${info.runtimeWarning}</strong></div>`}
-      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）和测试模式（可以开测试房间，对局里按 ${"`"} 键打开测试面板）。端口被别的程序占用时，请先关掉它。${info.runtime ? ` 用的是${info.runtime}。` : ''}</p>
-      <label class="check"><input type="checkbox" checked=${autoOpen} onChange=${(e) => { setAutoOpenGame(e.target.checked); setAutoOpen(e.target.checked); }} /> 启动游戏后自动在浏览器里打开</label>
+      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）和测试模式（可以创建测试房间，对局中按 ${"`"} 键打开测试面板）。端口被其他程序占用时，请先关闭该程序。${info.runtime ? ` 运行环境：${info.runtime}。` : ''}</p>
+      <label class="check"><input type="checkbox" checked=${autoOpen} onChange=${(e) => { setAutoOpenGame(e.target.checked); setAutoOpen(e.target.checked); }} /> 启动游戏后自动在浏览器中打开</label>
       <div class="actions">
         <button onClick=${start}>启动</button>
         <button onClick=${async () => setInfo(await api.stopGame())}>停止</button>
@@ -975,7 +975,7 @@ function AssetsSection({ gameBusy, onStart }) {
     <h3>美术和音频</h3>
     ${!a.hasAssets && !running &&
     html`<div class="warn-box">
-      <p><strong>这份原版还没有美术和音频</strong>（约 1 GB，从原版用的社区素材来源下载）。不下载也能玩，但游戏里会显示占位图、没有声音。</p>
+      <p><strong>这份原版还没有美术和音频</strong>（约 1 GB，从原版使用的社区素材来源下载）。不下载也可以游玩，但游戏中会显示占位图，并且没有声音。</p>
       <div class="actions">
         <button class="primary" onClick=${() => run(a.mirror)} disabled=${gameBusy}>下载美术和音频</button>
         <button onClick=${onStart} disabled=${gameBusy}>先不下载，直接启动游戏</button>
@@ -988,41 +988,41 @@ function AssetsSection({ gameBusy, onStart }) {
       ${p && html`<progress max=${p.total || 1} value=${p.done}></progress>`}
       <p class="muted small">${p ? `已下载 ${p.mb} MB · ${p.speed} MB/秒 · 跳过已有 ${p.skip} 个${p.miss ? ` · 来源里没有 ${p.miss} 个` : ''}${p.err ? ` · 网络错误 ${p.err} 个` : ''}` : '正在检查哪些文件需要下载…'}</p>
       <div class="actions"><button onClick=${async () => setA({ ...a, task: await api.cancelAssets() })}>取消</button></div>
-      <p class="muted small">取消后已经下载的文件会保留，下次只补缺的。</p>
+      <p class="muted small">取消后已下载的文件会保留，下次只下载缺少的文件。</p>
     </div>`}
     ${a.task.state === 'error' && html`<div class="error-box"><strong>${a.task.error}</strong><pre class="log">${a.task.log.join('\n')}</pre></div>`}
     ${error && html`<div class="error">${error}</div>`}
     ${!running &&
     html`<div class="actions">
-      ${a.hasAssets && html`<button onClick=${() => run(a.mirror)} disabled=${gameBusy} title=${gameBusy ? '先停止游戏' : ''}>重新检查并补全</button>`}
+      ${a.hasAssets && html`<button onClick=${() => run(a.mirror)} disabled=${gameBusy} title=${gameBusy ? '请先停止游戏' : ''}>重新检查并补全</button>`}
       <label class="choice inline"><input type="checkbox" checked=${a.mirror} onChange=${(e) => setA({ ...a, mirror: e.currentTarget.checked })} /> 使用国内加速</label>
     </div>
-    ${gameBusy && html`<p class="muted small">补全素材前要先停止游戏。</p>`}`}
+    ${gameBusy && html`<p class="muted small">补全素材前需要先停止游戏。</p>`}`}
   </section>`;
 }
 
 function AssetResult({ result }) {
   if (!result) return html`<p class="ok">已经有美术和音频。</p>`;
   if (result.requiredMisses > 0) {
-    return html`<p class="error">缺 ${result.requiredMisses} 个必需的文件，游戏可能显示不正常。可以打开国内加速后重新补全。</p>`;
+    return html`<p class="error">缺 ${result.requiredMisses} 个必需的文件，游戏可能显示异常。可以开启国内加速后重新补全。</p>`;
   }
   return html`<div>
     <p class="ok">美术和音频可以正常使用。</p>
     ${result.misses > 0 &&
     html`<p class="muted small">
-      有 ${result.misses} 个文件原版用的素材来源里本来就没有（多是个别干员的背面模型和部分音效），不影响游玩，再补也补不回来，所以启动游戏时不会再自动去下。
+      有 ${result.misses} 个文件在原版使用的素材来源中本来就不存在（多为个别干员的背面模型和部分音效）。这些文件不影响游玩，也无法补全，启动游戏时不会再自动下载。
     </p>`}
-    ${result.downloadErrors > 0 && html`<p class="warn">有 ${result.downloadErrors} 个文件因为网络没下载成功，可以稍后点「重新检查并补全」。</p>`}
+    ${result.downloadErrors > 0 && html`<p class="warn">有 ${result.downloadErrors} 个文件因网络问题下载失败，可以稍后点击“重新检查并补全”。</p>`}
     ${result.at && html`<p class="muted small">上次检查：${fmtDate(result.at)}</p>`}
   </div>`;
 }
 
 const LICENSES = [
-  ['CC-BY-4.0', '别人可以转载、修改，要署你的名（原版插件模板的默认值）'],
-  ['CC-BY-NC-4.0', '同上，另外不许商用'],
-  ['CC-BY-SA-4.0', '同上，改过再发也要用同样的许可证'],
-  ['CC0-1.0', '放弃权利，随便用'],
-  ['MIT', '常见的代码许可证，宽松'],
+  ['CC-BY-4.0', '允许转载和修改，需要署名（原版插件模板的默认值）'],
+  ['CC-BY-NC-4.0', '同上，另外禁止商用'],
+  ['CC-BY-SA-4.0', '同上，修改后再发布须使用相同的许可证'],
+  ['CC0-1.0', '放弃所有权利，可以任意使用'],
+  ['MIT', '常用的宽松代码许可证'],
 ];
 
 function SettingsPanel({ project, versions, onClose, onSaved }) {
@@ -1047,31 +1047,31 @@ function SettingsPanel({ project, versions, onClose, onSaved }) {
     <form class="settings" onSubmit=${(e) => e.preventDefault()}>
       <${SaveNote} s=${s} />
       <label class="field"><span>插件名字</span><input ...${bind('name')} /></label>
-      <label class="field"><span>插件 id</span><input ...${bind('pluginId')} /><small class="muted">原版 plugins/ 里的文件夹名。小写字母、数字和 -。</small></label>
-      <label class="field"><span>插件版本</span><input ...${bind('pluginVersion')} /><small class="muted">x.y.z。发给别人之前改大一点，方便区分。</small></label>
+      <label class="field"><span>插件 id</span><input ...${bind('pluginId')} /><small class="muted">原版 plugins/ 中的文件夹名，只能包含小写字母、数字和 -。</small></label>
+      <label class="field"><span>插件版本</span><input ...${bind('pluginVersion')} /><small class="muted">格式为 x.y.z。分享前调高版本号，便于区分。</small></label>
       <label class="field"><span>说明</span><textarea rows="4" ...${bind('description')}></textarea></label>
-      <h3>发给别人时</h3>
+      <h3>分享信息</h3>
       <label class="field"
-        ><span>作者</span><input placeholder="你的网名或 GitHub 账号" ...${bind('authors')} /><small class="muted"
-          >写进插件，别人发现问题会找这里的人。多个作者用逗号隔开。会公开给拿到插件的人，不想公开就别写真名、邮箱和电话。</small
+        ><span>作者</span><input placeholder="网名或 GitHub 账号" ...${bind('authors')} /><small class="muted"
+          >写入插件，其他人发现问题时会联系这里填写的人。多个作者用逗号隔开。这些信息对所有拿到插件的人公开，请勿填写真名、邮箱和电话等不想公开的信息。</small
         ></label
       >
       <label class="field"
         ><span>许可证</span><input list="license-choices" ...${bind('license')} />
         <datalist id="license-choices">${LICENSES.map(([id, note]) => html`<option value=${id}>${note}</option>`)}</datalist>
         <small class="muted"
-          >别人能怎么用你的插件。${known ? `${known[0]}：${known[1]}。` : ''}只管你自己做的部分：游戏的名称、美术和数据不属于你，无论选哪个都只能非商业使用。</small
+          >规定其他人可以如何使用这个插件。${known ? `${known[0]}：${known[1]}。` : ''}许可证只覆盖自己制作的部分。游戏的名称、美术和数据不属于插件作者，无论选择哪种许可证，都只能非商业使用。</small
         ></label
       >
       <label class="field"
-        ><span>反馈地址</span><input placeholder="https://…（可以不填）" ...${bind('homepage')} /><small class="muted"
-          >可选。别人去哪里找你，比如你的 GitHub 仓库或个人主页。要以 https:// 开头。</small
+        ><span>反馈地址</span><input placeholder="https://…（可选）" ...${bind('homepage')} /><small class="muted"
+          >可选。其他人联系作者的地址，例如 GitHub 仓库或个人主页。必须以 https:// 开头。</small
         ></label
       >
       <${SaveNote} s=${s} />
     </form>
     <h3>游戏版本</h3>
-    <p class="muted small">现在用的是${project.gameVersionLabel}。可以把这个工程换到别的一期，或者拷贝一份给别的一期用。</p>
+    <p class="muted small">当前使用${project.gameVersionLabel}。可以把这个工程换到其他一期，或者拷贝一份用于其他一期。</p>
     <${VersionSwitch}
       versions=${versions}
       project=${project}

@@ -187,8 +187,8 @@ export const ACTIONS = Object.freeze({
   },
   heal: { side: 'battle', text: '为{who}回复{value}最大生命值', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 } } },
   sp: { side: 'battle', text: '为{who}回复{value}点技力', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 5 } } },
-  ammo: { side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在「开启技能时」有用：弹药型技能的弹药量按比例增加' },
-  refill: { side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装进去的留到下次）' },
+  ammo: { side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加' },
+  refill: { side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装填的弹药保留到下次）' },
   shield: { side: 'battle', text: '{who}获得{value}层护盾', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 1 } } },
   revive: { side: 'battle', text: '{who}立刻复活', run: ['script'], params: { who: { type: 'who', def: 'self' } } },
   redeploy: { side: 'battle', text: '{who}再部署时间减少{value}秒', run: ['script'], params: { who: { type: 'who', def: 'bench' }, value: { type: 'value', def: 3 } } },
@@ -229,9 +229,9 @@ export const ACTIONS = Object.freeze({
   deployCap: { side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
   extraCount: { side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
-  triggerGain: { side: 'prep', text: '触发{who}的「获得时」特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
+  triggerGain: { side: 'prep', text: '触发{who}的“获得时”特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
   // 只有照搬官方才能跑的（编辑器认得，能改数字，不能挪到别处）
-  official: { side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器认得这条官方效果，但没有拆成积木；只能改里面的数字' },
+  official: { side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },
 });
 
 // ---- 数值（多少） ----------------------------------------------------------------------------------------------

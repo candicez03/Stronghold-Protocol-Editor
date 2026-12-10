@@ -19,7 +19,7 @@ function readBoth(normal, elite, ctx) {
   const el = rows(elite);
   const notes = [];
   if (nl.length !== el.length) {
-    notes.push(`普通 ${nl.length} 行、精锐 ${el.length} 行，对不上：只读了普通的，精锐的数请在积木的「⋯」里填。`);
+    notes.push(`普通 ${nl.length} 行、精锐 ${el.length} 行，行数不一致。只读取了普通的说明，精锐的数值请在积木的“⋯”中填写。`);
     return { rules: a.rules.map((rule) => ({ rule, from: 'parse' })), rest: a.rest, notes };
   }
   const rules = [];
@@ -30,7 +30,7 @@ function readBoth(normal, elite, ctx) {
     if (n.rest.length) return rest.push(...n.rest);
     n.rules.forEach((rule, j) => {
       const m = e.rules.length === n.rules.length ? mergeElite(rule, e.rules[j]) : null;
-      if (!m) notes.push(`「${line}」和精锐那行除了数字还有别的不一样，按普通的数读了。`);
+      if (!m) notes.push(`“${line}”与对应的精锐说明除数字外还有其他差异，已按普通的数值读取。`);
       rules.push({ rule: m ?? rule, from: 'parse' });
     });
   });
@@ -163,31 +163,31 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     if (why) setError(why);
   };
   const toggle = (i) => setFound({ ...found, rows: found.rows.map((r, j) => (j === i ? { ...r, on: !r.on } : r)) });
-  const waitText = elapsed < 20 ? '一般要十几秒到一分钟' : elapsed < 90 ? '还在想，AI 慢的时候要一两分钟' : '比平时久，可以再等等，或者关掉改用「复制给 AI 的话」';
+  const waitText = elapsed < 20 ? '通常需要十几秒到一分钟' : elapsed < 90 ? 'AI 仍在处理，较慢时需要一两分钟' : '耗时比平时长，可以继续等待，或者关闭后改用“复制给 AI 的话”';
 
   return html`<div class="bk-fromtext" ref=${box}>
     <div class="bk-fromtext-head">
       <strong>从文字读积木，或者交给 AI</strong>
-      <button class="ghost small" onClick=${onClose} aria-label="关掉">关掉</button>
+      <button class="ghost small" onClick=${onClose} aria-label="关闭">关闭</button>
     </div>
-    <p class="muted small">一行一条效果。照官方说明的写法认得最准（例如「${'<休整期结束时>使已激活的【炎】层数+4'}」），点「读成积木」；用自己的话写的，可以整段交给 AI（「直接让 AI 翻译」，或者「复制任务包」贴给任意聊天 AI 再把回答粘贴回来）。读出来的先列在下面，勾上的才放上画布。</p>
+    <p class="muted small">每行一条效果。按官方说明的写法识别最准确，例如“${'<休整期结束时>使已激活的【炎】层数+4'}”，然后点击“读成积木”。用自己的话写的效果，可以整段交给 AI：点击“直接让 AI 翻译”，或者点击“复制任务包”粘贴给任意聊天 AI，再把回答粘贴回来。读取结果先列在下方，勾选的效果才会放上画布。</p>
     ${hasElite
       ? html`<div class="bk-fromtext-two">
           <label>普通<textarea rows="4" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)}></textarea></label>
           <label>精锐<textarea rows="4" value=${elite} onInput=${(e) => setElite(e.currentTarget.value)}></textarea></label>
         </div>`
-      : html`<textarea rows="4" aria-label="说明文字" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)} placeholder=${aiInput?.thresholds?.length && ['bond', 'addon'].includes(attach) ? `一行一条，例如：\n${aiInput.thresholds[0]}人：战斗开始时所有成员攻击力+20%` : '把说明粘贴到这里，一行一条'}></textarea>`}
+      : html`<textarea rows="4" aria-label="说明文字" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)} placeholder=${aiInput?.thresholds?.length && ['bond', 'addon'].includes(attach) ? `每行一条，例如：\n${aiInput.thresholds[0]}人：战斗开始时所有成员攻击力+20%` : '把说明粘贴到这里，每行一条'}></textarea>`}
     <div class="actions">
       <button class="primary" onClick=${read} disabled=${!normal.trim() || !!busy}>读成积木</button>
-      <button onClick=${askAiAll} disabled=${!normal.trim() || !!busy || !ready} title=${ready ? `整段交给 ${settings.model} 翻译` : '先在「AI 设置」里填接口'}>直接让 AI 翻译</button>
-      <button onClick=${() => makePkg(true)} disabled=${!normal.trim() || !!busy} title="不需要 key：整段复制到任意聊天 AI（网页版也行），再把回答粘贴回来">复制任务包</button>
+      <button onClick=${askAiAll} disabled=${!normal.trim() || !!busy || !ready} title=${ready ? `整段交给 ${settings.model} 翻译` : '请先在“AI 设置”中填写接口'}>直接让 AI 翻译</button>
+      <button onClick=${() => makePkg(true)} disabled=${!normal.trim() || !!busy} title="不需要 key：整段复制到任意聊天 AI（包括网页版），再把回答粘贴回来">复制任务包</button>
       ${!found && html`<button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>`}
     </div>
     ${!found && showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
     ${error && html`<div class="error-box small">${error}</div>`}
     ${found && html`
       <div class="bk-found">
-        ${!found.whole && html`<p class="small">${found.rows.length ? `读出 ${found.rows.length} 条效果${found.rows.some((r) => r.from === 'ai') ? '（标「AI」的是 AI 翻译的，放上去以前看一眼）' : ''}：` : '一条也没认出来。'}</p>`}
+        ${!found.whole && html`<p class="small">${found.rows.length ? `读出 ${found.rows.length} 条效果${found.rows.some((r) => r.from === 'ai') ? '（标有“AI”的是 AI 翻译的，放上画布前请检查）' : ''}：` : '没有识别出任何效果。'}</p>`}
         <ul class="bk-found-list">${found.rows.map((r, i) => html`<li>
           <label class="choice">
             <input type="checkbox" checked=${r.on} onChange=${() => toggle(i)} disabled=${r.problems.length > 0} />
@@ -198,28 +198,28 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
           ${r.warnings.map((p) => html`<div class="bk-warning small">${p}</div>`)}
         </li>`)}</ul>
         ${found.notes.map((n) => html`<p class="bk-warning small">${n}</p>`)}
-        ${found.unsupported.length > 0 && html`<div class="small"><p>AI 说这些做不到（编辑器没有对应的积木）：</p><ul>${found.unsupported.map((l) => html`<li class="muted">${l}</li>`)}</ul></div>`}
+        ${found.unsupported.length > 0 && html`<div class="small"><p>AI 认为以下效果无法实现（编辑器没有对应的积木）：</p><ul>${found.unsupported.map((l) => html`<li class="muted">${l}</li>`)}</ul></div>`}
         ${found.rest.length > 0 && html`<div class="bk-rest">
-          <p class="small">${found.whole ? `整段交给 AI 的 ${found.rest.length} 行：` : `还有 ${found.rest.length} 行没认出来：`}</p>
+          <p class="small">${found.whole ? `整段交给 AI 的 ${found.rest.length} 行：` : `还有 ${found.rest.length} 行未识别：`}</p>
           <ul class="small">${found.rest.map((l) => html`<li class="muted">${l}</li>`)}</ul>
           <div class="actions">
-            <button class=${ready ? 'primary' : ''} onClick=${askAi} disabled=${!!busy || !ready} title=${ready ? `用 ${settings.model} 翻译` : '先在「AI 设置」里填接口'}>
+            <button class=${ready ? 'primary' : ''} onClick=${askAi} disabled=${!!busy || !ready} title=${ready ? `用 ${settings.model} 翻译` : '请先在“AI 设置”中填写接口'}>
               ${busy === 'run' ? `正在问 AI…${elapsed} 秒` : `让 AI 试这 ${found.rest.length} 行`}
             </button>
             <button onClick=${() => makePkg()} disabled=${!!busy} title="不需要 key：复制到任意聊天 AI，再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制给 AI 的话'}</button>
             <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（还没填）'}</button>
           </div>
-          ${busy === 'run' && html`<p class="muted small" role="status">已经把 ${found.rest.length} 行和积木的说明发给 ${settings.model}，${waitText}。</p>`}
+          ${busy === 'run' && html`<p class="muted small" role="status">已把 ${found.rest.length} 行和积木的说明发送给 ${settings.model}，${waitText}。</p>`}
           ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
           ${pkg && html`<div class="ai-paste">
-            <p class="small">${copied ? '已经复制好了。' : '把下面这段复制下来。'}粘贴到任意聊天 AI，把它的整段回答粘贴到下面：</p>
-            <details class="small"><summary>看要复制的话（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg}</textarea></details>
+            <p class="small">${copied ? '已复制。' : '复制下面的内容。'}粘贴到任意聊天 AI，再把完整回答粘贴到下面：</p>
+            <details class="small"><summary>查看要复制的内容（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg}</textarea></details>
             <textarea rows="5" placeholder="把 AI 的回答粘贴到这里" value=${reply} onInput=${(e) => setReply(e.currentTarget.value)}></textarea>
             <div class="actions"><button class="primary" onClick=${checkPasted} disabled=${!!busy || !reply.trim()}>${busy === 'check' ? '正在检查…' : '读 AI 的回答'}</button></div>
           </div>`}
         </div>`}
         ${bad && html`<div class="error-box small">
-          <strong>AI 的回答用不了：</strong>${bad.text}
+          <strong>AI 的回答无法使用：</strong>${bad.text}
           ${bad.reply && html`<details><summary>AI 的原话</summary><pre class="log">${bad.reply}</pre></details>`}
         </div>`}
         ${talk && html`<${Discuss} key=${talk.thread.length} log=${talk.discussion} prefill=${fixRequest([...new Set(aiProblems)], '结果')} ready=${!!ready} model=${settings?.model} what="结果"

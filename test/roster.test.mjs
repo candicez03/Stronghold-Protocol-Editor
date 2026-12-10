@@ -142,7 +142,7 @@ test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的�
   assert.match(out.problems[0].message, /没有 6 阶干员/);
   // 不在商店里的干员：设置用不上
   out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_other: 2 } }) }, t, source);
-  assert.match(out.warnings[0].message, /不在这一期的商店里/);
+  assert.match(out.warnings[0].message, /不在这一期的商店中/);
 });
 
 test('成员换边：每个新盟约和官方盟约里插件加的名单一起换，没有这名干员的不动', () => {
@@ -189,8 +189,8 @@ test('加不进去的情况会说明原因', () => {
   const t = tables();
   const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_nowhere: true }, diy: { char_nodata: true } }) }, t, source);
   assert.equal(out.problems.length, 2);
-  assert.match(out.problems[0].message, /在哪一期都没有资料/);
-  assert.match(out.problems[1].message, /「没资料」在哪一期都没有完整资料/);
+  assert.match(out.problems[0].message, /在所有一期中都没有资料/);
+  assert.match(out.problems[1].message, /“没资料”在所有一期中都没有完整资料/);
 });
 
 // 全干员：别的期的自选资料（四个练度里只有两个）

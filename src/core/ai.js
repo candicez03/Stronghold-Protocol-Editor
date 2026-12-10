@@ -39,14 +39,14 @@ export function rulesDoc() {
   const opts = (o) => Object.entries(o).map(([k, label]) => `\`${k}\`（${label}）`).join('、');
   return `# 卫戍协议编辑器：新盟约效果的规则
 
-你在帮「卫戍协议：盟约」（明日方舟自走棋的同人网页复刻）的一个插件作者。作者用自己的话写了一个新盟约每一档的效果，你要把它翻译成编辑器能做的效果，并写平衡说明。编辑器会逐条检查你的回答，作者确认后才会生效。
+你在帮“卫戍协议：盟约”（明日方舟自走棋的同人网页复刻）的一个插件作者。作者用自己的话写了一个新盟约每一档的效果，你要把它翻译成编辑器能做的效果，并写平衡说明。编辑器会逐条检查你的回答，作者确认后才会生效。
 
 ## 游戏里的盟约
 
 - 玩家把干员放上棋盘；一个盟约的成员凑够人数（例如 3 / 6）就激活对应的档位。
 - 档位是叠加的：到了高档，低档的效果仍然生效。
 - 计数方式：${COUNT_MODES.map((m) => m.label).join('；')}。
-- 干员从商店买，分 1–6 阶，阶数越高越贵、越晚才容易买到。另外每名玩家有 ${DIY_SLOTS} 个「自选」位，可以放自选干员。所以一名玩家最多能凑出的不同成员 = 商店成员数 + min(${DIY_SLOTS}, 自选成员数)。
+- 干员从商店买，分 1–6 阶，阶数越高越贵、越晚才容易买到。另外每名玩家有 ${DIY_SLOTS} 个“自选”位，可以放自选干员。所以一名玩家最多能凑出的不同成员 = 商店成员数 + min(${DIY_SLOTS}, 自选成员数)。
 - 战斗是自动的；备战阶段是回合制，买卖干员、拿资金和装备。
 
 ## 能做的效果（只有这些）
@@ -75,7 +75,7 @@ ${stats}
 ${styles}
 - \`stats\`：
 ${sstats}
-- \`atkScale\`：可选，普通攻击的倍率（2 表示「攻击造成攻击力200%的伤害」），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
+- \`atkScale\`：可选，普通攻击的倍率（2 表示“攻击造成攻击力200%的伤害”），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
 - \`skill\`：可选，一个技能（不写就没有技能，只普通攻击或阻挡；\`wall\` 不能有技能）：
     - \`name\`：技能名，最多 24 字
     - \`kind\`：\`ammo\`（弹药型：每次开启装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时结束；\`ammoSummon\` 填进来的弹药也算）或 \`duration\`（持续 \`duration\` 秒）
@@ -88,7 +88,7 @@ ${sfields}
 
 ## 做不到的
 
-上面没列的都做不到，例如：治疗、直接伤害、减速、眩晕、光环、成员的技能、只在某些条件下生效（如「血量低于一半时」）、随机效果、改商店、影响非成员或别的盟约、召唤物在上面的技能之外的特殊能力。
+上面没列的都做不到，例如：治疗、直接伤害、减速、眩晕、光环、成员的技能、只在某些条件下生效（如“血量低于一半时”）、随机效果、改商店、影响非成员或别的盟约、召唤物在上面的技能之外的特殊能力。
 遇到做不到的部分：写进 \`unsupported\`，说清楚是作者原话的哪一部分；可以在 \`balance\` 里建议一个能做到的近似替代，但不要擅自把它放进 \`effects\`，除非作者的原话允许。
 
 ## 平衡说明（必须写）
@@ -135,7 +135,7 @@ export function bondTask({ bond, text, shop, diy, summons, items, officialBonds,
   const lines = [
     '## 这次的任务',
     '',
-    `盟约「${bond.name || '（还没起名）'}」，${bond.isCore ? '核心' : '附加'}盟约。人数档位：${bond.thresholds.join(' / ') || '（还没有）'}。计数方式：${mode}。`,
+    `盟约“${bond.name || '（还没起名）'}”，${bond.isCore ? '核心' : '附加'}盟约。人数档位：${bond.thresholds.join(' / ') || '（还没有）'}。计数方式：${mode}。`,
     '',
     '成员：',
     `- 商店干员 ${shop.length} 名：${shopLine}`,
@@ -327,26 +327,26 @@ export function checkReply(data, { bond, summons, checkCtx }) {
   for (const [i, s] of rawSummons.slice(0, AI_LIMITS.summons).entries()) {
     const ref = String(s?.id ?? '');
     if (!/^[a-z0-9]{1,12}$/.test(ref)) {
-      problems.push(`第 ${i + 1} 个新召唤物的 id「${ref}」不对：只能用小写字母和数字。`);
+      problems.push(`第 ${i + 1} 个新召唤物的 id“${ref}”不对：只能用小写字母和数字。`);
       continue;
     }
-    if (newSummons.some((x) => x.ref === ref)) problems.push(`新召唤物的 id「${ref}」重复了。`);
-    if (!ATTACK_STYLES[s.style]) problems.push(`召唤物「${s.name ?? ref}」的攻击方式「${s.style}」不认识。`);
+    if (newSummons.some((x) => x.ref === ref)) problems.push(`新召唤物的 id“${ref}”重复了。`);
+    if (!ATTACK_STYLES[s.style]) problems.push(`召唤物“${s.name ?? ref}”的攻击方式“${s.style}”不认识。`);
     for (const [k, def] of Object.entries(SUMMON_STATS)) {
       const v = s.stats?.[k];
-      if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物「${s.name ?? ref}」的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
+      if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物“${s.name ?? ref}”的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
     }
-    if (s.atkScale !== undefined && !(Number(s.atkScale) >= ATK_SCALE.min && Number(s.atkScale) <= ATK_SCALE.max)) problems.push(`召唤物「${s.name ?? ref}」的普通攻击倍率 ${s.atkScale} 超出了 ${ATK_SCALE.min}–${ATK_SCALE.max}。`);
+    if (s.atkScale !== undefined && !(Number(s.atkScale) >= ATK_SCALE.min && Number(s.atkScale) <= ATK_SCALE.max)) problems.push(`召唤物“${s.name ?? ref}”的普通攻击倍率 ${s.atkScale} 超出了 ${ATK_SCALE.min}–${ATK_SCALE.max}。`);
     if (s.skill != null) {
-      if (typeof s.skill !== 'object') problems.push(`召唤物「${s.name ?? ref}」的技能要写成一个对象。`);
+      if (typeof s.skill !== 'object') problems.push(`召唤物“${s.name ?? ref}”的技能要写成一个对象。`);
       else {
         for (const [k, def] of Object.entries(SKILL_FIELDS)) {
           const v = s.skill[k];
-          if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物「${s.name ?? ref}」技能的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
+          if (v !== undefined && !(Number(v) >= def.min && Number(v) <= def.max)) problems.push(`召唤物“${s.name ?? ref}”技能的${def.label} ${v} 超出了 ${def.min}–${def.max}。`);
         }
-        if (s.skill.kind !== undefined && !['ammo', 'duration'].includes(s.skill.kind)) problems.push(`召唤物「${s.name ?? ref}」技能的类型「${s.skill.kind}」不认识。`);
-        if (s.skill.trigger !== undefined && !SKILL_TRIGGERS[s.skill.trigger]) problems.push(`召唤物「${s.name ?? ref}」技能的开启条件「${s.skill.trigger}」不认识。`);
-        if (s.skill.attack !== undefined && !SKILL_ATTACKS[s.skill.attack]) problems.push(`召唤物「${s.name ?? ref}」技能的攻击「${s.skill.attack}」不认识。`);
+        if (s.skill.kind !== undefined && !['ammo', 'duration'].includes(s.skill.kind)) problems.push(`召唤物“${s.name ?? ref}”技能的类型“${s.skill.kind}”不认识。`);
+        if (s.skill.trigger !== undefined && !SKILL_TRIGGERS[s.skill.trigger]) problems.push(`召唤物“${s.name ?? ref}”技能的开启条件“${s.skill.trigger}”不认识。`);
+        if (s.skill.attack !== undefined && !SKILL_ATTACKS[s.skill.attack]) problems.push(`召唤物“${s.name ?? ref}”技能的攻击“${s.skill.attack}”不认识。`);
       }
     }
     const norm = normalizeSummon({ key: 'tmp', name: s.name, desc: s.desc ?? '', style: s.style, stats: s.stats ?? {}, atkScale: s.atkScale, skill: s.skill, look: null });
@@ -361,7 +361,7 @@ export function checkReply(data, { bond, summons, checkCtx }) {
   for (const [i, e] of (rawEffects ?? []).slice(0, AI_LIMITS.effects).entries()) {
     const where = `第 ${i + 1} 条效果`;
     if (!e || !EFFECT_KINDS[e.kind]) {
-      problems.push(`${where}的种类「${e?.kind}」编辑器做不到。`);
+      problems.push(`${where}的种类“${e?.kind}”编辑器做不到。`);
       continue;
     }
     const tier = bond.thresholds.indexOf(Number(e.at)) + 1;
@@ -371,11 +371,11 @@ export function checkReply(data, { bond, summons, checkCtx }) {
     }
     const eff = { ...e, id: `e${i + 1}`, tier };
     delete eff.at;
-    if (e.kind === 'stat' && !BOND_STATS[e.stat]) problems.push(`${where}的属性「${e.stat}」不认识。`);
+    if (e.kind === 'stat' && !BOND_STATS[e.stat]) problems.push(`${where}的属性“${e.stat}”不认识。`);
     if (e.kind === 'summon' || e.kind === 'ammoSummon') {
       const ref = String(e.summon ?? '');
       if (newSummons.some((s) => s.ref === ref)) eff.newSummon = ref;
-      else if (!summons.some((s) => s.key === ref)) problems.push(`${where}用的召唤物「${ref}」不存在：既不是新建的，也不是工程里已有的。`);
+      else if (!summons.some((s) => s.key === ref)) problems.push(`${where}用的召唤物“${ref}”不存在：既不是新建的，也不是工程里已有的。`);
     }
     effects.push(eff);
   }

@@ -48,13 +48,13 @@ export class ProjectStore {
           continue;
         }
         if (p.format !== PROJECT_FORMAT) {
-          broken.push({ file: name, reason: `工程格式 ${p.format} 不是这个版本的编辑器认识的（${PROJECT_FORMAT}），可能是更新或更旧的编辑器做的` });
+          broken.push({ file: name, reason: `工程格式 ${p.format} 不是这个版本的编辑器认识的（${PROJECT_FORMAT}），可能由更新或更旧的编辑器创建` });
           continue;
         }
         if (!Array.isArray(p.changes) || typeof p.id !== 'string') throw new Error('缺少必要的内容');
         projects.push({ id: p.id, name: p.name, pluginId: p.pluginId, gameVersion: p.gameVersion, changes: changeCount(p), updatedAt: p.updatedAt });
       } catch (err) {
-        broken.push({ file: name, reason: err instanceof SyntaxError ? '文件内容不是完整的 JSON（可能被改坏了或没写完）' : err instanceof Error ? err.message : String(err) });
+        broken.push({ file: name, reason: err instanceof SyntaxError ? '文件内容不是完整的 JSON（可能已损坏或未写完）' : err instanceof Error ? err.message : String(err) });
       }
     }
     projects.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));

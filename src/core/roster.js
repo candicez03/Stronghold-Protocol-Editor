@@ -318,7 +318,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     if (!on) {
       const ids = Object.values(official.chess).filter((x) => isShopRecord(x) && x.charId === c).map((x) => x.chessId);
       if (!ids.length) {
-        warnings.push({ charId: c, side: 'shop', message: `「${nameOf(c)}」本来就不在这一期的商店里，撤下的设置用不上。` });
+        warnings.push({ charId: c, side: 'shop', message: `“${nameOf(c)}”本来就不在这一期的商店中，撤下设置无效。` });
         continue;
       }
       for (const id of ids) {
@@ -336,16 +336,16 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
       const tier = r.tier[c] ?? Math.min(MAX_TIER, Math.max(1, Number(u?.unit?.rarity) || 1));
       const made = u ? chessFromUnit(c, u, { ids, tier, official, bondOk: (b) => !!official.bonds[b] }) : { problem: 'none' };
       if (made.problem) {
-        problems.push({ charId: c, side: 'shop', message: made.problem === 'summons' ? `「${nameOf(c)}」会召唤东西，编辑器还做不了它的商店棋子（只有自选资料）。`
-          : made.problem === 'tier' ? `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」加不进商店。`
-          : `「${nameOf(c)}」在哪一期都没有资料，编辑器不知道它的数据，加不进商店。` });
+        problems.push({ charId: c, side: 'shop', message: made.problem === 'summons' ? `“${nameOf(c)}”带有召唤物，编辑器暂时无法制作它的商店棋子（只有自选资料）。`
+          : made.problem === 'tier' ? `这一期的商店没有 ${tier} 阶干员，“${nameOf(c)}”无法加入商店。`
+          : `“${nameOf(c)}”在所有一期中都没有资料，编辑器无法获取它的数据，因此无法加入商店。` });
         continue;
       }
       chess[ids.normal] = made.normal;
       chess[ids.elite] = made.elite;
       ops.push({ op: 'add', file: 'chess', id: ids.normal, value: made.normal }, { op: 'add', file: 'chess', id: ids.elite, value: made.elite });
       bonds = appendMembers(bonds, official.bonds, made.normal.bonds, ids.normal, ops);
-      warnings.push({ charId: c, side: 'shop', message: `「${nameOf(c)}」哪一期的商店里都没有，照着${u.label}的自选资料做了商店棋子：${tier} 阶，没有特质，技能用最后一个${made.exact ? '' : '，数值用最接近的练度（可能偏高或偏低）'}。` });
+      warnings.push({ charId: c, side: 'shop', message: `“${nameOf(c)}”不在任何一期的商店中，已按${u.label}的自选资料制作商店棋子：${tier} 阶，没有特质，使用最后一个技能${made.exact ? '' : '，数值取最接近的练度（可能偏高或偏低）'}。` });
       added[c] = { ...ids, from: `${u.label}的自选` };
       continue;
     }
@@ -353,7 +353,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     const need = [...new Set([...(src.normal.tokens ?? []), ...(src.elite.tokens ?? [])])].filter((t) => !tokens?.[t]);
     const lost = need.filter((t) => !src.tokens?.[t]);
     if (lost.length) {
-      problems.push({ charId: c, side: 'shop', message: `「${nameOf(c)}」的召唤物（${lost.join('、')}）这一期和${src.label}都找不到，加不进商店。` });
+      problems.push({ charId: c, side: 'shop', message: `“${nameOf(c)}”的召唤物（${lost.join('、')}）这一期和${src.label}都找不到，加不进商店。` });
       continue;
     }
     /** 照抄的记录里要换掉的 id：那一期的棋子 → 新棋子，召唤物 → 改名后的召唤物 */
@@ -388,7 +388,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     const normal = make(src.normal, ids.normal, false);
     const elite = make(src.elite, ids.elite, true);
     if (!normal || !elite) {
-      problems.push({ charId: c, side: 'shop', message: `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」加不进商店。` });
+      problems.push({ charId: c, side: 'shop', message: `这一期的商店没有 ${tier} 阶干员，“${nameOf(c)}”无法加入商店。` });
       continue;
     }
     chess[ids.normal] = normal;
@@ -409,13 +409,13 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     if (added[c]) continue;
     const pieces = Object.values(chess).filter((x) => !x.isDiy && x.charId === c);
     if (!pieces.some((x) => isShopRecord(x))) {
-      warnings.push({ charId: c, side: 'tier', message: `「${nameOf(c)}」不在这一期的商店里，商店阶级的设置用不上。` });
+      warnings.push({ charId: c, side: 'tier', message: `“${nameOf(c)}”不在这一期的商店中，商店阶级设置无效。` });
       continue;
     }
     if (pieces.every((x) => x.tier === tier)) continue;
     const prices = [false, true].map((golden) => tierPrices(official.chess, tier, golden));
     if (!prices[0] || !prices[1]) {
-      problems.push({ charId: c, side: 'tier', message: `这一期的商店没有 ${tier} 阶干员，「${nameOf(c)}」改不成 ${tier} 阶。` });
+      problems.push({ charId: c, side: 'tier', message: `这一期的商店没有 ${tier} 阶干员，“${nameOf(c)}”改不成 ${tier} 阶。` });
       continue;
     }
     for (const x of pieces) {
@@ -440,14 +440,14 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
       const id = aliasOf(c);
       const made = diyUnitFor(id, diyStatuses(official), { unitSrc: unitOf(c), shopSrc: sourceOf(c), bondOk: (b) => !!official.bonds[b], fallbackBond: official.bonds.emptyShip ? 'emptyShip' : null });
       if (made.problem) {
-        problems.push({ charId: c, side: 'diy', message: made.problem === 'summons' ? `「${nameOf(c)}」会召唤东西，编辑器还补不了它的自选资料（自选的召唤物每个练度要单独一份）。`
-          : `「${nameOf(c)}」在哪一期都没有完整资料，编辑器补不了它的自选资料。` });
+        problems.push({ charId: c, side: 'diy', message: made.problem === 'summons' ? `“${nameOf(c)}”带有召唤物，编辑器暂时无法补全它的自选资料（自选的召唤物每个练度需要单独一份资料）。`
+          : `“${nameOf(c)}”在所有一期中都没有完整资料，编辑器无法补全它的自选资料。` });
         continue;
       }
       newUnits[id] = made.unit;
       newOps[id] = made.operator;
-      warnings.push({ charId: c, side: 'diy', message: made.exact ? `这一期没有「${nameOf(c)}」的自选资料，照着${made.from}补了一份。`
-        : `这一期没有「${nameOf(c)}」的自选资料，照着${made.from}补了一份；自选格子要的练度那里没有，数值用最接近的练度（可能偏低）。` });
+      warnings.push({ charId: c, side: 'diy', message: made.exact ? `这一期没有“${nameOf(c)}”的自选资料，已按${made.from}补全。`
+        : `这一期没有“${nameOf(c)}”的自选资料，已按${made.from}补全。那一期没有自选格子需要的练度，数值取最接近的练度（可能偏低）。` });
       want.add(id);
       continue;
     }
@@ -458,7 +458,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
   for (const c of [...want]) {
     if (!inShop.has(c)) continue;
     want.delete(c);
-    if (r.diy[c] === true) warnings.push({ charId: c, side: 'diy', message: `「${nameOf(c)}」在商店里，不能同时自选，已经从自选里去掉。` });
+    if (r.diy[c] === true) warnings.push({ charId: c, side: 'diy', message: `“${nameOf(c)}”在商店中，不能同时自选，已从自选中移除。` });
   }
   const nextPool = [...pool.filter((c) => want.has(c)), ...[...want].filter((c) => !pool.includes(c))];
   for (const c of Object.keys(newUnits)) if (!want.has(c)) { delete newUnits[c]; delete newOps[c]; }

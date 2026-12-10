@@ -3,9 +3,9 @@
 // 一条效果（Rule）：
 //   { id, tier?, when: { t, ...参数 }, if: Cond[], do: Step[], limit?: { perBattle?, perRound?, cooldown? }, at?: { x, y } }
 //   Cond = { t, ...参数 }（CONDITIONS 的键）
-//   Step = 动作 { t, ...参数 }（ACTIONS 的键），或者“如果”块 { t: 'if', cond: Cond, do: Step[] }（可以套几层）
-//   tier：写在盟约档位上的效果属于第几档（新盟约、官方盟约）；特质、策略没有
-//   at：积木在画布上的位置（只给编辑界面用）
+//   Step = 动作 { t, ...参数 }（ACTIONS 的键），或“如果”块 { t: 'if', cond: Cond, do: Step[] }（可以多层嵌套）
+//   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
+//   at：积木在画布上的位置（仅供编辑界面使用）
 
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
 
@@ -15,33 +15,33 @@ const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const round = (n) => Math.round(n * 10000) / 10000;
 
-/** 数值表达式 → 规整的对象（数字也变成 { n }）。 */
+/** 数值表达式 → 规整的对象（数字也转为 { n }）。 */
 export function normalizeValue(v, def = 0) {
   if (typeof v === 'number' || typeof v === 'string') return { n: num(v, def) };
   if (!v || typeof v !== 'object') return { n: num(def, 0) };
   const out = { n: num(v.n, num(def, 0)) };
   if (v.layer && Number(v.layer.add)) {
-    // bond 是一个盟约，或者几个（几个已激活盟约的层数加在一起算，和官方“【A】【B】每叠加3层”一样）
+    // bond 为一个盟约，或多个盟约（多个已激活盟约的层数合计，与官方“【A】【B】每叠加3层”相同）
     const b = Array.isArray(v.layer.bond) ? [...new Set(v.layer.bond.map(String).filter(Boolean))].slice(0, 4) : null;
     out.layer = { add: num(v.layer.add, 0), every: Math.max(1, Math.trunc(num(v.layer.every, 1))), bond: b && b.length > 1 ? b : b ? b[0] ?? 'this' : String(v.layer.bond || 'this') };
   }
   if (v.per && Number(v.per.add) && VALUE_PER[v.per.what]) {
     out.per = { add: num(v.per.add, 0), what: v.per.what };
     if (Number(v.per.every) > 1) out.per.every = Math.trunc(Number(v.per.every));
-    // 特质的精锐：每次加的、每多少个算一次可以不一样
+    // 特质的精锐：每次增加的量和每多少个计一次可以与普通不同
     if (v.per.eliteAdd != null && Number(v.per.eliteAdd) !== out.per.add) out.per.eliteAdd = num(v.per.eliteAdd, out.per.add);
     if (Number(v.per.eliteEvery) > 0 && Math.trunc(Number(v.per.eliteEvery)) !== (out.per.every ?? 1)) out.per.eliteEvery = Math.trunc(Number(v.per.eliteEvery));
   }
   if (Number(v.max)) out.max = num(v.max, 0);
-  // 精锐和普通一样时不写（同一个数只有一种写法，照搬官方特质时才认得出来）
+  // 精锐与普通相同时不写（同一个数只有一种写法，照搬官方特质时才能识别）
   if (v.elite != null && Number.isFinite(Number(v.elite)) && Number(v.elite) !== out.n) out.elite = Number(v.elite);
   return out;
 }
 
-/** 数值只是一个数（没有层数、上限这些）时返回这个数。 */
+/** 数值只是一个数（没有层数、上限等）时返回该数。 */
 export const plainValue = (v) => (v && !v.layer && !v.per && !v.max && v.elite == null ? v.n : null);
 
-/** 规整一个参数（按词表里的定义）。 */
+/** 规整一个参数（按词表中的定义）。 */
 function param(def, v) {
   switch (def.type) {
     case 'int': return clamp(Math.trunc(num(v, def.def)), def.min ?? -1e9, def.max ?? 1e9);
@@ -82,19 +82,19 @@ function normalizeStep(s, depth = 0) {
   const def = ACTIONS[s?.t];
   if (!def) return null;
   const out = { t: s.t, ...params(def.params, s) };
-  // 对象是“召唤物”时要选是哪一种
+  // 对象为“召唤物”时需要选择具体种类
   if (out.who === 'summons' && !('token' in out)) out.token = String(s.token ?? '');
   return out;
 }
 
 /**
- * 还没接“当…时”的一组积木（拖到画布上的动作、条件，或者从效果里拖出来的）：触发写成 { t: 'none' }。
- * 存在 loose 里，不生效、不导出，也不算进效果条数；接上“当…时”以后才回到 rules（splitRules）。
+ * 尚未接上“当…时”的一组积木（拖到画布上的动作、条件，或从效果中拖出的部分）：触发写为 { t: 'none' }。
+ * 保存在 loose 中，不生效、不导出，也不计入效果条数；接上“当…时”后才回到 rules（splitRules）。
  */
 export const LOOSE = 'none';
 export const isLoose = (r) => r?.when?.t === LOOSE;
 
-/** 规整一条效果。认不得的触发返回 null。 */
+/** 规整一条效果。无法识别的触发返回 null。 */
 export function normalizeRule(r, i = 0) {
   const loose = isLoose(r);
   const tdef = loose ? {} : TRIGGERS[r?.when?.t];
@@ -131,9 +131,9 @@ export function normalizeRules(list) {
 }
 
 /**
- * 存进工程时分开放：接好了的效果在 rules，还没接“当…时”的在 loose（空的就不写）。
- * 编辑器里两种摆在同一块画布上，存的时候一起发过来，在这里分开；id 在两边之间也不重复。
- * 什么都没有的散积木（动作和条件都拿走了）不留。
+ * 保存到工程时分开存放：已接好的效果在 rules，尚未接上“当…时”的在 loose（为空时不写）。
+ * 编辑器中两者位于同一块画布，保存时一起发送，在此处分开；两边的 id 也不重复。
+ * 不保留空的散积木（动作和条件都已移走）。
  */
 export function splitRules(rules, loose) {
   const all = normalizeRules([...(Array.isArray(rules) ? rules : []), ...(Array.isArray(loose) ? loose : [])]);
@@ -143,13 +143,13 @@ export function splitRules(rules, loose) {
   return out;
 }
 
-/** 新效果的 id（和已有的不重复）。 */
+/** 新效果的 id（与已有的不重复）。 */
 export function newRuleId(existing) {
   const used = new Set((existing ?? []).map((r) => r.id));
   for (let i = 1; ; i++) if (!used.has(`r${i}`)) return `r${i}`;
 }
 
-/** 一条效果拆成“触发 + 条件 + 一个动作”的平铺列表（“如果”块的条件加到它里面的动作上）。 */
+/** 一条效果拆成“触发 + 条件 + 一个动作”的平铺列表（“如果”块的条件加到其中的动作上）。 */
 export function flatten(rule) {
   const out = [];
   const walk = (steps, conds) => {
@@ -165,14 +165,14 @@ export function flatten(rule) {
 // ---- 白话 -----------------------------------------------------------------------------------------------------
 
 /**
- * names：{ bond(id) → 名字, item(id), chess(id), token(key), thisBond }，给积木和说明里的名字。
+ * names：{ bond(id) → 名字, item(id), chess(id), token(key), thisBond }，提供积木和说明中的名字。
  */
 const defaultNames = { bond: (id) => id, item: (id) => id, chess: (id) => id, token: (k) => k, thisBond: '本盟约' };
 
 const pctText = (x) => `${round(x * 100)}%`;
 const sign = (x) => (x >= 0 ? '+' : '');
 
-/** 数值的白话。pct：按百分数写。signed：带正负号。 */
+/** 数值的白话。pct：按百分数书写。signed：带正负号。 */
 export function valueText(v, { pct = false, signed = false, names = defaultNames } = {}) {
   const val = normalizeValue(v);
   const f = (x) => (pct ? pctText(x) : `${round(x)}`);
@@ -205,7 +205,7 @@ function fill(text, p, names) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
     const v = p[k];
     switch (k) {
-      // 对象是召唤物时写出是哪一种
+      // 对象为召唤物时写出具体种类
       case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
       case 'status': return STATUSES[v] ?? v;
       case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
@@ -283,13 +283,13 @@ export function ruleText(rule, names = defaultNames) {
   const N = { ...defaultNames, ...names };
   let head = triggerText(rule.when, N);
   let list = rule.if;
-  // “第4回合”+“每回合开始时”读成“第4回合开始时”
+  // “第4回合”+“每回合开始时”读作“第4回合开始时”
   const r1 = list.find((c) => c.t === 'round');
   if (r1 && rule.when.t === 'roundStart') {
     head = `第${r1.n}回合开始时`;
     list = list.filter((c) => c !== r1);
   }
-  // “第3回合起”+“每回合开始时”读成“第3回合起，每回合开始时”
+  // “第3回合起”+“每回合开始时”读作“第3回合起，每回合开始时”
   const r3 = list.find((c) => c.t === 'roundFrom');
   if (r3 && rule.when.t === 'roundStart' && !r1) {
     head = `第${r3.n}回合起，每回合开始时`;
@@ -316,8 +316,8 @@ export function ruleText(rule, names = defaultNames) {
 // ---- 检查 -----------------------------------------------------------------------------------------------------
 
 /**
- * 检查一条效果在某个挂载点能不能用。
- * @param {any} rule 规整过的
+ * 检查一条效果在指定挂载点能否使用。
+ * @param {any} rule 已规整的效果
  * @param {{ attach: 'bond'|'addon'|'trait'|'band', tiers?: number, tokens?: Set<string>, items?: Record<string, any>,
  *   chess?: (id: string) => boolean, bonds?: (id: string) => boolean, diy?: boolean }} ctx
  * @returns {{ problems: string[], warnings: string[], side: 'battle'|'prep' }}
@@ -366,10 +366,10 @@ export function checkRule(rule, ctx) {
   return { problems: [...new Set(problems)], warnings: [...new Set(warnings)], side };
 }
 
-/** 一条效果是战斗里的还是备战的。 */
+/** 一条效果属于战斗还是备战。 */
 export const sideOf = (rule) => TRIGGERS[rule.when.t]?.side ?? 'battle';
 
-/** 积木的默认参数（新建时用）。 */
+/** 积木的默认参数（新建时使用）。 */
 export function defaults(kind, key) {
   const table = kind === 'when' ? TRIGGERS : kind === 'if' ? CONDITIONS : ACTIONS;
   const def = table[key];

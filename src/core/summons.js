@@ -1,9 +1,9 @@
-// 新召唤物：工程里的样子 → 原版插件里的一条 tokens 记录（浏览器和服务器共用，不读文件）。
+// 新召唤物：工程中的形式 → 原版插件中的一条 tokens 记录（浏览器和服务器共用，不读取文件）。
 //
-// 原版的召唤物行为是按召唤物 id 手写的（server/sim/content/tokens.js），新 id 拿不到官方的特殊行为。
-// 新召唤物按记录里的属性、攻击范围和攻击方式战斗；普通攻击的倍率和技能（技力、开启条件、弹药、穿透）
+// 原版的召唤物行为按召唤物 id 手写（server/sim/content/tokens.js），新 id 无法获得官方的特殊行为。
+// 新召唤物按记录中的属性、攻击范围和攻击方式战斗；普通攻击的倍率和技能（技力、开启条件、弹药、穿透）
 // 由生成的沙箱脚本在召唤物出场时交给原版引擎（spawnToken 的 kit），见 script.js。
-// 召唤物自己不会出场：要由盟约的效果（战斗开始时出现）放到场上，见 bonds.js 和 script.js。
+// 召唤物不会自行出场：需要由盟约的效果（战斗开始时出现）放到场上，见 bonds.js 和 script.js。
 
 /**
  * @typedef {{ name: string, kind: 'ammo' | 'duration', spCost: number, initSp: number, spPerSec: number, trigger: 'self' | 'members',
@@ -12,10 +12,10 @@
  *   stats: { maxHp: number, atk: number, def: number, res: number, blockCnt: number, bat: number }, atkScale: number,
  *   skill: SummonSkill | null, look: { ref?: string, png?: string } | null, range: SummonRange | null }} NewSummon
  * @typedef {{ cells: [number, number][], far: number[] }} SummonRange
- *   自己画的攻击范围（朝右时的 [行, 列] 偏移，都在 RANGE_VIEW 里）；far：这些行往右一直延伸到地图尽头。null = 攻击方式的默认范围
+ *   自定义的攻击范围（朝右时的 [行, 列] 偏移，均在 RANGE_VIEW 内）；far：这些行向右延伸到地图尽头。null = 攻击方式的默认范围
  */
 
-/** 攻击方式：决定站位、攻击范围、伤害类型。rangeGrid 是朝右时的 [行, 列] 偏移。 */
+/** 攻击方式：决定站位、攻击范围、伤害类型。rangeGrid 为朝右时的 [行, 列] 偏移。 */
 export const ATTACK_STYLES = Object.freeze({
   melee: {
     label: '近战：阻挡并攻击面前的敌人',
@@ -51,11 +51,11 @@ function grid(r0, r1, c0, c1) {
   return out;
 }
 
-/** 攻击范围编辑器里能画的格子（朝右时的行、列偏移），和“一直延伸到地图尽头”延伸到的列。 */
+/** 攻击范围编辑器中可绘制的格子（朝右时的行、列偏移），以及“延伸到地图尽头”所延伸到的列。 */
 export const RANGE_VIEW = Object.freeze({ r0: -3, r1: 3, c0: -2, c1: 9 });
 export const RANGE_FAR = 20;
 
-/** 常用的攻击范围（编辑器里的按钮）。 */
+/** 常用的攻击范围（编辑器中的按钮）。 */
 export const RANGE_PRESETS = Object.freeze([
   { id: 'front', label: '面前一格', range: { cells: [[0, 0], [0, 1]], far: [] } },
   { id: 'ranged', label: '前方 3×4', range: { cells: grid(-1, 1, 0, 3), far: [] } },
@@ -65,7 +65,7 @@ export const RANGE_PRESETS = Object.freeze([
   { id: 'cross', label: '十字', range: { cells: [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-2, 0], [2, 0], [0, -2], [0, 2]], far: [] } },
 ]);
 
-/** 整理自己画的攻击范围：去重、排序、去掉编辑器以外的格子；不是对象就是 null（用攻击方式的默认范围）。 */
+/** 整理自定义的攻击范围：去重、排序、去掉编辑器范围以外的格子；不是对象时为 null（使用攻击方式的默认范围）。 */
 export function normalizeRange(r) {
   if (!r || typeof r !== 'object') return null;
   const V = RANGE_VIEW;
@@ -83,7 +83,7 @@ export function normalizeRange(r) {
   return { cells, far };
 }
 
-/** 召唤物实际的攻击范围（原版记录的 rangeGrid）：自己画的，加上往右延伸的行；没画就是攻击方式的默认范围。 */
+/** 召唤物实际的攻击范围（原版记录的 rangeGrid）：自定义的格子加上向右延伸的行；未绘制时为攻击方式的默认范围。 */
 export function rangeGrid(s) {
   if (!s.range) return structuredClone(ATTACK_STYLES[s.style]?.record.rangeGrid ?? [[0, 0]]);
   const out = s.range.cells.map(([r, c]) => [r, c]);
@@ -104,7 +104,7 @@ export const SUMMON_STATS = Object.freeze({
 /** 普通攻击的倍率（“攻击造成攻击力200%的物理伤害”）。 */
 export const ATK_SCALE = Object.freeze({ label: '普通攻击的倍率', min: 0.1, max: 20, step: 0.1, value: 1 });
 
-/** 召唤物技能的可调项。pct：数值是比例，界面上按百分比显示。 */
+/** 召唤物技能的可调项。pct：数值为比例，界面上按百分比显示。 */
 export const SKILL_FIELDS = Object.freeze({
   spCost: { label: '技力上限', min: 1, max: 200, step: 1, value: 50 },
   initSp: { label: '初始技力', min: 0, max: 200, step: 1, value: 0 },
@@ -124,12 +124,12 @@ export const SKILL_ATTACKS = Object.freeze({
   normal: '和普通攻击一样，打范围内的一个敌人',
   pierce: '子弹穿透前方一整行，打到这一行的所有敌人',
 });
-/** 技能攻击穿透的格子：朝右时自己这一行往前的 [行, 列] 偏移（够覆盖两名玩家合用的整个战场）。 */
+/** 技能攻击穿透的格子：朝右时自身所在行向前的 [行, 列] 偏移（足以覆盖两名玩家共用的整个战场）。 */
 export const PIERCE_GRID = Object.freeze(grid(0, 0, 0, 20));
 
 const KEY_RE = /^[a-z0-9]{1,12}$/;
 
-/** 插件里这个召唤物的记录 id。 */
+/** 插件中该召唤物的记录 id。 */
 export function summonRecordId(pluginId, key) {
   return `token_x_${String(pluginId).replace(/-/g, '_')}_${key}`;
 }
@@ -142,7 +142,7 @@ export function newSummon(existing, init = {}) {
   return normalizeSummon({ key: `s${n}`, name: '新召唤物', desc: '', style: 'melee', stats: {}, atkScale: 1, skill: null, look: null, range: null, ...init });
 }
 
-/** 一个新技能的默认值（弹药型：装填 5 发、每次攻击 1 发，打完结束）。 */
+/** 新技能的默认值（弹药型：装填 5 发，每次攻击 1 发，打完结束）。 */
 export function newSummonSkill(init = {}) {
   return normalizeSummonSkill({ name: '新技能', kind: 'ammo', trigger: 'self', attack: 'normal', ...init });
 }
@@ -167,7 +167,7 @@ export function normalizeSummonSkill(k) {
   return out;
 }
 
-/** 整理成规整的形状：不认识的攻击方式退回近战，属性夹在范围里。 */
+/** 整理为规整的形式：无法识别的攻击方式退回近战，属性限制在范围内。 */
 export function normalizeSummon(s) {
   const stats = {};
   for (const [k, def] of Object.entries(SUMMON_STATS)) {
@@ -193,7 +193,7 @@ export function normalizeSummon(s) {
 
 /**
  * @param {NewSummon} s
- * @param {{ looks: Record<string, unknown> }} ctx looks：原版美术清单里的召唤物外观
+ * @param {{ looks: Record<string, unknown> }} ctx looks：原版美术清单中的召唤物外观
  */
 export function checkSummon(s, ctx) {
   const problems = [];
@@ -221,9 +221,9 @@ const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 const dmgName = (style) => (ATTACK_STYLES[style]?.record.dmgType === 'arts' ? '法术' : '物理');
 
 /**
- * 技能的说明（官方的写法）。
+ * 技能的说明（官方写法）。
  * @param {NewSummon} s
- * @param {string | null} [bondName] 召唤它的盟约（“盟约的任意成员”写成【盟约名】干员）
+ * @param {string | null} [bondName] 召唤它的盟约（“盟约的任意成员”写为【盟约名】干员）
  */
 export function summonSkillText(s, bondName = null) {
   const k = s.skill;
@@ -244,7 +244,7 @@ export function summonSkillText(s, bondName = null) {
   return `【${k.name}】${sp}。${parts.length ? `${parts.join('，')}。` : ''}${tail}`;
 }
 
-/** 召唤物的说明文字：用户没写时按攻击方式、普通攻击倍率和技能生成。 */
+/** 召唤物的说明文字：用户未填写时按攻击方式、普通攻击倍率和技能生成。 */
 export function summonDesc(s, bondName = null) {
   if (s.desc.trim()) return s.desc.trim();
   const style = ATTACK_STYLES[s.style];
@@ -256,7 +256,7 @@ export function summonDesc(s, bondName = null) {
 }
 
 /**
- * 出场时交给原版引擎的 kit 配置（脚本里按它拼出 SkillSpec）。
+ * 出场时交给原版引擎的 kit 配置（脚本据此拼出 SkillSpec）。
  * @param {NewSummon} s
  */
 export function summonKit(s) {
@@ -284,7 +284,7 @@ export function summonKit(s) {
 }
 
 /**
- * 工程里所有新召唤物 → 记录、外观、出场时的 kit 配置。
+ * 工程中所有新召唤物 → 记录、外观、出场时的 kit 配置。
  * @param {{ pluginId: string, summons?: NewSummon[] }} project
  * @param {{ looks: Record<string, unknown>, bondOf?: (key: string) => string | null }} tables bondOf：召唤它的盟约名（只有一个时）
  */
@@ -295,7 +295,7 @@ export function buildSummons(project, tables) {
   const kits = {};
   const problems = [];
   const warnings = [];
-  // 旧工程里的召唤物没有普通攻击倍率和技能：先整理成现在的形状
+  // 旧工程中的召唤物没有普通攻击倍率和技能：先整理为当前的形式
   for (const s of (project.summons ?? []).map(normalizeSummon)) {
     const check = checkSummon(s, tables);
     problems.push(...check.problems);
@@ -303,7 +303,7 @@ export function buildSummons(project, tables) {
     if (check.problems.length) continue;
     const id = summonRecordId(project.pluginId, s.key);
     const style = ATTACK_STYLES[s.style];
-    // 官方外观：记录直接指向官方的模型和头像；上传的图片：记录指向自己，插件的 assets.tokens 给图片
+    // 官方外观：记录直接指向官方的模型和头像；上传的图片：记录指向自身，由插件的 assets.tokens 提供图片
     const art = s.look?.ref && tables.looks[s.look.ref] ? s.look.ref : id;
     const desc = summonDesc(s, tables.bondOf?.(s.key) ?? null);
     kits[id] = summonKit(s);
@@ -359,7 +359,7 @@ export function buildSummons(project, tables) {
   return { entries, looks, pngs, kits, problems, warnings };
 }
 
-/** 在工程里新建 / 修改 / 删除新召唤物。 */
+/** 在工程中新建 / 修改 / 删除新召唤物。 */
 export function addSummon(project, init) {
   const list = project.summons ?? [];
   const s = newSummon(list, init);

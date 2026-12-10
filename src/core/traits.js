@@ -1,24 +1,24 @@
-// 干员特质和“加入官方盟约”：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
+// 干员特质和“加入官方盟约”：工程中的形式 → 原版插件的各部分（浏览器和服务器共用，不读取文件）。
 //
-// 特质（游戏里叫“特质”，原版数据叫 garrison）有两种做法：
-//   1. 照着官方特质做（只给商店干员）：用原版的 records 克隆一条官方特质（base + set），换掉数值、盟约和描述，
-//      再用 patch 把它挂到这名干员的普通、精锐棋子上（追加，或者替换掉原有特质）。原版按 effectKey 找处理器，
-//      所以“休整期结束时”这类官方时机都能用。注意：原版从描述文字里读“需不需要盟约已激活”
+// 特质（游戏中称“特质”，原版数据中称 garrison）有两种做法：
+//   1. 参照官方特质（仅限商店干员）：用原版的 records 克隆一条官方特质（base + set），替换数值、盟约和描述，
+//      再用 patch 挂到该干员的普通、精锐棋子上（追加，或替换原有特质）。原版按 effectKey 查找处理器，
+//      因此“休整期结束时”这类官方时机都可以使用。注意：原版从描述文字中读取“是否需要盟约已激活”
 //      （server/sim/content/garrisons/meta.js requireActiveOf：“无需激活”→ 不需要；“已激活”“激活且”→ 需要），
-//      所以描述必须沿用官方的写法，这里按模板生成，不让作者手写。
-//   2. 自定义效果（商店和自选干员都能用）：原版的干员特质 DSL（docs/PLUGIN-DSL.md §10），
-//      时机是获得、部署、回合开始、合成、调度中心升级、战斗结束，动作是资金、盟约层数、装备。
-//      自选干员只能用这一种：自选位的棋子记录是共用的，挂不上单个干员的官方特质。
+//      因此描述必须沿用官方写法。此处按模板生成，不由作者手写。
+//   2. 自定义效果（商店和自选干员都可使用）：原版的干员特质 DSL（docs/PLUGIN-DSL.md §10），
+//      时机为获得、部署、回合开始、合成、调度中心升级、战斗结束，动作为资金、盟约层数、装备。
+//      自选干员只能使用这一种：自选位的棋子记录是共用的，无法挂上单个干员的官方特质。
 //
-// 加入官方盟约：商店干员给普通、精锐棋子的 bonds 追加盟约 id；自选干员改 backups.diy.operators[charId].bonds；
-// 再把普通棋子追加到盟约的 members / visibleMembers（原版的图鉴和盟约面板读这两个列表，组合时不会替官方盟约重算）。
+// 加入官方盟约：商店干员在普通、精锐棋子的 bonds 中追加盟约 id；自选干员修改 backups.diy.operators[charId].bonds；
+// 再把普通棋子追加到盟约的 members / visibleMembers（原版的图鉴和盟约面板读取这两个列表，组合时不会为官方盟约重新计算）。
 
 /**
  * @typedef {{ id: string, kind: string, normal: Record<string, number>, elite: Record<string, number>,
  *   bonds: string[], item: string, dir: 'front' | 'behind', cond: { bond: string, tier: number } | null }} TraitEffect
  * @typedef {{ charId: string, keepOfficial: boolean, effects: TraitEffect[] }} OperatorTrait
  * @typedef {{ bond: string, members: string[], diyMembers: string[], leave?: string[], diyLeave?: string[] }} BondJoin
- *   members / diyMembers：加进这个官方盟约的商店 / 自选干员；leave / diyLeave：从这个官方盟约里移出的官方成员
+ *   members / diyMembers：加入该官方盟约的商店 / 自选干员；leave / diyLeave：从该官方盟约移出的官方成员
  */
 import { ruleText, checkRule, splitRules } from './rules/ir.js';
 import { lowerTraitRules } from './rules/lower.js';
@@ -26,7 +26,7 @@ import { lowerTraitRules } from './rules/lower.js';
 
 export const TRAIT_LIMITS = Object.freeze({ effects: 8, bonds: 4 });
 
-/** 时机。official：官方特质有这个时机（只给商店干员）；dsl：自定义效果有这个时机。 */
+/** 时机。official：官方特质有此时机（仅限商店干员）；dsl：自定义效果有此时机。 */
 export const TRAIT_WHEN = Object.freeze([
   { id: 'gain', label: '获得时', tag: '<获得时>', official: true, dsl: 'gain' },
   { id: 'prepStart', label: '进入休整期时', tag: '<进入休整期时>', official: true },
@@ -45,10 +45,10 @@ const INBOARD = 'character_target_inboard';
 const num = (label, normal, elite, max, min = 1) => ({ label, normal, elite, min, max });
 
 /**
- * 效果种类。键是“时机.做什么”。
- * official：{ event, effectKey, bbStr(作者选的东西) }，克隆一条同类官方特质；dsl：自定义效果的动作。
- * text(值, 名字) 返回描述的几段：字符串原样，{ n } 是要高亮的数字（原版 descRaw 的 <@ba.vup>…</>）。
- * bonds：要选盟约（'many' 可以多个，'one' 一个）；item：要选装备；dir：身前 / 身后；dupOf：商店干员用这一条官方特质代替。
+ * 效果种类。键为“时机.动作”。
+ * official：{ event, effectKey, bbStr(作者的选择) }，克隆一条同类官方特质；dsl：自定义效果的动作。
+ * text(值, 名字) 返回描述的各段：字符串原样输出，{ n } 为需要高亮的数字（原版 descRaw 的 <@ba.vup>…</>）。
+ * bonds：需要选择盟约（'many' 可多选，'one' 单选）；item：需要选择装备；dir：身前 / 身后；dupOf：商店干员改用这一条官方特质。
  */
 export const TRAIT_KINDS = Object.freeze({
   // ---- 获得时（官方）----
@@ -90,7 +90,7 @@ export const TRAIT_KINDS = Object.freeze({
     nums: { count: num('次数', 1, 2, 10) },
     text: (v) => ['获得', v.count, '次免费刷新'],
   },
-  // ---- 进入休整期时（官方；在整备区里不生效）----
+  // ---- 进入休整期时（官方；在整备区中不生效）----
   'prepStart.bond': {
     label: '使已激活的指定盟约层数增加',
     official: { event: 'SERVER_PREP_START', effectKey: 'SERVER_ADD_BOND', bbStr: (e) => ({ bond: e.bonds.join(','), conditionkey: INBOARD }) },
@@ -178,7 +178,7 @@ export const TRAIT_KINDS = Object.freeze({
     nums: { count: num('次数', 1, 2, 10) },
     text: (v) => ['获得', v.count, '次免费刷新'],
   },
-  // ---- 自定义效果（DSL，商店和自选干员都能用）----
+  // ---- 自定义效果（DSL，商店和自选干员都可使用）----
   ...Object.fromEntries(
     TRAIT_WHEN.filter((w) => w.dsl).flatMap((w) => [
       [
@@ -216,7 +216,7 @@ export const TRAIT_KINDS = Object.freeze({
 export const whenOf = (kind) => TRAIT_WHEN.find((w) => w.id === String(kind).split('.')[0]);
 
 /**
- * 一名干员能用的效果种类，按时机分组。
+ * 一名干员可用的效果种类，按时机分组。
  * @param {{ diy: boolean }} who 自选干员只能用自定义效果
  */
 export function kindsFor({ diy }) {
@@ -230,7 +230,7 @@ export function kindsFor({ diy }) {
 
 const ID_RE = /^[a-z0-9]{1,8}$/;
 
-/** 一个新效果（默认值照着官方同类特质）。 */
+/** 一个新效果（默认值参照官方同类特质）。 */
 export function newTraitEffect(kind, existing = [], defaults = {}) {
   const d = TRAIT_KINDS[kind];
   if (!d) throw new Error(`不认识的效果种类：${kind}`);
@@ -271,7 +271,7 @@ function normalizeEffect(e) {
   };
 }
 
-/** 把界面传来的干员特质整理成规整的形状（去掉不认识的效果种类），不做业务校验。 */
+/** 把界面传入的干员特质整理为规整的形式（去掉无法识别的效果种类），不做业务校验。 */
 export function normalizeTrait(t) {
   const seen = new Set();
   const effects = [];
@@ -286,15 +286,15 @@ export function normalizeTrait(t) {
     charId: String(t.charId),
     keepOfficial: t.keepOfficial !== false,
     effects,
-    // 积木写的特质（rules/ir.js）。有它时导出只看它
+    // 积木写的特质（rules/ir.js）。存在时导出只使用它
     ...(Array.isArray(t.rules) || Array.isArray(t.loose) ? splitRules(t.rules, t.loose) : {}),
   };
 }
 
 /**
- * 一名干员的特质要导出的几部分。积木写的先找路（rules/lower.js）：照搬官方特质、原版特质 DSL，剩下的交给通用解释器。
+ * 一名干员的特质需要导出的各部分。积木写的效果先选择导出方式（rules/lower.js）：沿用官方特质、原版特质 DSL，其余交给通用解释器。
  * @returns {{ effects: TraitEffect[], battle: any[], prep: any[], problems: string[], generic: any[] }}
- *   effects：照以前的写法导出的；generic：交给通用解释器的那几条规则（说明文字用）
+ *   effects：按旧写法导出的部分；generic：交给通用解释器的规则（用于说明文字）
  */
 export function traitParts(t, op) {
   if (!t.rules) return { effects: t.effects, battle: [], prep: [], problems: [], generic: [] };
@@ -314,13 +314,13 @@ export function normalizeJoin(j) {
   if (diyLeave.length) out.diyLeave = diyLeave;
   return out;
 }
-/** 这条记录什么都没改（加入和移出都没有）。 */
+/** 该记录没有任何改动（没有加入，也没有移出）。 */
 export const joinEmpty = (j) => !j.members.length && !j.diyMembers.length && !(j.leave ?? []).length && !(j.diyLeave ?? []).length;
 
 // ---- 描述 ----
 
 /**
- * 效果的描述：游戏里显示的文字（desc）和带高亮的原文（descRaw）。
+ * 效果的描述：游戏中显示的文字（desc）和带高亮的原文（descRaw）。
  * @param {TraitEffect} e
  * @param {'normal' | 'elite'} which
  * @param {{ bondName: (id: string) => string, itemName: (id: string) => string }} names
@@ -357,7 +357,7 @@ export function traitEffectText(e, which, names) {
 
 // ---- 记录 id ----
 
-/** 32 位 FNV-1a，8 位十六进制。原版的记录 id 最长 64 个字符，干员 id 太长，用它的摘要。 */
+/** 32 位 FNV-1a，8 位十六进制。原版的记录 id 最长 64 个字符，干员 id 过长，因此使用其摘要。 */
 function shortHash(s) {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -367,12 +367,12 @@ function shortHash(s) {
   return h.toString(16).padStart(8, '0');
 }
 
-/** 插件里这条特质的记录 id（普通 _a，精锐 _b，和官方 garrison_N_a / _b 一样）。 */
+/** 插件中该特质的记录 id（普通 _a，精锐 _b，与官方 garrison_N_a / _b 一致）。 */
 export function traitGarrisonId(pluginId, charId, effectId, which) {
   return `garrison_x_${String(pluginId).replace(/-/g, '_')}_${shortHash(charId)}_${effectId}_${which === 'elite' ? 'b' : 'a'}`;
 }
 
-/** 克隆哪一条官方特质：同时机、同 effectKey，并且它的 bb / bbStr 字段都在我们要写的字段里（深合并不会留下多余的字段）。 */
+/** 克隆的官方特质：同时机、同 effectKey，且其 bb / bbStr 字段都包含在要写入的字段中（深合并不会留下多余字段）。 */
 export function officialSample(kind, garrisons, wanted) {
   const d = TRAIT_KINDS[kind];
   if (!d?.official) return null;
@@ -388,9 +388,9 @@ export function officialSample(kind, garrisons, wanted) {
 }
 
 /**
- * 这一期没有能照着做的官方特质时，从别的期借一条（整条照抄，作为插件里的新记录）。
- * 原版按 eventType + effectKey 执行特质，和是哪一期无关。
- * @param {{ label: string, garrisons: Record<string, any> }[]} others 别的期的特质表，按优先顺序
+ * 该版本没有可参照的官方特质时，从其他版本借用一条（整条照抄，作为插件中的新记录）。
+ * 原版按 eventType + effectKey 执行特质，与版本无关。
+ * @param {{ label: string, garrisons: Record<string, any> }[]} others 其他版本的特质表，按优先顺序
  * @returns {{ label: string, record: any } | null}
  */
 export function borrowedSample(kind, others, wanted) {
@@ -407,11 +407,11 @@ export function borrowedSample(kind, others, wanted) {
  * @typedef {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>,
  *   bonds: Record<string, any>, garrisons: Record<string, any>, newBonds: Map<string, string>,
  *   otherGarrisons?: { label: string, garrisons: Record<string, any> }[], versionLabel?: string | null }} TraitCtx
- *   newBonds：工程里新盟约的记录 id → 名字；otherGarrisons：别的期的特质表（这一期没有的官方特质从这里借）；
- *   versionLabel：这个工程是哪一期（提示里说清楚）
+ *   newBonds：工程中新盟约的记录 id → 名字；otherGarrisons：其他版本的特质表（该版本没有的官方特质从中借用）；
+ *   versionLabel：该工程所属的版本（用于提示）
  */
 
-/** 这名干员在这份数据里是谁：商店干员（普通、精锐棋子）还是自选干员。 */
+/** 该干员在这份数据中的身份：商店干员（普通、精锐棋子）或自选干员。 */
 export function operatorOf(charId, ctx) {
   const pieces = Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId === charId);
   if (pieces.length) {
@@ -426,7 +426,7 @@ export function operatorOf(charId, ctx) {
 const bondExists = (id, ctx) => !!ctx.bonds[id] || ctx.newBonds.has(id);
 
 /**
- * 检查一名干员的特质。problems 会导致不能导出；warnings 只是提醒。
+ * 检查一名干员的特质。problems 会阻止导出，warnings 只是提醒。
  * @param {OperatorTrait} t
  * @param {TraitCtx} ctx
  */
@@ -528,10 +528,10 @@ export function checkJoin(j, ctx) {
 // ---- 导出 ----
 
 /**
- * 工程里的干员特质和加入官方盟约 → 插件的几部分。
+ * 工程中的干员特质和加入官方盟约 → 插件的各部分。
  * @param {{ pluginId: string, traits?: OperatorTrait[], joins?: BondJoin[], bonds?: any[] }} project
  * @param {TraitCtx} ctx
- * @param {{ op: 1, charId: string, trait: { desc: string, dsl: any } }[]} bondTraits buildBonds 给成员加的特性（同一名干员要合成一条记录）
+ * @param {{ op: 1, charId: string, trait: { desc: string, dsl: any } }[]} bondTraits buildBonds 给成员添加的特性（同一名干员合成一条记录）
  */
 export function buildTraits(project, ctx, bondTraits = []) {
   const entries = [];
@@ -564,7 +564,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
     const visible = newNormals.filter((r) => r.visible).map((r) => r.chessId).filter((id) => !(b.visibleMembers ?? []).includes(id));
     if (members.length && Array.isArray(b.members)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['members'], value: members });
     if (visible.length && Array.isArray(b.visibleMembers)) ops.push({ op: 'append', file: 'bonds', id: j.bond, path: ['visibleMembers'], value: visible });
-    // 移出官方成员：棋子（普通和精锐）去掉这个盟约，盟约的成员名单去掉棋子
+    // 移出官方成员：棋子（普通和精锐）去掉该盟约，盟约的成员名单去掉该棋子
     for (const c of j.leave ?? []) {
       for (const r of operatorOf(c, ctx)?.pieces ?? []) {
         if (!(r.bonds ?? []).includes(j.bond)) continue;
@@ -619,7 +619,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
           const base = officialSample(e.kind, ctx.garrisons, bbStr);
           if (base) entries.push({ file: 'garrisons', id, base, set });
           else {
-            // 别的期借来的：整条照抄（数值、盟约、描述换成我们的）
+            // 从其他版本借用的特质：整条照抄（数值、盟约、描述替换为工程中的设置）
             const { record } = /** @type {{ record: any }} */ (borrowedSample(e.kind, ctx.otherGarrisons, bbStr));
             entries.push({ file: 'garrisons', id, value: { ...structuredClone(record), ...set, garrisonId: id } });
           }
@@ -638,7 +638,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
         }
       }
     }
-    // 交给通用解释器的：说明写在干员的特质 DSL 里（只有文字），排在后面
+    // 交给通用解释器的部分：说明写在干员的特质 DSL 中（只有文字），排在后面
     if (parts.generic.length) {
       const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
       for (const which of ['normal', 'elite']) formsOf(t.charId)[which].lines.push(...parts.generic.map((r) => ruleText(r, rn)));
@@ -666,7 +666,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
   return { entries, ops, operators, problems, warnings, battle, prep };
 }
 
-// ---- 在工程里修改（返回新的工程对象）----
+// ---- 在工程中修改（返回新的工程对象）----
 
 export function setTrait(project, charId, patch) {
   const list = project.traits ?? [];

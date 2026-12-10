@@ -1,27 +1,27 @@
-// 商店和自选：这一期的商店里有哪些干员、自选编队能选哪些干员（浏览器和服务器共用，不读文件）。
+// 商店和自选：该版本的商店中有哪些干员、自选编队可以选择哪些干员（浏览器和服务器共用，不读取文件）。
 //
 // 原版的数据（docs/DATA.md §18、shared/plugins/validate.js）：
-//   - 商店：chess.json 里不是自选、不是精英、没隐藏（isHidden）的棋子。撤下一名干员 = 给它的普通棋子打上 isHidden。
-//   - 自选：backups.json 的 diy.ownedPool（干员 id 的列表），每名干员在 backups.units 里要有完整资料（各练度的形态）。
-//     改自选池 = 整个替换这个列表；只能放这一期本来就有完整资料的干员（diy.operators 里的）。
-//   - 加进商店：这一期商店里没有、但别的期商店里有的干员（例如第三期里只能自选的能天使），照着那一期的棋子新建一对
-//     （chess_x_<命名空间>_<干员>_a / _b，add 补丁），练度按这一期同阶的商店干员；做成“特许”棋子（PRESET，
-//     原版要求它的补位是自己），这样不需要另找补位干员。数值、技能等照抄那一期的官方记录（插件里会带这些数据）。
-//     它的召唤物（例如新约能天使的标记）这一期的 tokens.json 里没有时也照抄过来，改名到插件的命名空间
-//     （token_x_<命名空间>_<原来的名字>，原版只许插件新建自己命名空间里的记录），棋子和召唤物里互相引用的 id 一起改。
+//   - 商店：chess.json 中非自选、非精英、未隐藏（isHidden）的棋子。撤下一名干员 = 给其普通棋子设置 isHidden。
+//   - 自选：backups.json 的 diy.ownedPool（干员 id 列表），每名干员在 backups.units 中需要有完整资料（各练度的形态）。
+//     修改自选池 = 整体替换该列表；只能放入该版本原本就有完整资料的干员（diy.operators 中的干员）。
+//   - 加入商店：该版本商店中没有、但其他版本商店中有的干员（例如第三期中只能自选的能天使），参照该版本的棋子新建一对
+//     （chess_x_<命名空间>_<干员>_a / _b，add 补丁），练度参照该版本同阶的商店干员；做成“特许”棋子（PRESET，
+//     原版要求其补位为自身），因此不需要另找补位干员。数值、技能等照抄来源版本的官方记录（插件中会带上这些数据）。
+//     其召唤物（例如新约能天使的标记）在该版本的 tokens.json 中不存在时也一并照抄，并改名到插件的命名空间
+//     （token_x_<命名空间>_<原名>，原版只允许插件新建自身命名空间中的记录），棋子和召唤物中互相引用的 id 一并修改。
 //
-//   - 自选资料：这一期没有某名干员的完整资料（backups.units 里各练度的形态）时，照着别的期补一份（merge 补丁，
-//     干员 id 不变）：别的期有它的自选资料就照抄（自选格子要的练度没有时用最接近的那个），只有商店棋子就照着
-//     普通 / 精锐棋子做（自选格子都是精二，商店棋子的练度常常更低，数值会偏低）。带召唤物的干员做不了：
-//     自选的召唤物要每个练度单独一份资料（backups.tokens 的 variants）。
-//   - 哪一期的商店里都没有、只有自选资料的干员（例如第三期的六星）加进商店：照着它的自选形态做一对棋子，
-//     练度按这一期同阶的商店干员（没有正好的练度用最接近的），没有特质（garrisonIds 空），技能默认最后一个。
+//   - 自选资料：该版本没有某名干员的完整资料（backups.units 中各练度的形态）时，参照其他版本补全（merge 补丁，
+//     干员 id 不变）：其他版本有其自选资料时照抄（缺少自选格子所需的练度时使用最接近的练度），只有商店棋子时参照
+//     普通 / 精锐棋子生成（自选格子均为精二，商店棋子的练度通常较低，数值会偏低）。带召唤物的干员无法处理：
+//     自选的召唤物需要为每个练度单独提供资料（backups.tokens 的 variants）。
+//   - 所有版本的商店中都没有、只有自选资料的干员（例如第三期的六星）加入商店：参照其自选形态生成一对棋子，
+//     练度参照该版本同阶的商店干员（没有完全相同的练度时使用最接近的），没有特质（garrisonIds 为空），技能默认为最后一个。
 //
-//   - 商店阶级：普通和精锐棋子的 tier（两个必须一样）。改阶级时售价、出售价跟着换成这一期同阶干员的价格；
-//     官方干员的练度和属性不变，加进商店的干员按新阶级的练度做。
-//   - 一名干员不能同时在商店和自选里（官方数据里也没有这种干员）：加进一边就从另一边去掉。
+//   - 商店阶级：普通和精锐棋子的 tier（两者必须一致）。修改阶级时，售价和出售价随之换成该版本同阶干员的价格；
+//     官方干员的练度和属性不变，加入商店的干员按新阶级的练度生成。
+//   - 一名干员不能同时在商店和自选中（官方数据中也没有这种干员）：加入一边时从另一边移除。
 //
-// 工程里只记和官方不同的地方：roster.shop[charId] = true（加进商店）/ false（从商店撤下），diy 同理；
+// 工程中只记录与官方不同的设置：roster.shop[charId] = true（加入商店）/ false（从商店撤下），diy 同理；
 // roster.tier[charId] = 1…6（商店阶级）。
 
 /** @typedef {{ shop: Record<string, boolean>, diy: Record<string, boolean>, tier: Record<string, number> }} Roster */
@@ -40,11 +40,11 @@ export function normalizeRoster(r) {
 export const rosterUsed = (r) => !!r && ['shop', 'diy', 'tier'].some((k) => Object.keys(r[k] ?? {}).length > 0);
 
 /**
- * 改工程的商店和自选。patch：{ shop: { charId: true | false | null }, diy: …, tier: { charId: 1…6 | null } }，null 表示恢复官方。
- * 和官方一样的设置不记。加进商店的干员会从自选里去掉，反过来也一样。
+ * 修改工程的商店和自选。patch：{ shop: { charId: true | false | null }, diy: …, tier: { charId: 1…6 | null } }，null 表示恢复官方。
+ * 与官方相同的设置不记录。加入商店的干员会从自选中移除，反之亦然。
  * @param {any} project @param {{ shop?: Record<string, boolean|null>, diy?: Record<string, boolean|null>, tier?: Record<string, number|null> }} patch
  * @param {{ inShop: (charId: string) => boolean, inPool: (charId: string) => boolean, tierOf?: (charId: string) => number | null }} official
- *   官方的商店、自选池和商店阶级（别的期才有的干员按那一期的阶级）
+ *   官方的商店、自选池和商店阶级（只在其他版本出现的干员按该版本的阶级）
  */
 export function setRoster(project, patch, official) {
   const r = normalizeRoster(project.roster);
@@ -56,7 +56,7 @@ export function setRoster(project, patch, official) {
   for (const [side, isOfficial] of sides) {
     for (const [c, v] of Object.entries(patch?.[side] ?? {})) set(side, isOfficial, c, v);
   }
-  // 不能两边都有：这次打开的那一边算数，另一边关掉
+  // 不能两边都有：以本次开启的一边为准，关闭另一边
   const on = (side, isOfficial, c) => r[side][c] ?? isOfficial(c);
   for (const [side, isOfficial] of sides) {
     const [other, otherOfficial] = sides.find(([s]) => s !== side);
@@ -74,17 +74,17 @@ export function setRoster(project, patch, official) {
   return next;
 }
 
-/** 普通棋子（商店里卖的那一个）：不是自选、不是精英、没隐藏、看得见。 */
+/** 普通棋子（商店中出售的棋子）：非自选、非精英、未隐藏、可见。 */
 export const isShopRecord = (r) => !!r && !r.isDiy && !r.isGolden && !r.isHidden && r.visible !== false && !!r.charId && Number.isInteger(r.tier);
 
-/** 插件里新建的棋子 id。 */
+/** 插件中新建的棋子 id。 */
 export function rosterChessIds(pluginId, charId) {
   const ns = String(pluginId).replace(/-/g, '_');
   const slug = String(charId).replace(/^char_/, '').replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40);
   return { normal: `chess_x_${ns}_${slug}_a`, elite: `chess_x_${ns}_${slug}_b` };
 }
 
-/** 复制一份记录，把里面等于 remap 某个键的字符串（值和对象的键）换成新的 id。 */
+/** 复制一份记录，把其中等于 remap 某个键的字符串（值和对象的键）替换为新的 id。 */
 function renameIds(value, remap) {
   if (typeof value === 'string') return Object.hasOwn(remap, value) ? remap[value] : value;
   if (Array.isArray(value)) return value.map((v) => renameIds(v, remap));
@@ -92,7 +92,7 @@ function renameIds(value, remap) {
   return value;
 }
 
-/** 这一期某一阶商店棋子最常见的售价和出售价（普通或精英）。 */
+/** 该版本某一阶商店棋子最常见的售价和出售价（普通或精英）。 */
 function tierPrices(chess, tier, golden) {
   const count = new Map();
   for (const r of Object.values(chess)) {
@@ -106,7 +106,7 @@ function tierPrices(chess, tier, golden) {
   return { price, ...(Number.isFinite(sellPrice) ? { sellPrice } : {}) };
 }
 
-/** 盟约自己的成员名单（局内盟约弹窗按它画头像）也要有新棋子，不然能激活盟约、弹窗里却没有这名干员。 */
+/** 盟约自身的成员名单（局内盟约弹窗按其绘制头像）也需要包含新棋子，否则盟约可以激活，弹窗中却没有该干员。 */
 function appendMembers(bonds, officialBonds, list, chessId, ops) {
   for (const b of list ?? []) {
     const rec = bonds?.[b];
@@ -125,7 +125,7 @@ function appendMembers(bonds, officialBonds, list, chessId, ops) {
 
 const statusKey = (s) => (s ? `${s.phase}/${s.level}/${s.skillLevel}/${s.equipLevel}` : '');
 
-/** 这一期某一阶商店棋子最常见的练度（普通或精英）。 */
+/** 该版本某一阶商店棋子最常见的练度（普通或精英）。 */
 function tierStatus(chess, tier, golden) {
   const count = new Map();
   for (const r of Object.values(chess)) {
@@ -137,7 +137,7 @@ function tierStatus(chess, tier, golden) {
   return best ? JSON.parse(best[0]) : null;
 }
 
-/** 自选格子要的练度（普通、精锐），去掉重复。 */
+/** 自选格子所需的练度（普通、精锐），去除重复。 */
 function diyStatuses(official) {
   const slots = official.backups?.diy?.slots ?? {};
   const out = new Map();
@@ -145,19 +145,19 @@ function diyStatuses(official) {
   return [...out.values()];
 }
 
-/** 和某个练度最接近的形态：先看有没有模组，再看精英阶段、等级、技能等级。 */
+/** 与指定练度最接近的形态：依次比较模组、精英阶段、等级、技能等级。 */
 function nearestForm(forms, st) {
   const score = (f) => ((f.status.equipLevel > 0) === (st.equipLevel > 0) ? 0 : 10000) + Math.abs(f.status.phase - st.phase) * 1000
     + Math.abs(f.status.level - st.level) + Math.abs(f.status.skillLevel - st.skillLevel) * 10;
   return Object.values(forms ?? {}).filter((f) => f?.status).sort((a, b) => score(a) - score(b))[0] ?? null;
 }
 
-/** 这个形态会不会召唤东西（自选的召唤物要每个练度单独的资料，编辑器做不了）。 */
+/** 该形态是否召唤单位（自选的召唤物需要为每个练度单独提供资料，编辑器无法处理）。 */
 const summonsIn = (f) => (f?.tokens?.length ?? 0) > 0 || (f?.skills ?? []).some((x) => x?.overrideTokenKey) || (f?.talents ?? []).some((t) => t?.tokenKey);
 
 const stripDefault = (list) => (list ?? []).map(({ isDefault, ...x }) => structuredClone(x));
 
-/** 照着一枚商店棋子做一个自选形态（精锐棋子用不带模组加成的底数）。 */
+/** 参照一枚商店棋子生成一个自选形态（精锐棋子使用不含模组加成的底数）。 */
 function formFromChess(rec, status) {
   return {
     status: structuredClone(status),
@@ -181,11 +181,11 @@ function formFromChess(rec, status) {
 }
 
 /**
- * 补一份这一期的自选资料。unitSrc：别的期这名干员的自选资料；shopSrc：别的期商店里的一对棋子。
+ * 补全该版本的自选资料。unitSrc：其他版本该干员的自选资料；shopSrc：其他版本商店中的一对棋子。
  * @returns {{ unit: any, operator: any, from: string, exact: boolean } | { problem: string }}
  */
 export function diyUnitFor(charId, statuses, { unitSrc, shopSrc, bondOk, fallbackBond = null }) {
-  // 自选干员至少有一个盟约（原版的自选干员没有阵营盟约时是“协防”）
+  // 自选干员至少属于一个盟约（原版的自选干员没有阵营盟约时为“协防”）
   const keep = (list) => { const b = (list ?? []).filter(bondOk); return b.length || !fallbackBond ? b : [fallbackBond]; };
   if (unitSrc?.unit?.forms) {
     const forms = {};
@@ -231,7 +231,7 @@ export function diyUnitFor(charId, statuses, { unitSrc, shopSrc, bondOk, fallbac
 }
 
 /**
- * 照着自选资料做一对商店棋子（哪一期的商店里都没有这名干员时）。
+ * 参照自选资料生成一对商店棋子（所有版本的商店中都没有该干员时）。
  * @returns {{ normal: any, elite: any, exact: boolean } | { problem: string }}
  */
 function chessFromUnit(charId, unitSrc, { ids, tier, official, bondOk }) {
@@ -285,15 +285,15 @@ function chessFromUnit(charId, unitSrc, { ids, tier, official, bondOk }) {
 }
 
 /**
- * 把工程的商店和自选设置用到这一期的官方数据上。
+ * 把工程的商店和自选设置应用到该版本的官方数据上。
  * @param {any} project
- * @param {{ chess: Record<string, any>, backups: any, bonds: Record<string, any>, garrisons?: Record<string, any>, tokens?: Record<string, any> }} official 这一期的官方数据
+ * @param {{ chess: Record<string, any>, backups: any, bonds: Record<string, any>, garrisons?: Record<string, any>, tokens?: Record<string, any> }} official 该版本的官方数据
  * @param {(charId: string) => { version: string, label: string, normal: any, elite: any, tokens?: Record<string, any> } | null} sourceOf
- *   别的期商店里这名干员的一对棋子（加进商店时照着做）
+ *   其他版本商店中该干员的一对棋子（加入商店时参照）
  * @param {(charId: string) => { label: string, unit: any, operator: any } | null} [unitOf]
- *   这名干员的自选资料（这一期的优先，没有再找别的期）：补自选资料、照着它做商店棋子时用
- * @param {{ aliasOf?: (charId: string) => string }} [opts] 补出来的自选资料在插件里用的干员 id（导出时是插件命名空间里的
- *   char_x_…，原版不许插件用官方 id 新建；编辑器里显示时就是官方 id）
+ *   该干员的自选资料（优先使用该版本的，没有时查找其他版本）：补全自选资料、参照其生成商店棋子时使用
+ * @param {{ aliasOf?: (charId: string) => string }} [opts] 补全的自选资料在插件中使用的干员 id（导出时为插件命名空间中的
+ *   char_x_…，原版不允许插件用官方 id 新建；在编辑器中显示时为官方 id）
  * @returns {{ chess: Record<string, any>, backups: any, tokens: Record<string, any> | undefined, bonds: Record<string, any> | undefined, ops: any[], problems: { charId: string, side: string, message: string }[],
  *   warnings: { charId: string, side: string, message: string }[], added: Record<string, { normal: string, elite: string, from: string }> }}
  */
@@ -331,7 +331,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     const src = sourceOf(c);
     const ids = rosterChessIds(project.pluginId, c);
     if (!src) {
-      // 哪一期的商店里都没有：照着自选资料做
+      // 所有版本的商店中都没有：参照自选资料生成
       const u = unitOf(c);
       const tier = r.tier[c] ?? Math.min(MAX_TIER, Math.max(1, Number(u?.unit?.rarity) || 1));
       const made = u ? chessFromUnit(c, u, { ids, tier, official, bondOk: (b) => !!official.bonds[b] }) : { problem: 'none' };
@@ -349,20 +349,20 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
       added[c] = { ...ids, from: `${u.label}的自选` };
       continue;
     }
-    // 召唤物：这一期没有的，从那一期照抄并改名
+    // 召唤物：该版本没有的，从来源版本照抄并改名
     const need = [...new Set([...(src.normal.tokens ?? []), ...(src.elite.tokens ?? [])])].filter((t) => !tokens?.[t]);
     const lost = need.filter((t) => !src.tokens?.[t]);
     if (lost.length) {
       problems.push({ charId: c, side: 'shop', message: `“${nameOf(c)}”的召唤物（${lost.join('、')}）这一期和${src.label}都找不到，加不进商店。` });
       continue;
     }
-    /** 照抄的记录里要换掉的 id：那一期的棋子 → 新棋子，召唤物 → 改名后的召唤物 */
+    /** 照抄的记录中需要替换的 id：来源版本的棋子 → 新棋子，召唤物 → 改名后的召唤物 */
     const remap = { [src.normal.chessId]: ids.normal, [src.elite.chessId]: ids.elite, ...Object.fromEntries(need.map((t) => [t, `token_x_${ns}_${t.replace(/^token_/, '')}`.slice(0, 64)])) };
     const tier = r.tier[c] ?? src.normal.tier;
     const make = (rec, id, golden) => {
       const status = tierStatus(official.chess, tier, golden);
       if (!status) return null;
-      // 这一期有这名干员这个练度的资料（例如它是这一期的自选干员）：用这一期的属性
+      // 该版本有该干员这一练度的资料（例如它是该版本的自选干员）：使用该版本的属性
       const form = units[c]?.forms?.[statusKey(status)];
       const out = {
         ...renameIds(rec, remap),
@@ -404,7 +404,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     added[c] = { ...ids, from: src.label };
   }
 
-  // 官方商店干员改阶级：普通和精锐一起改，售价跟着换成这一期同阶的
+  // 官方商店干员修改阶级：普通和精锐一起修改，售价换成该版本同阶的价格
   for (const [c, tier] of Object.entries(r.tier)) {
     if (added[c]) continue;
     const pieces = Object.values(chess).filter((x) => !x.isDiy && x.charId === c);
@@ -436,7 +436,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
       continue;
     }
     if (!diy.operators?.[c] || !units[c]) {
-      // 这一期没有它的自选资料：照着别的期补一份
+      // 该版本没有其自选资料：参照其他版本补全
       const id = aliasOf(c);
       const made = diyUnitFor(id, diyStatuses(official), { unitSrc: unitOf(c), shopSrc: sourceOf(c), bondOk: (b) => !!official.bonds[b], fallbackBond: official.bonds.emptyShip ? 'emptyShip' : null });
       if (made.problem) {
@@ -453,7 +453,7 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
     }
     want.add(c);
   }
-  // 一名干员不能同时在商店和自选里：在商店里的从自选里去掉（编辑器改设置时已经保证了，这里兜住旧工程）
+  // 一名干员不能同时在商店和自选中：在商店中的从自选中移除（编辑器修改设置时已保证，此处处理旧工程）
   const inShop = new Set(Object.values(chess).filter(isShopRecord).map((x) => x.charId));
   for (const c of [...want]) {
     if (!inShop.has(c)) continue;
@@ -474,10 +474,10 @@ export function applyRoster(project, official, sourceOf, unitOf = () => null, { 
 }
 
 /**
- * 把一名干员在工程里所有盟约的成员名单里换到另一边（商店 ⇄ 自选）：新盟约的 members / diyMembers，
- * 官方盟约里插件加进去的成员同理。干员是商店还是自选是整个工程的事，所以每个盟约一起换。
+ * 把一名干员在工程中所有盟约的成员名单里换到另一边（商店 ⇄ 自选）：新盟约的 members / diyMembers，
+ * 以及官方盟约中由插件加入的成员。干员属于商店还是自选是整个工程的设置，因此所有盟约一起更换。
  * @param {any} project @param {string} charId @param {'shop' | 'diy'} to
- * @returns {{ project: any, moved: { bond: string, isNew: boolean }[] }} moved：换了的盟约（新盟约的 key，官方盟约的 id）
+ * @returns {{ project: any, moved: { bond: string, isNew: boolean }[] }} moved：已更换的盟约（新盟约的 key，官方盟约的 id）
  */
 export function moveMemberSide(project, charId, to) {
   const [from, into] = to === 'diy' ? ['members', 'diyMembers'] : ['diyMembers', 'members'];
@@ -491,7 +491,7 @@ export function moveMemberSide(project, charId, to) {
     if (next !== b) moved.push({ bond: b.key, isNew: true });
     return next;
   });
-  // 官方盟约里移出的官方成员也跟着换边
+  // 官方盟约中被移出的官方成员也一起换边
   const [lFrom, lInto] = to === 'diy' ? ['leave', 'diyLeave'] : ['diyLeave', 'leave'];
   const swapLeave = (x) => {
     if (!(x[lFrom] ?? []).includes(charId)) return x;

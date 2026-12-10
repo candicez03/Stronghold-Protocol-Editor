@@ -1,15 +1,15 @@
-// 新盟约：工程里的样子 → 原版插件的几部分（浏览器和服务器共用，不读文件）。
+// 新盟约：工程中的形式 → 原版插件的各部分（浏览器和服务器共用，不读取文件）。
 //
-// 原版的做法（docs/PLUGINS.md“Other records”、PLUGIN-DSL.md，和它的 Studio 盟约模板一致）：
+// 原版的做法（docs/PLUGINS.md“Other records”、PLUGIN-DSL.md，与原版 Studio 的盟约模板一致）：
 //   - 盟约记录：records 文件里 { file: 'bonds', id: 'bond_x_<命名空间>_<名字>', value: { name, desc, thresholds, countMode, isCore } }
-//   - 成员：给商店干员的棋子记录（普通和精英）的 bonds 追加这个 id；自选干员改 backups.diy.operators[charId].bonds
-//   - 战斗效果：给成员加“特性”，DSL 天赋带 bondActive 条件（盟约达到第几档才生效），保留官方技能和特性
+//   - 成员：在商店干员的棋子记录（普通和精英）的 bonds 中追加该 id；自选干员修改 backups.diy.operators[charId].bonds
+//   - 战斗效果：给成员添加“特性”，DSL 天赋带 bondActive 条件（盟约达到指定档位才生效），保留官方技能和特性
 //   - 备战效果：一份 dsl 文件的 meta.on，funds / layers / gainItem，同样带 bondActive 条件
-//   - 图标：assets.bonds[盟约 id]，借用一个官方盟约的图标（ref）或者上传的 PNG
-//   - 召唤物出场、寒风、“成员每消耗1发弹药”：原版的数据和 DSL 做不到，生成一段沙箱脚本（script.js）
+//   - 图标：assets.bonds[盟约 id]，借用一个官方盟约的图标（ref）或上传的 PNG
+//   - 召唤物出场、寒风、“成员每消耗1发弹药”：原版的数据和 DSL 无法实现，生成一段沙箱脚本（script.js）
 //
-// 官方盟约（比如拉特兰）也能加同样的效果（BondAddon）：效果挂在官方盟约的档位上，
-// 还可以整档去掉官方的效果（原版用 `*_bond_char_cnt` 判断高档位，设成 64 就达不到），说明文字跟着改。
+// 官方盟约（例如拉特兰）也可以添加同样的效果（BondAddon）：效果挂在官方盟约的档位上，
+// 也可以整档去掉官方的效果（原版用 `*_bond_char_cnt` 判断高档位，设为 64 即无法达到），说明文字随之修改。
 
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
 import { stripRich, replaceLiteral, literalMentions } from './desc.js';
@@ -35,7 +35,7 @@ export const COUNT_MODES = Object.freeze([
   { id: 'BOARD_ALL_CHESS', label: '在场的所有棋子（精英、重复的也算）', phrase: (n, name) => `在场${n}个【${name}】棋子` },
 ]);
 
-/** 成员的战斗属性（DSL buff 的 mods，名字是原版战斗引擎认的）。pct：数值是比例，界面上按百分比显示。 */
+/** 成员的战斗属性（DSL buff 的 mods，名字为原版战斗引擎识别的名字）。pct：数值为比例，界面上按百分比显示。 */
 export const BOND_STATS = Object.freeze({
   atkPct: { label: '攻击力', pct: true, max: 5 },
   defPct: { label: '防御力', pct: true, max: 5 },
@@ -44,7 +44,7 @@ export const BOND_STATS = Object.freeze({
   aspd: { label: '攻击速度', pct: false, max: 200 },
 });
 
-/** 效果种类。battle：战斗里对成员生效；prep：备战阶段生效；script：要用原版的沙箱脚本实现（见 script.js）。 */
+/** 效果种类。battle：战斗中对成员生效；prep：备战阶段生效；script：需要用原版的沙箱脚本实现（见 script.js）。 */
 export const EFFECT_KINDS = Object.freeze({
   stat: { label: '成员属性提升', side: 'battle' },
   summon: { label: '战斗开始时出现召唤物', side: 'script' },
@@ -58,7 +58,7 @@ export const EFFECT_KINDS = Object.freeze({
   item: { label: '某个回合开始时获得装备', side: 'prep' },
 });
 
-/** 召唤物出现在哪里。 */
+/** 召唤物出现的位置。 */
 export const SUMMON_PLACES = Object.freeze({
   near: { label: '离自己的干员最近的空位', text: '' },
   left: { label: '地图最左侧（地图外，不占部署格，敌人无法攻击）', text: '（地图最左侧）' },
@@ -70,8 +70,8 @@ export const DIY_SLOTS = 4;
 export const BOND_LIMITS = Object.freeze({ thresholds: 16, thresholdMax: 100, members: 64, nameMax: 24, descMax: 2000, iconBytes: 512 * 1024, iconSide: 2048 });
 
 /**
- * 势力的中文名。数据里只有 id（商店干员的 nationId、自选干员的 powers），名字是编辑器自己带的；
- * 不认识的 id 在界面上显示成员名字。
+ * 势力的中文名。数据中只有 id（商店干员的 nationId、自选干员的 powers），名字由编辑器自带；
+ * 无法识别的 id 在界面上显示为成员名字。
  */
 export const FACTIONS = Object.freeze({
   laterano: '拉特兰', rhodes: '罗德岛', lungmen: '龙门', yan: '炎', victoria: '维多利亚', columbia: '哥伦比亚', ursus: '乌萨斯',
@@ -82,7 +82,7 @@ export const FACTIONS = Object.freeze({
 });
 
 /**
- * 检查上传的盟约图标：原版只收 8 位 RGB / RGBA 的 PNG，边长不超过 2048。
+ * 检查上传的盟约图标：原版只接受 8 位 RGB / RGBA 的 PNG，边长不超过 2048。
  * @param {Uint8Array} bytes
  * @returns {string | null} 不合格的原因
  */
@@ -100,14 +100,14 @@ export function pngProblem(bytes) {
 
 const KEY_RE = /^[a-z0-9]{1,12}$/;
 
-/** 插件里这个新盟约的记录 id。 */
+/** 插件中该新盟约的记录 id。 */
 export function bondRecordId(pluginId, key) {
   return `bond_x_${String(pluginId).replace(/-/g, '_')}_${key}`;
 }
 
 /**
  * 一个新的空盟约。
- * @param {NewBond[]} existing 工程里已有的新盟约（用来取一个不重复的 key）
+ * @param {NewBond[]} existing 工程中已有的新盟约（用于生成不重复的 key）
  * @param {Partial<NewBond>} [init]
  * @returns {NewBond}
  */
@@ -131,7 +131,7 @@ export function newBond(existing, init = {}) {
   });
 }
 
-/** 把界面传来的盟约整理成规整的形状（去重、排序、截断），不做业务校验。 */
+/** 把界面传入的盟约整理为规整的形式（去重、排序、截断），不做业务校验。 */
 export function normalizeBond(b) {
   const uniq = (list) => [...new Set((Array.isArray(list) ? list : []).map(String))];
   const thresholds = [...new Set((Array.isArray(b.thresholds) ? b.thresholds : []).map(Number).filter((n) => Number.isInteger(n)))].sort((x, y) => x - y);
@@ -146,10 +146,10 @@ export function normalizeBond(b) {
     members: uniq(b.members),
     diyMembers: uniq(b.diyMembers),
     effects: (Array.isArray(b.effects) ? b.effects : []).filter((e) => e && EFFECT_KINDS[e.kind]).map((e, i) => normalizeEffect(e, i)),
-    // 积木写的效果（rules/ir.js）。有它时导出只看它，effects 是以前的写法
+    // 积木写的效果（rules/ir.js）。存在时导出只使用它，effects 为旧写法
     ...(Array.isArray(b.rules) || Array.isArray(b.loose) ? splitRules(b.rules, b.loose) : {}),
     icon: b.icon && (typeof b.icon.ref === 'string' || typeof b.icon.png === 'string') ? (b.icon.ref ? { ref: b.icon.ref } : { png: b.icon.png }) : null,
-    // 作者用自己的话写的效果（给 AI 翻译用，不进插件）
+    // 作者用自己的话写的效果（供 AI 翻译，不写入插件）
     intent: String(b.intent ?? '').slice(0, 4000),
   };
 }
@@ -195,7 +195,7 @@ function normalizeEffect(e, i) {
   return out;
 }
 
-/** 效果的白话，例如“攻击力 +20%”“每回合开始获得 2 资金”。bondName：盟约名（写进“【拉特兰】干员…”）。 */
+/** 效果的白话，例如“攻击力 +20%”“每回合开始获得 2 资金”。bondName：盟约名（写入“【拉特兰】干员…”）。 */
 export function effectText(e, itemName = (id) => id, summonName = (key) => key, bondName = '本盟约') {
   if (e.kind === 'summon') {
     const where = SUMMON_PLACES[e.place]?.text ?? '';
@@ -253,7 +253,7 @@ export function rulesTierText(rules, tier, name, itemName = (id) => id, summonNa
   return rules.filter((r) => (r.tier ?? 1) === tier).map((r) => ruleText(r, names)).join('；');
 }
 
-/** 一档里所有效果连成一句：属性提升合在“【X】干员…”里，其余的用分号隔开。 */
+/** 一档中的所有效果连成一句：属性提升合并在“【X】干员…”中，其余用分号分隔。 */
 function tierText(list, name, itemName, summonName) {
   const battle = list.filter((e) => e.kind === 'stat').map((e) => effectText(e, itemName));
   const rest = list.filter((e) => e.kind !== 'stat').map((e) => effectText(e, itemName, summonName, name));
@@ -264,10 +264,10 @@ function tierText(list, name, itemName, summonName) {
 }
 
 /**
- * 检查一个新盟约。problems 会导致不能导出；warnings 只是提醒。
+ * 检查一个新盟约。problems 会阻止导出，warnings 只是提醒。
  * @param {NewBond} b
  * @param {{ chess: Record<string, any>, diy: Record<string, any>, units: Record<string, any>, items: Record<string, any>, officialNames: Set<string>,
- *   summons?: { key: string, name: string }[] }} ctx summons：工程里的新召唤物
+ *   summons?: { key: string, name: string }[] }} ctx summons：工程中的新召唤物
  */
 export function checkBond(b, ctx) {
   const problems = [];
@@ -291,7 +291,7 @@ export function checkBond(b, ctx) {
   const total = b.members.length + b.diyMembers.length;
   if (!total) problems.push(at('members', '尚未添加成员。'));
   if (total > BOND_LIMITS.members) problems.push(at('members', `成员最多 ${BOND_LIMITS.members} 名。`));
-  // 一名玩家最多能凑出的不同成员：商店成员 + 自选位（每人 DIY_SLOTS 个）
+  // 一名玩家最多能凑出的不同成员数：商店成员 + 自选位（每人 DIY_SLOTS 个）
   const diyHave = b.diyMembers.filter((c) => ctx.diy[c] && (!ctx.pool || ctx.pool.has(c))).length;
   const reach = shop.length + Math.min(DIY_SLOTS, diyHave);
   const unreachable = b.thresholds.filter((n) => n > reach);
@@ -321,7 +321,7 @@ export function checkBond(b, ctx) {
  * 检查一组档位效果（新盟约和官方盟约共用）。
  * @param {BondEffect[]} effects @param {number[]} thresholds
  * @param {{ items: Record<string, any>, summons?: import('./summons.js').NewSummon[], spawned?: Set<string> }} ctx
- *   spawned：工程里有盟约让它出场的召唤物
+ *   spawned：工程中有盟约使其出场的召唤物
  * @param {(section: string, message: string) => any} at @param {string} name 盟约名
  */
 export function checkEffects(effects, thresholds, ctx, at, name) {
@@ -386,12 +386,12 @@ export function checkBondRules(rules, thresholds, ctx, at) {
 
 // ---- 官方盟约的改动 ----
 
-/** “去掉官方这一档的效果”：把判断高档位的人数改成原版允许的上限（10 × 官方值，至少 64），正常对局达不到。 */
+/** “去掉官方这一档的效果”：把判断高档位的人数改为原版允许的上限（10 × 官方值，至少 64），正常对局无法达到。 */
 export const DROP_COUNT = 64;
 
 /**
- * 官方盟约里可以整档去掉的效果。原版的战斗用 blackboard 里的 `*_bond_char_cnt`（拉特兰 6 人档：power_bond_char_cnt = 6）
- * 判断高档位是否达到；它的值等于某一档人数时，这一档可以去掉。
+ * 官方盟约中可以整档去掉的效果。原版战斗用 blackboard 中的 `*_bond_char_cnt`（拉特兰 6 人档：power_bond_char_cnt = 6）
+ * 判断高档位是否达到；其值等于某一档的人数时，该档可以去掉。
  * @param {any} record 官方盟约记录
  * @returns {{ tier: number, need: number, paths: (string|number)[][] }[]}
  */
@@ -415,7 +415,7 @@ export function droppableTiers(record) {
 }
 
 /**
- * 官方说明按档位拆开：“<在场6名…>”开头的行属于那一档，没有前缀的行属于第一档。
+ * 官方说明按档位拆分：以“<在场6名…>”开头的行属于该档，没有前缀的行属于第一档。
  * @param {string} text @param {number[]} thresholds
  */
 export function officialTierLines(text, thresholds) {
@@ -431,8 +431,8 @@ export function officialTierLines(text, thresholds) {
 }
 
 /**
- * 官方盟约 bb 里的数值各属于哪一档：效果说明（effectDesc）某一档的文字里写着这个数（例如“+4%”“+200%”），
- * 就算那一档；哪一档都没写的（例如用“{0:0%}”显示、随层数变化的数）算第一档。判断档位的人数（*_bond_char_cnt）不算。
+ * 官方盟约 bb 中的数值分别属于哪一档：某一档的效果说明（effectDesc）中写有该数（例如“+4%”“+200%”）时，
+ * 归入该档；各档都没有写的（例如用“{0:0%}”显示、随层数变化的数）归入第一档。判断档位的人数（*_bond_char_cnt）不计入。
  * @param {any} record @returns {Record<number, string[]>} 档位 → bb 的键
  */
 export function tierNumberKeys(record) {
@@ -461,13 +461,13 @@ export function normalizeAddon(a) {
   };
 }
 
-/** 官方盟约在插件里要不要改：有新效果、去掉了某档、或者自己写了说明。 */
+/** 官方盟约是否需要在插件中修改：有新效果、去掉了某档，或者自己写了说明。 */
 export const addonUsed = (a) => a.effects.length > 0 || (a.rules?.length ?? 0) > 0 || (a.loose?.length ?? 0) > 0 || a.dropTiers.length > 0 || !a.autoDesc;
 
 /**
- * 官方盟约改动后游戏里显示的说明（desc、descRaw、effectDesc、effectDescRaw）。
- * 留下的官方档位照抄官方原文（含层数参数 {0:0%}），新效果按档位接在后面。
- * @param {any} record 官方盟约记录（已经应用了工程里对描述文字的修改）
+ * 官方盟约修改后游戏中显示的说明（desc、descRaw、effectDesc、effectDescRaw）。
+ * 保留的官方档位照抄官方原文（含层数参数 {0:0%}），新效果按档位接在后面。
+ * @param {any} record 官方盟约记录（已应用工程中对描述文字的修改）
  * @param {BondAddon} a
  */
 export function addonTexts(record, a, itemName = (id) => id, summonName = (k) => k) {
@@ -518,7 +518,7 @@ export function checkAddon(a, ctx) {
   return { problems, warnings };
 }
 
-/** 官方盟约记录，应用了工程里对它描述文字的修改（改动清单里的“描述”）。 */
+/** 官方盟约记录，已应用工程中对其描述文字的修改（改动清单中的“描述”）。 */
 export function editedRecord(project, id, record) {
   const out = { ...record };
   for (const c of project.changes ?? []) {
@@ -528,7 +528,7 @@ export function editedRecord(project, id, record) {
   return out;
 }
 
-/** 在工程里改官方盟约的效果（全部恢复成官方时删掉这一条）。 */
+/** 在工程中修改官方盟约的效果（全部恢复为官方时删除这一条）。 */
 export function setAddon(project, bond, patch) {
   const list = project.bondAddons ?? [];
   const i = list.findIndex((a) => a.bond === bond);
@@ -537,19 +537,19 @@ export function setAddon(project, bond, patch) {
   return { ...project, bondAddons, updatedAt: new Date().toISOString() };
 }
 
-/** 盟约的效果写成积木（以前的写法临时换算）。 */
+/** 盟约的效果以积木表示（旧写法临时换算）。 */
 export const rulesOf = (b) => b.rules ?? (b.effects ?? []).map(bondEffectToRule).filter(Boolean);
-/** 盟约里所有的动作（“如果”块里的也算）。 */
+/** 盟约中的所有动作（包括“如果”块中的动作）。 */
 const actsOf = (b) => rulesOf(b).flatMap((r) => flatten(r).map((f) => f.act));
 
-/** 工程里有盟约（新盟约或官方盟约的新效果）让它出场的召唤物。 */
+/** 工程中有盟约（新盟约或官方盟约的新效果）使其出场的召唤物。 */
 export function spawnedSummons(project) {
-  // 策略、干员特质的积木也能让召唤物出场
+  // 策略、干员特质的积木也可以使召唤物出场
   const blocks = [...(project.bandAddons ?? []), ...(project.traits ?? [])].flatMap((x) => (x.rules ?? []).flatMap((r) => flatten(r).map((f) => f.act)));
   return new Set([...[...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap(actsOf), ...blocks].filter((a) => a.t === 'summon').map((a) => a.token));
 }
 
-/** 召唤物被哪些盟约用到（新盟约和官方盟约）。 */
+/** 召唤物被哪些盟约使用（新盟约和官方盟约）。 */
 export function summonUsers(project, key, officialName = (id) => id) {
   const uses = (b) => actsOf(b).some((a) => a.token === key);
   return [
@@ -559,11 +559,11 @@ export function summonUsers(project, key, officialName = (id) => id) {
 }
 
 /**
- * 工程里所有新盟约和官方盟约的新效果 → 插件的几部分。
+ * 工程中所有新盟约和官方盟约的新效果 → 插件的各部分。
  * @param {{ pluginId: string, bonds?: NewBond[], bondAddons?: BondAddon[], joins?: { bond: string, members: string[], diyMembers: string[], leave?: string[], diyLeave?: string[] }[],
  *   summons?: import('./summons.js').NewSummon[], changes?: any[] }} project
  * @param {{ chess: Record<string, any>, backups: any, items: Record<string, any>, bonds: Record<string, any>, icons?: Record<string, string> }} tables
- *   这个游戏版本的官方数据；icons 是原版美术清单里的盟约图标
+ *   该游戏版本的官方数据；icons 为原版美术清单中的盟约图标
  */
 export function buildBonds(project, tables) {
   const bonds = project.bonds ?? [];
@@ -577,7 +577,7 @@ export function buildBonds(project, tables) {
   const summonName = (key) => summons.find((x) => x.key === key)?.name ?? key;
   /** @type {import('./script.js').ScriptRules} */
   const script = { summons: [], winds: [], ammo: [], generic: [] };
-  /** 备战的通用解释器（rules/runtimePrep.js）的规则 */
+  /** 备战通用解释器（rules/runtimePrep.js）的规则 */
   const prepRules = [];
   const entries = [];
   const ops = [];
@@ -585,15 +585,15 @@ export function buildBonds(project, tables) {
   const traits = new Map();
   const prep = [];
   const icons = {};
-  /** @type {Record<string, string>} 插件里的 PNG 文件（相对路径 → base64） */
+  /** @type {Record<string, string>} 插件中的 PNG 文件（相对路径 → base64） */
   const pngs = {};
   const problems = [];
   const warnings = [];
 
-  /** 一个盟约（新的或官方的）各档的效果 → 特性、备战 DSL、脚本规则。 */
+  /** 一个盟约（新盟约或官方盟约）各档的效果 → 特性、备战 DSL、脚本规则。 */
   const emit = ({ id, name, thresholds, effects, rules, holders, core, at }) => {
     const guard = (tier) => ({ bondActive: { id, tier } });
-    // 积木写的效果：常用效果按以前的路导出，别的交给通用解释器
+    // 积木写的效果：常用效果按旧方式导出，其余交给通用解释器
     const lowered = lowerBondRules(rules ?? effects.map(bondEffectToRule).filter(Boolean), { bond: id, core });
     script.generic.push(...lowered.battle);
     prepRules.push(...lowered.prep);
@@ -652,7 +652,7 @@ export function buildBonds(project, tables) {
     }
   }
 
-  // 官方盟约的新效果：问题的 key 用官方盟约 id（official: true）
+  // 官方盟约的新效果：问题的 key 使用官方盟约 id（official: true）
   for (const a of project.bondAddons ?? []) {
     if (!addonUsed(a)) continue;
     const check = checkAddon(a, { ...ctx, bonds: tables.bonds });
@@ -663,7 +663,7 @@ export function buildBonds(project, tables) {
     for (const d of droppableTiers(record)) {
       if (a.dropTiers.includes(d.tier)) for (const path of d.paths) ops.push({ op: 'set', file: 'bonds', id: a.bond, path, value: DROP_COUNT });
     }
-    // 说明：在工程里对这条记录描述文字的修改之上生成
+    // 说明：在工程对该记录描述文字的修改基础上生成
     const edited = editedRecord(project, a.bond, record);
     for (const [f, text] of Object.entries(addonTexts(edited, a, itemName, summonName))) {
       if (text !== record[f]) ops.push({ op: 'set', file: 'bonds', id: a.bond, path: [f], value: text });
@@ -671,7 +671,7 @@ export function buildBonds(project, tables) {
     const join = (project.joins ?? []).find((j) => j.bond === a.bond);
     const shop = [...new Set(Object.values(tables.chess).filter((r) => !r.isDiy && r.charId && (r.bonds ?? []).includes(a.bond)).map((r) => r.charId))];
     const diyHave = Object.entries(diy).filter(([, d]) => (d.bonds ?? []).includes(a.bond)).map(([c]) => c);
-    // 移出的官方成员不算
+    // 不计入被移出的官方成员
     const left = new Set([...(join?.leave ?? []), ...(join?.diyLeave ?? [])]);
     const holders = [...new Set([...shop, ...(join?.members ?? []), ...[...diyHave, ...(join?.diyMembers ?? [])].filter((c) => units[c])])].filter((c) => !left.has(c));
     emit({ id: a.bond, name: record.name ?? a.bond, thresholds: record.thresholds ?? [], effects: a.effects, rules: a.rules, holders, core: !!record.isCore, at: (section, message) => ({ bond: a.bond, section, message, official: true }) });
@@ -683,7 +683,7 @@ export function buildBonds(project, tables) {
   return { entries, ops, operators, dsl, icons, pngs, problems, warnings, script: hasScript ? script : null, prep: prepRules.length ? prepRules : null };
 }
 
-/** 在工程里新建 / 修改 / 删除新盟约（返回新的工程对象）。 */
+/** 在工程中新建 / 修改 / 删除新盟约（返回新的工程对象）。 */
 export function addBond(project, init) {
   const list = project.bonds ?? [];
   const b = newBond(list, init);

@@ -1,4 +1,4 @@
-// 用真实的原版检查导出的插件。需要环境变量 SP_GAME_DIR 指向一份装好依赖的原版（CI 会自动准备），没有时跳过。
+// 用真实的原版检查导出的插件。需要环境变量 SP_GAME_DIR 指向一份已安装依赖的原版（CI 会自动准备），未设置时跳过。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -23,7 +23,7 @@ import { literalMentions } from '../src/core/desc.js';
 const GAME = process.env.SP_GAME_DIR;
 const skip = GAME ? false : '没有设置 SP_GAME_DIR';
 
-/** 单人模式：默认的险境模拟；没有时（第三期）用第一个 NORMAL 难度的单人模式 */
+/** 单人模式：默认为险境模拟；没有时（第三期）使用第一个 NORMAL 难度的单人模式 */
 function soloMode(inst, version) {
   const modes = Object.values(inst.table(version, 'config').modes ?? {});
   if (modes.some((m) => m.modeId === 'mode_single_normal')) return 'mode_single_normal';
@@ -40,8 +40,8 @@ function writeTo(dir, files) {
 }
 
 /**
- * 在原版里组合“原版 + 这个插件”，用组合后的数据跑一段测试（和原版的 `tools/plugin.mjs test` 一样，
- * 但测试文件不放进插件：content 插件不能带 .js）。测试里用 HARNESS 指向原版的 test/match/harness.js。
+ * 在原版中组合“原版 + 该插件”，用组合后的数据运行测试（与原版的 `tools/plugin.mjs test` 相同，
+ * 但测试文件不放入插件：content 插件不能包含 .js）。测试中用 HARNESS 指向原版的 test/match/harness.js。
  */
 function runWithPlugin(root, pluginId, testSource, version = null) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-set-'));
@@ -54,12 +54,12 @@ function runWithPlugin(root, pluginId, testSource, version = null) {
 const { pluginDirs } = await import(${JSON.stringify(url('tools/plugin.mjs'))});
 const { createPluginRegistry } = await import(${JSON.stringify(url('server/plugins/registry.js'))});
 const { buildContentSet } = await import(${JSON.stringify(url('server/plugins/contentSet.js'))});
-// 和原版的 \`tools/plugin.mjs test\` 一样：本机测试时脚本直接运行（不进沙箱）
+// 与原版的 \`tools/plugin.mjs test\` 相同：本机测试时脚本直接运行（不进入沙箱）
 const official = createPluginRegistry(pluginDirs(${JSON.stringify(root)}));
 const registry = { ...official, plugin: (key) => { const p = official.plugin(key); return p ? { ...p, status: 'loaded', ...(p.script ? { script: { ...p.script, execution: 'trusted' } } : {}) } : null; } };
 const set = buildContentSet({ registry, ids: [${JSON.stringify(pluginId)}]${version ? `, version: ${JSON.stringify(version)}` : ''} });
 if (!set.cs) { console.error(JSON.stringify(set.problems)); process.exit(1); }
-// 原版的测试预加载（scriptTestSetup.js）只认脚本插件：content 插件的组合结果没有 scripts，补一个空列表
+// 原版的测试预加载（scriptTestSetup.js）只识别脚本插件：content 插件的组合结果没有 scripts，补一个空列表
 fs.writeFileSync(${JSON.stringify(setFile)}, JSON.stringify({ ...set, scripts: set.scripts ?? [] }));
 `,
     );
@@ -94,7 +94,7 @@ test('每类内容各改一个数值，原版检查通过', { skip, timeout: 180
       const form = typeof record.desc === 'string' ? literalMentions(record.desc, field.value)[0] : null;
       if (form) p = setText(p, { file: detail.file, id: row.id, replace: { from: form, to: `${form}（改）` } });
     }
-    // 作者、许可证、反馈地址也要过原版的清单检查
+    // 作者、许可证、反馈地址也要通过原版的清单检查
     p = { ...p, authors: ['小明', 'xiaohong'], license: 'CC-BY-NC-4.0', homepage: 'https://example.com/me' };
     const built = buildPlugin(p, inst);
     assert.deepEqual(built.problems, [], version);
@@ -150,7 +150,7 @@ test('新盟约（商店和自选成员、每档效果、借用官方图标和�
 
 test('新召唤物：6 档时战斗开始出现、刮寒风（原版检查通过，并在原版的战斗引擎里实际跑一场）', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
-  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本跑战斗
+  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本运行战斗
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
   const chess = inst.table(version, 'chess');
   const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1);
@@ -168,7 +168,7 @@ test('新召唤物：6 档时战斗开始出现、刮寒风（原版检查通过
   assert.equal(built.manifest.class, 'script');
   const bondId = 'bond_x_sp_editor_summon_b1';
   const token = summonRecordId(p.pluginId, s.summon.key);
-  // 放进原版的 plugins/，加一个只在这里用的战斗测试（导出的插件里没有它）
+  // 放入原版的 plugins/，并添加一个仅在此使用的战斗测试（导出的插件中不含）
   const dir = path.join(inst.pluginsDir, p.pluginId);
   writeTo(dir, {
     ...built.files,
@@ -202,11 +202,11 @@ test('召唤物和寒风', run, async () => {
 
 test('官方盟约的新效果：拉特兰 6 人档换成两架「信仰和面机」（技能、填充弹药、攻击力叠加），在原版的战斗引擎里实际跑一场', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
-  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本跑战斗（第二期，有拉特兰）
+  // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本运行战斗（第二期，有拉特兰）
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
   const chess = inst.table(version, 'chess');
   assert.ok(inst.table(version, 'bonds').lateranoShip, '根目录的游戏版本里没有拉特兰');
-  // 六名不同的拉特兰干员：新约能天使开技能最早、消耗弹药最快；蕾缪安的技能只有几发，很快打完结束
+  // 六名不同的拉特兰干员：新约能天使开启技能最早、消耗弹药最快；蕾缪安的技能只有几发，很快结束
   const first = ['chess_char_6_13_a', 'chess_char_6_01_a'];
   const rank = (r) => (first.includes(r.chessId) ? first.indexOf(r.chessId) : first.length);
   const members = Object.values(chess)
@@ -221,7 +221,7 @@ test('官方盟约的新效果：拉特兰 6 人档换成两架「信仰和面�
   p = updateSummon(s.project, s.summon.key, {
     name: '信仰和面机', style: 'line', stats: { atk: 500, bat: 0.5 }, atkScale: 2,
     skill: { name: '打发', kind: 'ammo', spCost: 50, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 1.5, bat: 0.8, attack: 'pierce', scale: 5, trigger: 'members' },
-    // 自己画的范围：前方整行，一直到地图尽头
+    // 自定义范围：前方整行，延伸到地图尽头
     range: { cells: Array.from({ length: 10 }, (_, c) => [0, c]), far: [0] },
   });
   p = setAddon(p, 'lateranoShip', {
@@ -250,13 +250,13 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
     units: MEMBERS.map((c, i) => ({ chessId: c, row: 9 + (i % 3), col: 5 + Math.floor(i / 3) })),
     bonds: { lateranoShip: { active: true, tier, layers: 10 } },
     autoFinish: false, timeLimit: 200,
-    // 一路敌人走默认路线；一路走第 10 行（左边中间的召唤物那一行），血厚、走得慢，会挤在一起（看子弹穿透）
+    // 一路敌人走默认路线；另一路走第 10 行（左侧中间召唤物所在的一行），血量高、速度慢，会聚集在一起（用于检查子弹穿透）
     enemies: [
       { key: 'enemy_1007_slime', time: 0.5, count: 150, interval: 0.6 },
       { key: 'enemy_1007_slime', time: 0.7, count: 150, interval: 0.6, mods: { hpMul: 30, speedMul: 0.5 }, route: { motion: 'WALK', start: [10, 10], end: [9, 2], checkpoints: [] } },
     ],
   });
-  // 只到 3 人档：没有召唤物，官方的弹药量提升照常
+  // 只到 3 人档：没有召唤物，官方的弹药量提升照常生效
   const low = battle(1);
   low.run(1);
   assert.equal(low.b.allyUnits.filter((u) => u.defId === TOKEN).length, 0);
@@ -265,7 +265,7 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
   const starts = [];
   const ends = [];
   const tokenAmmo = [];
-  /** 每次命中的伤害是攻击力的几倍：普通攻击 2 倍，打发 5 倍 */
+  /** 每次命中的伤害为攻击力的倍数：普通攻击 2 倍，打发 5 倍 */
   const ratios = [];
   const skillHits = new Map();
   h.b.on('skillStart', ({ unit }) => starts.push([unit.defId, unit.skill.ammoLeft]));
@@ -282,7 +282,7 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
   });
   h.run(0.2);
   const toks = h.b.allyUnits.filter((u) => u.defId === TOKEN);
-  // 两架，在地图最左侧（棋盘最左格 col 2 再往左一格）的中间两排：不在棋盘上、不挡路、敌人打不到
+  // 两架，位于地图最左侧（棋盘最左格 col 2 再向左一格）的中间两排：不在棋盘上、不阻挡路线、敌人无法攻击
   assert.deepEqual(toks.map((u) => [u.tileR, u.tileC]).sort(), [[10, 1], [11, 1]]);
   const ps = h.b.players[0];
   for (const u of toks) {
@@ -298,7 +298,7 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
     assert.ok(Math.abs(u.s.atk - 500 * (1 + 0.02 * L)) < 1e-6, 'atk ' + u.s.atk);
     assert.ok(Math.abs(u.s.aspd - (100 + L)) < 1e-6, 'aspd ' + u.s.aspd);
   }
-  // 攻击力叠加：增益的 key 带着消耗弹药的干员；那名干员的技能结束后，所有人身上它带来的叠加都去掉
+  // 攻击力叠加：增益的 key 带有消耗弹药的干员；该干员的技能结束后，所有人身上由它带来的叠加都被移除
   const KEY = /^sp-editor:ammoAtk:[0-9]+:(.+)$/;
   const boostedBy = new Set();
   let maxStacks = 0;
@@ -328,15 +328,15 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
   assert.equal(official, false, '官方的 6 人档（每消耗1发全体攻击力+4%）去掉了');
   assert.ok(maxStacks >= 3, '其他拉特兰干员的攻击力叠加：' + maxStacks);
   assert.ok(cleared >= 1, '消耗弹药的干员技能结束后，叠加的攻击力去掉');
-  // 普通攻击造成攻击力 200% 的伤害，打发 500%（技能最后一发的子弹可能在技能结束后才命中，所以按倍数数）
+  // 普通攻击造成攻击力 200% 的伤害，打发 500%（技能最后一发子弹可能在技能结束后才命中，因此按倍数统计）
   assert.ok(ratios.filter((x) => x === 2).length >= 5, 'normal ' + ratios.slice(0, 10));
   assert.ok(ratios.filter((x) => x === 5).length >= 5, 'skill ' + ratios.slice(0, 10));
-  // 打发：成员攻击范围内有敌人时开启；填充的弹药让它能打很多次；每次攻击消耗 5 发（ammoLeft 每次少 1）
+  // 打发：成员攻击范围内有敌人时开启；填充的弹药使其可以攻击多次；每次攻击消耗 5 发（ammoLeft 每次减 1）
   const tokStart = starts.find(([d]) => d === TOKEN);
   assert.ok(tokStart && tokStart[1] >= 2, 'token skill ' + JSON.stringify(tokStart));
   assert.ok(tokenAmmo.length >= 5, 'token attacks ' + tokenAmmo.length);
   assert.ok(ends.includes(TOKEN), '弹药打完时技能结束');
-  // 子弹穿透：至少有一次攻击打到了两个以上的敌人
+  // 子弹穿透：至少有一次攻击命中两个以上的敌人
   assert.ok(Math.max(...skillHits.values()) >= 2, 'pierce ' + [...skillHits.values()].slice(0, 10));
   h.invariants();
 });
@@ -354,23 +354,23 @@ test('拉特兰 6 人档：信仰和面机', run, async () => {
 
 test('加入官方盟约、干员特质（休整期结束时、获得时、自定义效果）：每一期都原版检查通过，并在原版的对局里实际跑备战', { skip, timeout: 900_000 }, async () => {
   const inst = await openInstall(GAME);
-  // 每一期都做一遍：第一期没有“休整期结束时·盟约层数”这种官方特质，要从别的期借
+  // 每个版本各运行一次：第一期没有“休整期结束时·盟约层数”这类官方特质，需要从其他版本借用
   for (const version of inst.versions.map((v) => v.id)) {
   const chess = inst.table(version, 'chess');
   const garrisons = inst.table(version, 'garrisons');
   const bonds = inst.table(version, 'bonds');
   const diy = inst.table(version, 'backups').diy?.operators ?? {};
-  // 拉特兰这类官方盟约：选一个两档、成员最多的
+  // 拉特兰这类官方盟约：选一个两档、成员最多的盟约
   const BOND = bonds.lateranoShip ? 'lateranoShip' : Object.keys(bonds).find((id) => (bonds[id].members ?? []).length >= 3);
   const normals = Object.values(chess).filter((r) => !r.isDiy && !r.isGolden && r.visible && r.charId);
   const pairOf = (r) => Object.values(chess).find((x) => x.charId === r.charId && x.isGolden);
   const battleOnly = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType === 'IN_BATTLE');
-  // 加入盟约的商店干员：不在这个盟约里、只有战斗特质（休整期结束时只会有我们加的效果）
+  // 加入盟约的商店干员：原本不在该盟约中，只有战斗特质（休整期结束时只会有新增的效果）
   const joiner = normals.find((r) => r.tier === 1 && !(r.bonds ?? []).includes(BOND) && battleOnly(r) && pairOf(r));
-  // 盟约原有成员：一个只有战斗特质的（凑人数），一个用来加“获得时”
+  // 盟约原有成员：一名只有战斗特质（用于凑人数），一名用于添加“获得时”
   const olds = normals.filter((r) => (r.bonds ?? []).includes(BOND));
   const filler = olds.filter(battleOnly);
-  // “获得时”要单独量：用一个本来没有获得时特质的成员
+  // “获得时”需要单独测量：使用一名原本没有获得时特质的成员
   const noGain = (r) => (r.garrisonIds ?? []).every((g) => garrisons[g]?.eventType !== 'SERVER_GAIN');
   const gainer = olds.find((r) => !filler.slice(0, 2).includes(r) && noGain(r));
   const diyJoiner = Object.keys(diy).find((c) => !(diy[c].bonds ?? []).includes(BOND));
@@ -387,7 +387,7 @@ test('加入官方盟约、干员特质（休整期结束时、获得时、自�
   assert.deepEqual(built.problems, [], version);
   const ours = (c, e, which) => traitGarrisonId(p.pluginId, c, e, which);
   const dir = path.join(inst.pluginsDir, p.pluginId);
-  // content 插件不能带 .js：先用原版检查导出的文件，再加一个只在这里用的备战测试
+  // content 插件不能包含 .js：先用原版检查导出的文件，再添加一个仅在此使用的备战测试
   writeTo(dir, built.files);
   const editorTest = `import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -398,7 +398,7 @@ test('加入盟约和干员特质', run, async () => {
   const J = ${JSON.stringify(joiner.chessId)}, JB = ${JSON.stringify(pairOf(joiner).chessId)};
   const F = ${JSON.stringify(filler.slice(0, 2).map((r) => r.chessId))};
   const G = ${JSON.stringify(gainer.chessId)};
-  // 第三期的单人规程每局随机关掉一些盟约，关掉的盟约的干员这一局拿不到：换种子，直到用到的干员都在
+  // 第三期的单人规程每局随机关闭一些盟约，被关闭盟约的干员该局无法获得：更换种子，直到用到的干员都可用
   let h = null;
   for (let seed = 1; seed <= 300 && !h; seed++) {
     const t = makeMatch({ mode: 'solo', fake: true, seed, modeId: ${JSON.stringify(soloMode(inst, version))} }).start();
@@ -407,12 +407,12 @@ test('加入盟约和干员特质', run, async () => {
   }
   assert.ok(h, '找不到这些干员都能用的一局');
   try {
-    // 第三期开局先选策略：选这一期有的第一个
+    // 第三期开局先选择策略：选该版本的第一个策略
     h.toPrep(1, { band: h.m.gd.bandIds()[0] });
     const ps = h.ps('p_0'), gd = h.m.gd;
-    // 策略也会给盟约加层：关掉，只看我们的效果
+    // 策略也会给盟约加层：关闭，只看新增的效果
     ps.bandId = null;
-    // 组合后的数据：加入了盟约、出现在成员表里；官方特质换成了我们的
+    // 组合后的数据：加入了盟约、出现在成员表中；官方特质已替换为新的特质
     assert.ok(gd.chess(J).bonds.includes(BOND));
     assert.ok(gd.chess(JB).bonds.includes(BOND));
     assert.ok(gd.bond(BOND).members.includes(J));
@@ -422,14 +422,14 @@ test('加入盟约和干员特质', run, async () => {
     assert.equal(gd.garrison(${JSON.stringify(ours(joiner.charId, prepEnd.id, 'elite'))}).bb.count, 9);
     assert.ok(gd.chess(G).garrisonIds.length >= 2, '原有特质保留');
     assert.ok(gd.raw.backups.diy.operators[${JSON.stringify(diyJoiner)}].bonds.includes(BOND));
-    // 自选干员的自定义效果：原版组合成一条按干员 id 触发的特质
+    // 自选干员的自定义效果：原版组合为一条按干员 id 触发的特质
     assert.ok(Object.values(gd.raw.garrisons).some((g) => g.operatorTrait?.charId === ${JSON.stringify(diyJoiner)}));
     // 获得时（自定义效果）：立即获得 7 资金
     ps.funds = 50;
     ps.acquireChess(J, { source: 'grant' });
     assert.equal(ps.funds, 57, '获得时 +7 资金');
-    // 获得时（照着官方做）：盟约层数 +3，不用激活
-    // 有的期获得盟约成员本身就加层（第三期）：先用一名没有我们特质的成员量出来
+    // 获得时（参照官方）：盟约层数 +3，不需要激活
+    // 部分版本获得盟约成员本身就会加层（第三期）：先用一名没有新增特质的成员测出基准
     const lb = ps.bondsView()[BOND]?.layers ?? 0;
     ps.acquireChess(F[0], { source: 'grant' });
     const base = (ps.bondsView()[BOND]?.layers ?? 0) - lb;
@@ -441,7 +441,7 @@ test('加入盟约和干员特质', run, async () => {
     for (const id of [J, ...F]) give(h.m, ps, id, 'board', legalTileFor(h.m, ps, id));
     assert.equal(ps.bonds[BOND].count, 3);
     assert.equal(ps.bonds[BOND].active, true);
-    // 默认策略在休整期结束时也给在场干员的盟约加层：关掉，只看我们的效果
+    // 默认策略在休整期结束时也会给在场干员的盟约加层：关闭，只看新增的效果
     ps.bandId = null;
     const l1 = ps.bondsView()[BOND].layers;
     h.m.dispatch(ps, 'onPrepEnd', { round: 1 });
@@ -495,8 +495,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'lay', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'this', value: { n: 4 }, needActive: 'yes' }] },
     ],
   });
-  // 这名干员的特质也用积木写：造成伤害时使目标减速（和盟约无关，盟约没激活也有）
-  // 还有一条随几个盟约层数的属性：只算已激活的盟约，层数加在一起（和官方“【A】【B】每叠加3层”一样）
+  // 该干员的特质也用积木编写：造成伤害时使目标减速（与盟约无关，盟约未激活时也生效）
+  // 另有一条随多个盟约层数变化的属性：只计已激活的盟约，层数合计（与官方“【A】【B】每叠加3层”相同）
   const otherBond = Object.keys(inst.table(version, 'bonds'))[0];
   p = setTrait(p, member.charId, { rules: [
     { id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] },
@@ -572,7 +572,7 @@ test('官方策略加积木：选了这个策略才生效（战斗里法术抗�
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
   const chess = inst.table(version, 'chess');
   const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
-  // 挑一个官方效果和法术抗性、层数都无关的策略，免得和新效果混在一起
+  // 选择一个官方效果与法术抗性、层数都无关的策略，避免与新效果混淆
   const bands = inst.table(version, 'bands');
   const band = Object.keys(bands).find((id) => !/法术抗性|层/.test(String(bands[id].desc ?? '')));
   assert.ok(band, '没有合适的策略');
@@ -649,12 +649,12 @@ test('积木放的召唤物和盟约放的一样：带技能、攻击倍率、�
     skill: { name: '打发', kind: 'ammo', spCost: 5, spPerSec: 1, ammo: 5, perAttack: 5, atkPct: 0, bat: 0.8, attack: 'normal', scale: 5, trigger: 'self' },
   });
   const key = s.summon.key;
-  // 策略：战斗开始时出现 1 台；每 2 秒给它补 10 发（进它自己的弹药条）
+  // 策略：战斗开始时出现 1 台；每 2 秒为其补充 10 发（进入其自身的弹药条）
   p = setBandAddon(p, band, { rules: [
     { id: 'a', when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'near' }] },
     { id: 'b', when: { t: 'every', sec: 2 }, do: [{ t: 'refill', who: 'summons', token: key, value: { n: 10 } }] },
   ] });
-  // 官方盟约第 1 档：“周围出现”走通用解释器，每层攻击力 +2%
+  // 官方盟约第 1 档：“周围出现”由通用解释器执行，每层攻击力 +2%
   p = setAddon(p, bond, { dropTiers: [], rules: [{ id: 'c', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1, place: 'around', atkPerLayer: 0.02 }] }] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
@@ -670,7 +670,7 @@ const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only'
 const TOKEN = ${JSON.stringify(token)};
 const BAND = ${JSON.stringify(band)};
 const BOND = ${JSON.stringify(bond)};
-// 两路敌人沿第 10、11 行从右往左走（召唤物出现在半场中间附近），血厚、走得慢
+// 两路敌人沿第 10、11 行从右向左移动（召唤物出现在半场中间附近），血量高、速度慢
 const lane = (r, t) => ({ key: 'enemy_1007_slime', time: t, count: 150, interval: 0.6, mods: { hpMul: 20, speedMul: 0.5 }, route: { motion: 'WALK', start: [r, 10], end: [r, 2], checkpoints: [] } });
 const enemies = [lane(10, 0.5), lane(11, 0.7)];
 test('策略放的召唤物：技能、攻击倍率、弹药条', run, async () => {
@@ -687,7 +687,7 @@ test('策略放的召唤物：技能、攻击倍率、弹药条', run, async () 
   const dbg = JSON.stringify({ t: h.b.time, fin: h.b.finished, tok: tk && [tk.tileR, tk.tileC, tk.alive, tk.s.atk, !!tk.skill], en: h.b.enemies.length, alive: h.b.enemies.filter((e) => e.alive).length, starts });
   assert.ok(ratios.filter((x) => x === 2).length >= 3, '普通攻击 200%：' + ratios.slice(0, 12) + ' ' + dbg);
   assert.ok(ratios.filter((x) => x === 5).length >= 3, '技能 500%：' + ratios.slice(0, 12));
-  // 每次开启装填 5 发 = 打 1 次；补进弹药条的弹药让它一次能打好几次
+  // 每次开启装填 5 发 = 攻击 1 次；补入弹药条的弹药使其一次可以攻击多次
   assert.ok(starts.some((n) => n >= 2), '弹药条：' + JSON.stringify(starts));
 });
 test('盟约积木放的召唤物：随层数成长', run, async () => {
@@ -752,7 +752,7 @@ test('自动试一下：拉特兰（第三期下半）每一档、策略的新�
 test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, timeout: 150_000 }, async () => {
   const { GameServer, probeGame } = await import('../src/server/gameServer.js');
   const port = 3900 + Math.floor(Math.random() * 90);
-  // 启动游戏不跑原版的准备步骤（CI 里的原版是源码，没有素材也能启动）
+  // 启动游戏时不运行原版的准备步骤（CI 中的原版为源码，没有素材也可以启动）
   const game = new GameServer({ port });
   assert.equal((await game.start(GAME)).status, 'starting');
   await game.settled;
@@ -761,7 +761,7 @@ test('启动和停止原版游戏服务器（开启沙箱脚本）', { skip, tim
     assert.equal(info.status, 'running', `${info.error}\n${info.log.join('\n')}`);
     const health = await probeGame(port);
     assert.ok(health?.app);
-    // 第二个编辑器看到端口上已有原版时，不再另起一个
+    // 第二个编辑器发现端口上已有原版运行时，不再另行启动
     const other = new GameServer({ port });
     assert.equal((await other.start(GAME)).status, 'external');
     assert.equal(other.child, null);
@@ -777,7 +777,7 @@ test('拉特兰测试用例在没有拉特兰的一期（第三期下半）：�
   const version = inst.versions.find((v) => !inst.table(v.id, 'bonds').lateranoShip && v.id.startsWith('act3'))?.id;
   assert.ok(version, '这份原版里没有不带拉特兰的第三期');
   const chess = inst.table(version, 'chess');
-  // 别的期商店里属于拉特兰的干员
+  // 其他版本商店中属于拉特兰的干员
   const latIds = new Set();
   for (const v of inst.versions) for (const r of Object.values(inst.table(v.id, 'chess'))) if (isShopRecord(r) && (r.bonds ?? []).includes('lateranoShip')) latIds.add(r.charId);
   const inShop = (c) => Object.values(chess).some((r) => isShopRecord(r) && r.charId === c);
@@ -786,7 +786,7 @@ test('拉特兰测试用例在没有拉特兰的一期（第三期下半）：�
   assert.ok(toAdd.length >= 4, '第三期商店里缺的拉特兰干员：' + toAdd.length);
   let p = newProject({ id: 'it7', name: '拉特兰（第三期）', pluginId: 'sp-editor-lat3', gameVersion: version });
   const official = { inShop, inPool: (c) => pool.has(c) };
-  // 加进商店，同时从自选里去掉；再把一名商店干员撤下、一名自选干员关掉（只验证能导出）
+  // 加入商店，同时从自选中移除；再撤下一名商店干员、关闭一名自选干员（只验证能否导出）
   const someShop = Object.values(chess).find((r) => isShopRecord(r) && !latIds.has(r.charId)).charId;
   const someDiy = [...pool].find((c) => !latIds.has(c));
   p = setRoster(p, { shop: { ...Object.fromEntries(toAdd.map((c) => [c, true])), [someShop]: false }, diy: { ...Object.fromEntries(toAdd.filter((c) => pool.has(c)).map((c) => [c, false])), [someDiy]: false } }, official);
@@ -816,7 +816,7 @@ test('拉特兰测试用例在没有拉特兰的一期（第三期下半）：�
   assert.ok(built.manifest.permissions.includes('data.add'));
   const bondId = 'bond_x_sp_editor_lat3_' + b.bond.key;
   const token = summonRecordId(p.pluginId, s.summon.key);
-  // 战斗里用 6 名：新加进商店的棋子 id
+  // 战斗中使用 6 名：新加入商店的棋子 id
   const six = members.slice(0, 6).map((c) => (toAdd.includes(c) ? rosterChessIds(p.pluginId, c).normal : Object.values(chess).find((r) => isShopRecord(r) && r.charId === c).chessId));
   const dir = path.join(inst.pluginsDir, p.pluginId);
   writeTo(dir, built.files);
@@ -833,7 +833,7 @@ test('第三期的拉特兰', async () => {
     autoFinish: false, timeLimit: 200,
     enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 150, interval: 0.6 }],
   });
-  /** 每名干员第一次开启弹药型技能时的弹药（在所有开技能效果之后看） */
+  /** 每名干员第一次开启弹药型技能时的弹药（在所有开启技能的效果之后统计） */
   const firstAmmo = (h) => {
     const seen = new Map();
     h.b.on('skillStart', ({ unit, skill }) => { if (unit.kind === 'op' && skill?.kind === 'ammo' && !seen.has(unit.defId)) seen.set(unit.defId, skill.ammoLeft); }, { priority: -100 });
@@ -884,7 +884,7 @@ const C = ${JSON.stringify({ bond: c.bondId, pieces: c.pieces, added: c.added, t
 test('打几个回合', async () => {
   const { makeMatch, legalTileFor } = await import(HARNESS);
   const P = C.pieces.slice(0, 6);
-  // 第三期的单人规程每局随机关掉一些盟约：换种子，直到用到的干员都在
+  // 第三期的单人规程每局随机关闭一些盟约：更换种子，直到用到的干员都可用
   let h = null;
   for (let seed = 1; seed <= 300 && !h; seed++) {
     const t = makeMatch({ mode: 'solo', seed, modeId: C.mode }).start();
@@ -898,9 +898,9 @@ test('打几个回合', async () => {
     const ps = h.ps('p_0');
     const gd = m.gd;
     const fullLp = ps.lp;
-    ps.bandId = null; // 策略也会加层、改弹药：关掉，只看插件的效果
+    ps.bandId = null; // 策略也会加层、修改弹药：关闭，只看插件的效果
     ps.deployCapMin = 9;
-    // 每场真的战斗：记下召唤物、开弹药型技能前后的弹药
+    // 每场实际战斗：记录召唤物，以及开启弹药型技能前后的弹药
     const battles = [];
     const newBattle = m.newBattle;
     m.newBattle = function (opts, o = {}) {
@@ -918,7 +918,7 @@ test('打几个回合', async () => {
         }
         for (const [k, x] of Object.entries(n)) rec.tokens[k] = Math.max(rec.tokens[k] ?? 0, x);
       };
-      rec.done = look; // 打完以后再看一次场上（召唤物不会走动）
+      rec.done = look; // 战斗结束后再检查一次场上（召唤物不会移动）
       b.on('skillStart', ({ unit, skill }) => { look(); if (skill?.kind === 'ammo') before.set(unit, skill.ammoLeft); }, { priority: 1000 });
       b.on('skillStart', ({ unit, skill }) => {
         if (unit.kind === 'token' && unit.defId === C.tokens.mixer) rec.tokenSkills++;
@@ -935,14 +935,14 @@ test('打几个回合', async () => {
       assert.notEqual(r?.ok, false, '放不上场：' + JSON.stringify(r));
     };
     const toBattle = (round) => {
-      // 只看插件的效果，不看输赢：每回合把生命值补满（召唤物在地图外，不再替干员挡敌人，单人局可能几回合就输光）
+      // 只看插件的效果，不看胜负：每回合把生命值补满（召唤物在地图外，不再替干员阻挡敌人，单人局可能几回合就失败）
       ps.lp = Math.max(ps.lp, fullLp);
       h.toPrep(round + 1, { band: m.gd.bandIds()[0] });
       ps.bandId = null;
       for (const b of battles) b.done();
     };
 
-    // 改了商店阶级的干员：游戏按新阶级算——普通和精锐都是这一阶，卡池里排在这一阶，售价和同阶的官方干员一样
+    // 改了商店阶级的干员：游戏按新阶级计算——普通和精锐都是该阶，卡池中排在该阶，售价与同阶的官方干员相同
     assert.ok(C.tiers.length >= 1, '测试用例里没有改商店阶级');
     for (const t of C.tiers) {
       assert.equal(gd.tierOf(t.normal), t.tier, t.normal + ' 的阶级');
@@ -959,7 +959,7 @@ test('打几个回合', async () => {
     // ---- 第 1 回合 ----
     ps.funds = 9999;
     for (let i = 0; i < 10; i++) ps.levelUp?.();
-    // 放回商店的干员：在商店里刷得出来、买得到
+    // 放回商店的干员：可以在商店中刷出并购买
     if (C.added.length) {
       let bought = null;
       for (let i = 0; i < 400 && !bought; i++) {
@@ -976,11 +976,11 @@ test('打几个回合', async () => {
       assert.ok(bought, '刷了 400 次商店也没刷出放回商店的拉特兰干员');
       ps.funds = 9999;
     }
-    // 获得时（自定义）：+7 资金；获得时（照着官方）：盟约层数 +3
+    // 获得时（自定义）：+7 资金；获得时（参照官方）：盟约层数 +3
     const owned = (id) => ps.allChess().find((x) => x.kind === 'chess' && gd.baseIdOf(x.id) === gd.baseIdOf(id));
     let f0 = ps.funds;
     if (!owned(P[0])) ps.acquireChess(P[0], { source: 'grant' });
-    else ps.acquireChess(P[0], { source: 'grant' }); // 第一名就是刚买的：再拿一份也会触发
+    else ps.acquireChess(P[0], { source: 'grant' }); // 第一名就是刚购买的干员：再获得一份也会触发
     assert.equal(ps.funds - f0, 7, '获得时 +7 资金');
     const l0 = layers();
     ps.acquireChess(P[1], { source: 'grant' });
@@ -998,7 +998,7 @@ test('打几个回合', async () => {
     assert.ok(r1, '第 1 回合没有打仗');
     assert.ok((r1.tokens[C.tokens.ice] ?? 0) >= 1, '第一档：冰淇淋机出场 ' + JSON.stringify(r1.tokens));
     assert.equal(r1.tokens[C.tokens.mixer] ?? 0, 0, '第一档没有信仰和面机');
-    // 休整期结束时（照着官方）：在场、盟约已激活，+5 层
+    // 休整期结束时（参照官方）：在场且盟约已激活，+5 层
     assert.ok(layers() - beforeEnd >= 5, '休整期结束时 +5 层：' + (layers() - beforeEnd));
     ps.funds = 9999;
     for (const id of P.slice(3)) place(owned(id));
@@ -1008,17 +1008,17 @@ test('打几个回合', async () => {
     // ---- 第 3 回合 ----
     const r2 = battles.find((b) => b.round === 2);
     assert.equal(r2.tokens[C.tokens.mixer], 2, '第二档：两架信仰和面机 ' + JSON.stringify(r2.tokens));
-    // “最左边一列的中间几排”：远程的召唤物只能站高台，真的地图上最左边一列常常没有高台，就用最左边能站的高台
+    // “最左侧一列的中间几排”：远程召唤物只能站在高台上，实际地图最左侧一列常常没有高台，此时使用最左侧可站立的高台
     const R = r2.b.rect;
     for (const t of r2.firstTiles[C.tokens.mixer]) assert.ok(Number(t.split(',')[1]) <= (R.c0 + R.c1) / 2, '信仰和面机在左半边：' + t);
     toBattle(3);
-    // 再打几回合，直到拉特兰干员开过弹药型技能、信仰和面机开过“打发”（最多到第 8 回合）
+    // 继续运行几回合，直到拉特兰干员开启过弹药型技能、信仰和面机开启过“打发”（最多到第 8 回合）
     const enough = () => battles.some((b) => b.ammo.length) && battles.some((b) => b.tokenSkills > 0);
     for (let r = 4; r <= 8 && !enough() && ps.alive; r++) toBattle(r);
     assert.ok(battles.some((b) => b.round >= 2 && b.tokenSkills > 0), '信仰和面机开了技能“打发” ' + JSON.stringify(battles.map((b) => [b.round, b.tokens, b.tokenSkills, b.ammo.length])));
     for (const b of battles.filter((x) => x.round >= 2)) assert.equal(b.tokens[C.tokens.mixer], 2, '第 ' + b.round + ' 回合也有两架信仰和面机');
 
-    // 开弹药型技能：弹药量按盟约层数提升（所有开技能的记录）
+    // 开启弹药型技能：弹药量按盟约层数提升（所有开启技能的记录）
     const ammo = battles.flatMap((b) => b.ammo);
     assert.ok(ammo.length >= 1, '八个回合里没有拉特兰干员开弹药型技能');
     for (const a of ammo) assert.equal(a.after, Math.max(a.before, Math.floor(a.before * (1 + C.ammo.base + C.ammo.perLayer * a.L) + 1e-9)), JSON.stringify(a));
@@ -1053,15 +1053,15 @@ test('全干员：第三期里把只有别的期才有的干员放进自选（�
   const pool = new Set(backups.diy.ownedPool);
   const sourceOf = shopSource(inst, version);
   const summons = (f) => (f?.tokens?.length ?? 0) > 0 || (f?.skills ?? []).some((s) => s.overrideTokenKey) || (f?.talents ?? []).some((t) => t?.tokenKey);
-  // 放进自选：这一期既不在商店、也没有自选资料，别的期商店里有、不召唤东西（例如隐现）
+  // 放入自选：该版本既不在商店中，也没有自选资料；其他版本的商店中有，且不召唤单位（例如隐现）
   const toDiy = ['char_498_inside', ...inst.versions.flatMap((v) => Object.values(inst.table(v.id, 'chess')).filter(isShopRecord).map((r) => r.charId))]
     .find((c) => !inShop(c) && !backups.units[c] && sourceOf(c) && !summons(sourceOf(c).normal) && !(sourceOf(c).normal.tokens ?? []).length);
-  // 加进商店：哪一期的商店里都没有，只有这一期的自选资料，不召唤东西
+  // 加入商店：所有版本的商店中都没有，只有该版本的自选资料，且不召唤单位
   const toShop = [...pool].find((c) => !inShop(c) && !sourceOf(c) && Object.values(backups.units[c].forms).every((f) => !summons(f)));
   assert.ok(toDiy && toShop, `找不到合适的干员：${toDiy} ${toShop}`);
   let p = newProject({ id: 'it9', name: '全干员', pluginId: 'sp-editor-all', gameVersion: version });
   p = setRoster(p, { diy: { [toDiy]: true }, shop: { [toShop]: true } }, { inShop, inPool: (c) => pool.has(c) });
-  // 自选的这名也进一个新盟约（导出时成员名单里换成插件里的 id）
+  // 这名自选干员也加入一个新盟约（导出时成员名单中替换为插件中的 id）
   const b = addBond(p, {});
   p = updateBond(b.project, b.bond.key, { name: '全干员', thresholds: [1], diyMembers: [toDiy], effects: [{ tier: 1, kind: 'stat', stat: 'atk', value: 0.1 }] });
   const built = buildPlugin(p, inst);
@@ -1069,7 +1069,7 @@ test('全干员：第三期里把只有别的期才有的干员放进自选（�
   const alias = diyAliases(p, inst)[toDiy];
   assert.match(alias, /^char_x_sp_editor_all_/);
   const ops = JSON.parse(built.files['data/patch.json']).ops;
-  // 它在新盟约里，要挂盟约效果：先写一条最简的新干员记录（带特质），补的资料再整份换上
+  // 该干员在新盟约中，需要挂上盟约效果：先写一条最简的新干员记录（带特质），再整份替换为补全的资料
   assert.ok(ops.some((o) => o.op === 'set' && o.path.join('.') === `units.${alias}` && o.value.charId === alias), '补的自选资料用插件里的 id');
   assert.ok(JSON.parse(built.files['data/records.json']).entries.some((r) => r.op === 1 && r.charId === alias && r.as === 'diy'), '带特质的最简记录');
   assert.ok(ops.some((o) => o.op === 'append' && o.path.join('.') === `diy.operators.${alias}.bonds`), '新盟约的自选成员用插件里的 id');
@@ -1110,7 +1110,7 @@ test('自选和商店', async () => {
       return p;
     };
     place(slot);
-    // 这一局随机禁掉的盟约可能正好是它的核心盟约（原版规则），测试里不禁
+    // 该局随机禁用的盟约可能正好是它的核心盟约（原版规则），测试中不禁用
     m.chessExcluded = () => false;
     place(SHOP);
     assert.ok(ps.bonds[BOND]?.active, '新盟约激活了');

@@ -276,6 +276,10 @@ test('导出：官方盟约的新效果和描述修改改同一处时以新效�
   const built = buildPlugin(project, inst);
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
+  // 拿到插件的人要知道原版默认不运行脚本插件，以及怎么打开
+  assert.match(built.files['README.md'], /## 怎么装/);
+  assert.match(built.files['README.md'], /scripts\\start-windows-sandbox\.bat/);
+  assert.match(built.files['README.md'], /scripts\/start\.sh --scripts sandbox/);
   const ops = JSON.parse(built.files['data/patch.json']).ops.filter((o) => o.id === 'lateranoShip');
   const descs = ops.filter((o) => o.path.length === 1 && o.path[0] === 'desc');
   assert.equal(descs.length, 1, '同一处只改一次');

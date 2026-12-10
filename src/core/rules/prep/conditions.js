@@ -1,0 +1,156 @@
+// 备战解释器的条件、对象、数量和加层数的盟约。处理器会放入生成的沙箱脚本，只能使用参数（见 source.js）。
+// x 为 { rule, ctx, piece, ev }（ctx 为原版 META 的上下文），k 为内核提供的接口（runtimePrep.js）。
+//
+// PREP_CONDITIONS：(c, x, k) → 是否满足
+// PREP_WHO：(piece, x, k) → 棋子是否符合对象（vocab.js 的 WHO 中能在备战中判断的）
+// PREP_PER：(x, k) → 数值“每有…”的数量（vocab.js 的 VALUE_PER）
+// PREP_LAYER_BONDS：(a, x, k) → 动作“加层数”的盟约（vocab.js 的 LAYER_BONDS）
+
+export const PREP_CONDITIONS = {
+  tier(c, x, k) {
+    const o = x.rule.owner;
+    if (o.kind !== 'bond') return false;
+    const b = k.bondInfo(x.ctx, o.bond);
+    return b.active && (Number(b.tier) || 1) >= c.n;
+  },
+  layers(c, x, k) {
+    return (Number(x.ctx.layers(k.bondOf(c.bond, x.rule))) || 0) >= c.n;
+  },
+  active(c, x, k) {
+    return !!k.bondInfo(x.ctx, k.bondOf(c.bond, x.rule)).active;
+  },
+  activeBonds(c, x, k) {
+    return k.activeBonds(x.ctx).length >= c.n;
+  },
+  round(c, x) {
+    return x.ctx.round === c.n;
+  },
+  roundFrom(c, x) {
+    return x.ctx.round >= c.n;
+  },
+  roundEvery(c, x) {
+    return x.ctx.round >= c.from && (x.ctx.round - c.from) % c.n === 0;
+  },
+  chance(c, x) {
+    return x.ctx.rng() < c.p;
+  },
+  isElite(c, x, k) {
+    return k.isElite(x.ctx, x.piece);
+  },
+  equipped(c, x) {
+    return !!(x.piece && Array.isArray(x.piece.items) && x.piece.items.length);
+  },
+  onBoard(c, x, k) {
+    return k.chessOnly(x.ctx.board()).filter((p) => k.matchesWho(c.who, p, x)).length >= c.n;
+  },
+  first(c, x, k) {
+    const key = k.PREFIX + 'first:' + x.rule.id + ':' + c.per + (c.per === 'round' ? ':' + x.ctx.round : '');
+    if (x.ctx.counter(key)) return false;
+    x.ctx.setCounter(key, 1);
+    return true;
+  },
+  sameRow(c, x, k) {
+    const p = x.piece;
+    if (!p || p.row == null) return false;
+    return k.chessOnly(x.ctx.board()).filter((q) => q.row === p.row).length >= c.n;
+  },
+  // 整备区也有效：在选择本次的棋子时处理（内核的 subjects），此处总是满足
+  inBench() {
+    return true;
+  },
+};
+
+export const PREP_WHO = {
+  self(p, x, k) {
+    const o = x.rule.owner;
+    if (o.kind === 'trait') return k.charOf(x.ctx, p) === o.char;
+    if (o.kind === 'bond') return k.bondsOfPiece(x.ctx, p).indexOf(o.bond) >= 0;
+    return true;
+  },
+  members(p, x, k) {
+    const o = x.rule.owner;
+    return o.kind === 'bond' ? k.bondsOfPiece(x.ctx, p).indexOf(o.bond) >= 0 : true;
+  },
+  elite(p, x, k) {
+    return k.isElite(x.ctx, p);
+  },
+  allies() {
+    return true;
+  },
+};
+
+export const PREP_PER = {
+  elite(x, k) {
+    return k.chessOnly(x.ctx.board()).filter((p) => k.isElite(x.ctx, p)).length;
+  },
+  members(x, k) {
+    const o = x.rule.owner;
+    return o.kind === 'bond' ? k.chessOnly(x.ctx.board()).filter((p) => k.bondsOfPiece(x.ctx, p).indexOf(o.bond) >= 0).length : 0;
+  },
+  activeBonds(x, k) {
+    return k.activeBonds(x.ctx).length;
+  },
+  tiers(x, k) {
+    const seen = {};
+    for (const p of k.chessOnly(x.ctx.board())) seen[k.rec(x.ctx, p).tier || 0] = 1;
+    return Object.keys(seen).length;
+  },
+  equipped(x, k) {
+    return k.chessOnly(x.ctx.board()).filter((p) => Array.isArray(p.items) && p.items.length).length;
+  },
+  roundGain(x, k) {
+    return Number(k.roundStats(x.ctx).gainedChess) || 0;
+  },
+  roundRefresh(x, k) {
+    return Number(k.roundStats(x.ctx).refreshes) || 0;
+  },
+  roundSpend(x, k) {
+    return Number(k.roundStats(x.ctx).spent) || 0;
+  },
+  shopLevel(x) {
+    return Number(x.ctx.shopLevel()) || 0;
+  },
+  sellPrice(x) {
+    return x.ev && Number.isFinite(x.ev.gain) ? x.ev.gain : 0;
+  },
+  alive(x, k) {
+    return k.chessOnly(x.ctx.board()).length;
+  },
+};
+
+export const PREP_LAYER_BONDS = {
+  this(a, x) {
+    return x.rule.owner.kind === 'bond' ? [x.rule.owner.bond] : [];
+  },
+  pick(a) {
+    return a.bond || [];
+  },
+  own(a, x, k) {
+    return k.bondsOfPiece(x.ctx, x.piece);
+  },
+  ownActive(a, x, k) {
+    const act = k.activeBonds(x.ctx);
+    return k.bondsOfPiece(x.ctx, x.piece).filter((b) => act.indexOf(b) >= 0);
+  },
+  top(a, x, k) {
+    let best = null;
+    for (const b of k.activeBonds(x.ctx)) if (!best || (Number(x.ctx.layers(b)) || 0) > (Number(x.ctx.layers(best)) || 0)) best = b;
+    return best ? [best] : [];
+  },
+  random(a, x, k) {
+    const act = k.activeBonds(x.ctx);
+    return act.length ? [x.ctx.rng.pick(act)] : [];
+  },
+  allActive(a, x, k) {
+    return k.activeBonds(x.ctx);
+  },
+  neighbors(a, x, k) {
+    const p = x.piece;
+    if (!p || p.row == null) return [];
+    const act = k.activeBonds(x.ctx);
+    const other = x.ctx.pieceAt(p.row, p.col + (a.dir === 'behind' ? -1 : 1));
+    const own = k.bondsOfPiece(x.ctx, p).filter((b) => act.indexOf(b) >= 0);
+    const near = other && other.kind !== 'item' ? k.bondsOfPiece(x.ctx, other).filter((b) => act.indexOf(b) >= 0) : [];
+    return own.concat(near);
+  },
+};

@@ -4,6 +4,8 @@
 import { normalizeRule, flatten } from '../src/core/rules/ir.js';
 import { installRules, edgeTiles } from '../src/core/rules/runtimeBattle.js';
 import { battleHandlersSource } from '../src/core/rules/battle/index.js';
+import { prepHandler } from '../src/core/rules/runtimePrep.js';
+import { prepHandlersSource } from '../src/core/rules/prep/index.js';
 
 /**
  * 与 script.js 相同的方式拼出战斗解释器的源代码，再在没有模块作用域的函数中运行：
@@ -13,6 +15,11 @@ import { battleHandlersSource } from '../src/core/rules/battle/index.js';
 export function compileBattle(rules) {
   const src = `${edgeTiles.toString()}\n${battleHandlersSource(rules)}\n${installRules.toString()}\nreturn installRules;`;
   return new Function(src)();
+}
+
+/** 与 metaScript 相同的方式拼出备战解释器的源代码再运行（见 compileBattle）。 @param {any[]} rules @returns {typeof prepHandler} */
+export function compilePrep(rules) {
+  return new Function(`${prepHandlersSource(rules)}\n${prepHandler.toString()}\nreturn prepHandler;`)();
 }
 
 /** 规则（积木）→ 解释器的平铺规则（与 lower.js 交给通用解释器的格式相同）。 */

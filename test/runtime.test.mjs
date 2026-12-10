@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { installRules } from '../src/core/rules/runtimeBattle.js';
 import { prepHandler } from '../src/core/rules/runtimePrep.js';
-import { flatRules, op, enemy, skill, fakeBattle, calls, fakePrep, compileBattle } from './fake-runtime.mjs';
+import { flatRules, op, enemy, skill, fakeBattle, calls, fakePrep, compileBattle, compilePrep } from './fake-runtime.mjs';
 
 const BAND = { kind: 'band', band: 'x' };
 const near = (a, b) => Math.abs(a - b) < 1e-9;
@@ -318,150 +318,162 @@ test('战斗解释器：敌人陷入状态、元素爆发、造成和受到伤�
 
 // ---- 备战 ------------------------------------------------------------------------------------------------------
 
+/** 备战的每项测试也运行两遍。 */
+const PREP_MODES = [(RULES) => prepHandler(RULES), (RULES) => compilePrep(RULES.prep)(RULES)];
+const bothPrep = (fn) => {
+  for (const handler of PREP_MODES) fn({ handler });
+};
+
 const prepPlayer = (o = {}) => ({ bandId: 'x', bonds: { yan: { active: true, tier: 1, layers: 10 }, kj: { active: false, tier: 0, layers: 0 } }, ...o });
 
-test('备战解释器：只为用到的时机注册处理器；盟约档位和策略决定是否生效', () => {
-  const owner = { kind: 'bond', bond: 'yan', tier: 2 };
-  const h = prepHandler({ prep: flatRules(owner, { when: { t: 'roundStart' }, do: [{ t: 'funds', value: { n: 2 } }] }) });
-  assert.deepEqual(Object.keys(h), ['onRoundStart']);
-  const low = fakePrep(prepPlayer());
-  h.onRoundStart(low, {});
-  assert.deepEqual(low.log, []);
-  const high = fakePrep(prepPlayer({ bonds: { yan: { active: true, tier: 2 } } }));
-  h.onRoundStart(high, {});
-  assert.deepEqual(high.log, [['funds', 2]]);
-  const band = prepHandler({ prep: flatRules(BAND, { when: { t: 'prepEnd' }, do: [{ t: 'freeRefresh', value: { n: 1 } }] }) });
-  const other = fakePrep(prepPlayer({ bandId: 'y' }));
-  band.onPrepEnd(other, {});
-  assert.deepEqual(other.log, []);
-});
+test('备战解释器：只为用到的时机注册处理器；盟约档位和策略决定是否生效', () =>
+  bothPrep(({ handler }) => {
+    const owner = { kind: 'bond', bond: 'yan', tier: 2 };
+    const h = handler({ prep: flatRules(owner, { when: { t: 'roundStart' }, do: [{ t: 'funds', value: { n: 2 } }] }) });
+    assert.deepEqual(Object.keys(h), ['onRoundStart']);
+    const low = fakePrep(prepPlayer());
+    h.onRoundStart(low, {});
+    assert.deepEqual(low.log, []);
+    const high = fakePrep(prepPlayer({ bonds: { yan: { active: true, tier: 2 } } }));
+    h.onRoundStart(high, {});
+    assert.deepEqual(high.log, [['funds', 2]]);
+    const band = handler({ prep: flatRules(BAND, { when: { t: 'prepEnd' }, do: [{ t: 'freeRefresh', value: { n: 1 } }] }) });
+    const other = fakePrep(prepPlayer({ bandId: 'y' }));
+    band.onPrepEnd(other, {});
+    assert.deepEqual(other.log, []);
+  }));
 
-test('备战解释器：数值和条件（层数、本回合统计、回合、第一次、同一行、场上人数）', () => {
-  const rule = (id, conds, value = { n: 1 }) => ({ id, when: { t: 'roundStart' }, if: conds, do: [{ t: 'funds', value }] });
-  const h = prepHandler({
-    prep: flatRules(
-      BAND,
-      rule('layer', [], { n: 1, layer: { add: 1, every: 5, bond: 'yan' } }),
-      rule('spend', [], { n: 0, per: { add: 1, what: 'roundSpend', every: 3 } }),
-      rule('round', [{ t: 'round', n: 4 }], { n: 10 }),
-      rule('from', [{ t: 'roundFrom', n: 5 }], { n: 20 }),
-      rule('every', [{ t: 'roundEvery', n: 2, from: 2 }], { n: 30 }),
-      rule('first', [{ t: 'first', per: 'round' }], { n: 40 }),
-      rule('board', [{ t: 'onBoard', who: 'allies', n: 2 }], { n: 50 }),
-      rule('active', [{ t: 'active', bond: 'kj' }], { n: 60 }),
-    ),
-  });
-  const ctx = fakePrep(prepPlayer({ round: 4, roundStats: { spent: 7 }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }] }));
-  h.onRoundStart(ctx, {});
-  h.onRoundStart(ctx, {});
-  assert.deepEqual(ctx.log.map((x) => x[1]), [3, 2, 10, 30, 40, 50, 3, 2, 10, 30, 50], '第一次：每回合一次');
-});
+test('备战解释器：数值和条件（层数、本回合统计、回合、第一次、同一行、场上人数）', () =>
+  bothPrep(({ handler }) => {
+    const rule = (id, conds, value = { n: 1 }) => ({ id, when: { t: 'roundStart' }, if: conds, do: [{ t: 'funds', value }] });
+    const h = handler({
+      prep: flatRules(
+        BAND,
+        rule('layer', [], { n: 1, layer: { add: 1, every: 5, bond: 'yan' } }),
+        rule('spend', [], { n: 0, per: { add: 1, what: 'roundSpend', every: 3 } }),
+        rule('round', [{ t: 'round', n: 4 }], { n: 10 }),
+        rule('from', [{ t: 'roundFrom', n: 5 }], { n: 20 }),
+        rule('every', [{ t: 'roundEvery', n: 2, from: 2 }], { n: 30 }),
+        rule('first', [{ t: 'first', per: 'round' }], { n: 40 }),
+        rule('board', [{ t: 'onBoard', who: 'allies', n: 2 }], { n: 50 }),
+        rule('active', [{ t: 'active', bond: 'kj' }], { n: 60 }),
+      ),
+    });
+    const ctx = fakePrep(prepPlayer({ round: 4, roundStats: { spent: 7 }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }] }));
+    h.onRoundStart(ctx, {});
+    h.onRoundStart(ctx, {});
+    assert.deepEqual(ctx.log.map((x) => x[1]), [3, 2, 10, 30, 40, 50, 3, 2, 10, 30, 50], '第一次：每回合一次');
+  }));
 
-test('备战解释器：加层数的对象（本盟约、指定、自身所属、自身已激活、最多、随机、所有已激活、相邻）', () => {
-  const chess = { a: { charId: 'c1', bonds: ['yan', 'kj'] }, b: { charId: 'c2', bonds: ['zz'] } };
-  const which = (w, extra = {}) => ({ id: w, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: w, value: { n: 1 }, needActive: 'yes', ...extra }] });
-  const trait = { kind: 'trait', char: 'c1' };
-  const h = prepHandler({
-    prep: flatRules(trait, which('pick', { bond: ['kj'], needActive: 'no' }), which('own'), which('ownActive'), which('top'), which('random'), which('allActive'), which('neighbors', { dir: 'front' })),
-  });
-  const ctx = fakePrep(prepPlayer({ bonds: { yan: { active: true, layers: 10 }, zz: { active: true, layers: 20 }, kj: { active: false } }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }] }), chess);
-  h.onPrepEnd(ctx, {});
-  assert.deepEqual(ctx.log, [
-    ['layers', 'kj', 1, false], ['layers', 'yan', 1, true], ['layers', 'kj', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
-    ['layers', 'yan', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
-  ]);
-  const bond = prepHandler({ prep: flatRules({ kind: 'bond', bond: 'yan', tier: 1 }, which('this')) });
-  const c2 = fakePrep(prepPlayer());
-  bond.onPrepEnd(c2, {});
-  assert.deepEqual(c2.log, [['layers', 'yan', 1, true]]);
-});
+test('备战解释器：加层数的对象（本盟约、指定、自身所属、自身已激活、最多、随机、所有已激活、相邻）', () =>
+  bothPrep(({ handler }) => {
+    const chess = { a: { charId: 'c1', bonds: ['yan', 'kj'] }, b: { charId: 'c2', bonds: ['zz'] } };
+    const which = (w, extra = {}) => ({ id: w, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: w, value: { n: 1 }, needActive: 'yes', ...extra }] });
+    const trait = { kind: 'trait', char: 'c1' };
+    const h = handler({
+      prep: flatRules(trait, which('pick', { bond: ['kj'], needActive: 'no' }), which('own'), which('ownActive'), which('top'), which('random'), which('allActive'), which('neighbors', { dir: 'front' })),
+    });
+    const ctx = fakePrep(prepPlayer({ bonds: { yan: { active: true, layers: 10 }, zz: { active: true, layers: 20 }, kj: { active: false } }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }] }), chess);
+    h.onPrepEnd(ctx, {});
+    assert.deepEqual(ctx.log, [
+      ['layers', 'kj', 1, false], ['layers', 'yan', 1, true], ['layers', 'kj', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
+      ['layers', 'yan', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
+    ]);
+    const bond = handler({ prep: flatRules({ kind: 'bond', bond: 'yan', tier: 1 }, which('this')) });
+    const c2 = fakePrep(prepPlayer());
+    bond.onPrepEnd(c2, {});
+    assert.deepEqual(c2.log, [['layers', 'yan', 1, true]]);
+  }));
 
-test('备战解释器：动作调用原版接口（资金、暂存资金、收入、装备、干员、刷新、部署人数、激活人数、晋升、触发获得时、售出价格）', () => {
-  const trait = { kind: 'trait', char: 'c1' };
-  const chess = { a: { charId: 'c1', bonds: ['yan'], tier: 3 }, b: { charId: 'c2' } };
-  const on = (t, a) => ({ id: a.t, when: { t, who: 'self' }, do: [a] });
-  const h = prepHandler({
-    prep: flatRules(
-      trait,
-      on('gain', { t: 'funds', value: { n: 2 } }),
-      on('gain', { t: 'nextFunds', value: { n: 1 } }),
-      on('gain', { t: 'item', item: 'it', count: { n: 2 } }),
-      on('gain', { t: 'randomItem', count: { n: 1 } }),
-      on('gain', { t: 'chess', chess: 'ch' }),
-      on('gain', { t: 'randomChess', bond: 'yan', tier: 'same' }),
-      on('gain', { t: 'freeRefresh', value: { n: 1 } }),
-      on('gain', { t: 'deployCap', value: { n: 1 } }),
-      on('gain', { t: 'extraCount', bond: 'yan', value: { n: 1 } }),
-      on('gain', { t: 'promote', who: 'self' }),
-      on('gain', { t: 'triggerGain', who: 'front' }),
-      on('sold', { t: 'sellPrice', value: { n: 2 }, set: 'add' }),
-    ),
-  });
-  const piece = { uid: 1, id: 'a', row: 0, col: 0 };
-  const ctx = fakePrep(prepPlayer({ board: [piece, { uid: 2, id: 'b', row: 0, col: 1 }] }), chess);
-  h.onGain(ctx, { piece });
-  h.onGain(ctx, { piece: { uid: 3, id: 'b' } });
-  h.onGain(ctx, { piece, kind: 'item' });
-  assert.deepEqual(ctx.log, [
-    ['funds', 2], ['nextFunds', 1], ['item', 'it'], ['item', 'it'], ['item', 'item@3'], ['chess', 'ch'], ['chess', 'chess:yan::3'],
-    ['freeRefresh', 1], ['deployCap', 1], ['extraCount', 'yan', 1], ['promote', 1], ['trigger', 2, 'SERVER_GAIN'],
-  ]);
-  const ev = { piece, gain: 3 };
-  h.onSold(ctx, ev);
-  assert.equal(ev.gain, 5);
-  const income = prepHandler({ prep: flatRules(BAND, { when: { t: 'income' }, do: [{ t: 'setIncome', value: { n: 0 } }] }) });
-  const ie = { income: 5 };
-  income.onIncome(fakePrep(prepPlayer()), ie);
-  assert.equal(ie.income, 0);
-});
+test('备战解释器：动作调用原版接口（资金、暂存资金、收入、装备、干员、刷新、部署人数、激活人数、晋升、触发获得时、售出价格）', () =>
+  bothPrep(({ handler }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const chess = { a: { charId: 'c1', bonds: ['yan'], tier: 3 }, b: { charId: 'c2' } };
+    const on = (t, a) => ({ id: a.t, when: { t, who: 'self' }, do: [a] });
+    const h = handler({
+      prep: flatRules(
+        trait,
+        on('gain', { t: 'funds', value: { n: 2 } }),
+        on('gain', { t: 'nextFunds', value: { n: 1 } }),
+        on('gain', { t: 'item', item: 'it', count: { n: 2 } }),
+        on('gain', { t: 'randomItem', count: { n: 1 } }),
+        on('gain', { t: 'chess', chess: 'ch' }),
+        on('gain', { t: 'randomChess', bond: 'yan', tier: 'same' }),
+        on('gain', { t: 'freeRefresh', value: { n: 1 } }),
+        on('gain', { t: 'deployCap', value: { n: 1 } }),
+        on('gain', { t: 'extraCount', bond: 'yan', value: { n: 1 } }),
+        on('gain', { t: 'promote', who: 'self' }),
+        on('gain', { t: 'triggerGain', who: 'front' }),
+        on('sold', { t: 'sellPrice', value: { n: 2 }, set: 'add' }),
+      ),
+    });
+    const piece = { uid: 1, id: 'a', row: 0, col: 0 };
+    const ctx = fakePrep(prepPlayer({ board: [piece, { uid: 2, id: 'b', row: 0, col: 1 }] }), chess);
+    h.onGain(ctx, { piece });
+    h.onGain(ctx, { piece: { uid: 3, id: 'b' } });
+    h.onGain(ctx, { piece, kind: 'item' });
+    assert.deepEqual(ctx.log, [
+      ['funds', 2], ['nextFunds', 1], ['item', 'it'], ['item', 'it'], ['item', 'item@3'], ['chess', 'ch'], ['chess', 'chess:yan::3'],
+      ['freeRefresh', 1], ['deployCap', 1], ['extraCount', 'yan', 1], ['promote', 1], ['trigger', 2, 'SERVER_GAIN'],
+    ]);
+    const ev = { piece, gain: 3 };
+    h.onSold(ctx, ev);
+    assert.equal(ev.gain, 5);
+    const income = handler({ prep: flatRules(BAND, { when: { t: 'income' }, do: [{ t: 'setIncome', value: { n: 0 } }] }) });
+    const ie = { income: 5 };
+    income.onIncome(fakePrep(prepPlayer()), ie);
+    assert.equal(ie.income, 0);
+  }));
 
-test('备战解释器：每花费N资金、每叠加N层、首次达到N层、每回合次数、特质在整备区也有效', () => {
-  const h = prepHandler({
-    prep: flatRules(
-      BAND,
-      { id: 's', when: { t: 'spend', n: 5 }, do: [{ t: 'funds', value: { n: 1 } }] },
-      { id: 'e', when: { t: 'layersEvery', bond: 'yan', n: 10 }, do: [{ t: 'funds', value: { n: 2 } }] },
-      { id: 'r', when: { t: 'layersReach', bond: 'yan', n: 50 }, do: [{ t: 'funds', value: { n: 3 } }] },
-      { id: 'l', when: { t: 'refresh' }, do: [{ t: 'funds', value: { n: 4 } }], limit: { perRound: 2 } },
-    ),
-  });
-  const ctx = fakePrep(prepPlayer());
-  h.onSpend(ctx, { amount: 3 });
-  h.onSpend(ctx, { amount: 8 });
-  h.onLayers(ctx, { bondId: 'yan', from: 5, to: 32 });
-  h.onLayers(ctx, { bondId: 'yan', from: 45, to: 55 });
-  h.onLayers(ctx, { bondId: 'yan', from: 55, to: 60 });
-  h.onLayers(ctx, { bondId: 'kj', from: 0, to: 100 });
-  for (let i = 0; i < 3; i++) h.onRefresh(ctx, {});
-  assert.deepEqual(ctx.log.map((x) => x[1]), [1, 1, 2, 2, 2, 2, 3, 2, 4, 4]);
+test('备战解释器：每花费N资金、每叠加N层、首次达到N层、每回合次数、特质在整备区也有效', () =>
+  bothPrep(({ handler }) => {
+    const h = handler({
+      prep: flatRules(
+        BAND,
+        { id: 's', when: { t: 'spend', n: 5 }, do: [{ t: 'funds', value: { n: 1 } }] },
+        { id: 'e', when: { t: 'layersEvery', bond: 'yan', n: 10 }, do: [{ t: 'funds', value: { n: 2 } }] },
+        { id: 'r', when: { t: 'layersReach', bond: 'yan', n: 50 }, do: [{ t: 'funds', value: { n: 3 } }] },
+        { id: 'l', when: { t: 'refresh' }, do: [{ t: 'funds', value: { n: 4 } }], limit: { perRound: 2 } },
+      ),
+    });
+    const ctx = fakePrep(prepPlayer());
+    h.onSpend(ctx, { amount: 3 });
+    h.onSpend(ctx, { amount: 8 });
+    h.onLayers(ctx, { bondId: 'yan', from: 5, to: 32 });
+    h.onLayers(ctx, { bondId: 'yan', from: 45, to: 55 });
+    h.onLayers(ctx, { bondId: 'yan', from: 55, to: 60 });
+    h.onLayers(ctx, { bondId: 'kj', from: 0, to: 100 });
+    for (let i = 0; i < 3; i++) h.onRefresh(ctx, {});
+    assert.deepEqual(ctx.log.map((x) => x[1]), [1, 1, 2, 2, 2, 2, 3, 2, 4, 4]);
 
-  const trait = { kind: 'trait', char: 'c1' };
-  const t = prepHandler({ prep: flatRules(trait, { when: { t: 'prepEnd' }, if: [{ t: 'inBench' }], do: [{ t: 'funds', value: { n: 1 } }] }, { when: { t: 'prepStart' }, do: [{ t: 'funds', value: { n: 9 } }] }) });
-  const pc = fakePrep(prepPlayer({ board: [{ uid: 1, id: 'a', row: 0, col: 0 }], hand: [{ uid: 2, id: 'a' }, { uid: 3, id: 'b' }] }), { a: { charId: 'c1' }, b: { charId: 'c2' } });
-  t.onPrepEnd(pc, {});
-  t.onPrepStart(pc, {});
-  assert.deepEqual(pc.log, [['funds', 1], ['funds', 1], ['funds', 9]], '整备区的也算；没有“整备区也有效”时只算场上的');
-});
+    const trait = { kind: 'trait', char: 'c1' };
+    const t = handler({ prep: flatRules(trait, { when: { t: 'prepEnd' }, if: [{ t: 'inBench' }], do: [{ t: 'funds', value: { n: 1 } }] }, { when: { t: 'prepStart' }, do: [{ t: 'funds', value: { n: 9 } }] }) });
+    const pc = fakePrep(prepPlayer({ board: [{ uid: 1, id: 'a', row: 0, col: 0 }], hand: [{ uid: 2, id: 'a' }, { uid: 3, id: 'b' }] }), { a: { charId: 'c1' }, b: { charId: 'c2' } });
+    t.onPrepEnd(pc, {});
+    t.onPrepStart(pc, {});
+    assert.deepEqual(pc.log, [['funds', 1], ['funds', 1], ['funds', 9]], '整备区的也算；没有“整备区也有效”时只算场上的');
+  }));
 
-test('备战解释器：购买价格只读不改计数，按对象和条件改价或定价', () => {
-  const owner = { kind: 'bond', bond: 'yan', tier: 1 };
-  const h = prepHandler({
-    prep: flatRules(
-      owner,
-      { id: 'm', when: { t: 'gain', who: 'self' }, do: [{ t: 'price', who: 'members', value: { n: -1 }, set: 'add' }] },
-      { id: 'f', when: { t: 'gain', who: 'self' }, if: [{ t: 'first', per: 'round' }], do: [{ t: 'price', who: 'elite', value: { n: 1 }, set: 'set' }] },
-    ),
-  });
-  assert.ok(h.onPrice);
-  const ctx = fakePrep(prepPlayer(), { a: { bonds: ['yan'], isGolden: true }, b: { bonds: [] } });
-  h.onGain?.(ctx, { piece: { uid: 1, id: 'a' } });
-  assert.deepEqual(ctx.log, [], '价格只在 onPrice 中计算');
-  h.onPrice(ctx, { kind: 'chess', id: 'a' });
-  h.onPrice(ctx, { kind: 'chess', id: 'a' });
-  h.onPrice(ctx, { kind: 'chess', id: 'b' });
-  h.onPrice(ctx, { kind: 'item', id: 'a' });
-  assert.deepEqual(ctx.log, [['price', -1], ['setPrice', 1], ['price', -1], ['setPrice', 1]]);
-});
+test('备战解释器：购买价格只读不改计数，按对象和条件改价或定价', () =>
+  bothPrep(({ handler }) => {
+    const owner = { kind: 'bond', bond: 'yan', tier: 1 };
+    const h = handler({
+      prep: flatRules(
+        owner,
+        { id: 'm', when: { t: 'gain', who: 'self' }, do: [{ t: 'price', who: 'members', value: { n: -1 }, set: 'add' }] },
+        { id: 'f', when: { t: 'gain', who: 'self' }, if: [{ t: 'first', per: 'round' }], do: [{ t: 'price', who: 'elite', value: { n: 1 }, set: 'set' }] },
+      ),
+    });
+    assert.ok(h.onPrice);
+    const ctx = fakePrep(prepPlayer(), { a: { bonds: ['yan'], isGolden: true }, b: { bonds: [] } });
+    h.onGain?.(ctx, { piece: { uid: 1, id: 'a' } });
+    assert.deepEqual(ctx.log, [], '价格只在 onPrice 中计算');
+    h.onPrice(ctx, { kind: 'chess', id: 'a' });
+    h.onPrice(ctx, { kind: 'chess', id: 'a' });
+    h.onPrice(ctx, { kind: 'chess', id: 'b' });
+    h.onPrice(ctx, { kind: 'item', id: 'a' });
+    assert.deepEqual(ctx.log, [['price', -1], ['setPrice', 1], ['price', -1], ['setPrice', 1]]);
+  }));
 
 test('词表与战斗处理器表一致：run 含 script 的战斗积木都有处理器，处理器都对应词表中的积木', async () => {
   const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER } = await import('../src/core/rules/vocab.js');
@@ -478,4 +490,25 @@ test('词表与战斗处理器表一致：run 含 script 的战斗积木都有�
   for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
   for (const k of Object.keys(H.who)) assert.ok(WHO[k], `对象 ${k}`);
   for (const k of Object.keys(H.per)) assert.ok(VALUE_PER[k], `数量 ${k}`);
+});
+
+test('词表与备战处理器表一致：run 含 script 的备战积木都有处理器，处理器都对应词表中的积木', async () => {
+  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER, LAYER_BONDS } = await import('../src/core/rules/vocab.js');
+  const { PREP_HANDLERS } = await import('../src/core/rules/prep/index.js');
+  const H = PREP_HANDLERS;
+  const script = (def) => def.run.includes('script');
+  const prepSide = (def) => def.side === 'prep' || def.side === 'both';
+  for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'prep') assert.equal(k in H.act, script(def), `动作 ${k}`);
+  for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'prep') assert.equal(k in H.trig, script(def), `触发 ${k}`);
+  for (const [k, def] of Object.entries(CONDITIONS)) if (prepSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
+  for (const k of Object.keys(LAYER_BONDS)) assert.ok(H.layerBonds[k], `加层数的盟约 ${k}`);
+  for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
+  for (const k of Object.keys(H.actHook)) assert.ok(H.act[k], `动作 ${k}`);
+  for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
+  for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
+  for (const k of Object.keys(H.who)) assert.ok(WHO[k], `对象 ${k}`);
+  for (const k of Object.keys(H.per)) assert.ok(VALUE_PER[k], `数量 ${k}`);
+  // 每种数量至少有一边能算
+  const { BATTLE_HANDLERS } = await import('../src/core/rules/battle/index.js');
+  for (const k of Object.keys(VALUE_PER)) assert.ok(H.per[k] || BATTLE_HANDLERS.per[k], `数量 ${k}`);
 });

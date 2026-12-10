@@ -16,6 +16,7 @@ import { PIERCE_GRID } from './summons.js';
 import { installRules, edgeTiles } from './rules/runtimeBattle.js';
 import { battleHandlersSource } from './rules/battle/index.js';
 import { prepHandler } from './rules/runtimePrep.js';
+import { prepHandlersSource } from './rules/prep/index.js';
 
 /**
  * @typedef {{ bond: string, tier: number, core?: boolean, token: string, count: number, ranged: boolean,
@@ -353,6 +354,8 @@ const RULES = ${data};
 export default function setup(sp) {
   sp.meta.register(${JSON.stringify(`global:${pluginId}`)}, prepHandler(RULES));
 }
+
+${prepHandlersSource(prep)}
 
 ${prepHandler.toString()}
 `;

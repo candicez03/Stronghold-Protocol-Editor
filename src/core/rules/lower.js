@@ -9,15 +9,17 @@ import { flatten, actionText, triggerText } from './ir.js';
 import { ACTIONS, TRIGGERS } from './vocab.js';
 import { flatToBondEffect, ruleToTraitEffect } from './presets.js';
 import { BATTLE_ACTIONS } from './battle/actions.js';
+import { PREP_ACTIONS } from './prep/actions.js';
+import { PREP_TRIGGERS } from './prep/triggers.js';
 
-/** 通用解释器可识别的动作（战斗 / 备战）：战斗的即处理器表的键。 */
+/** 通用解释器可识别的动作（战斗 / 备战）：即处理器表的键。 */
 const GENERIC = {
   battle: new Set(Object.keys(BATTLE_ACTIONS)),
-  prep: new Set(['funds', 'nextFunds', 'setIncome', 'layers', 'item', 'randomItem', 'chess', 'randomChess', 'freeRefresh', 'price', 'sellPrice', 'deployCap', 'extraCount', 'promote', 'triggerGain']),
+  prep: new Set(Object.keys(PREP_ACTIONS)),
 };
 
-/** 备战通用解释器支持的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子中没有“放上场”）。 */
-const GENERIC_PREP_TRIGGERS = new Set(['roundStart', 'income', 'prepStart', 'prepEnd', 'gain', 'sold', 'buy', 'refresh', 'levelUp', 'merge', 'spend', 'battleEnd', 'layersEvery', 'layersReach']);
+/** 备战通用解释器支持的触发：即处理器表的键（原版的 meta 钩子中没有“放上场”）。 */
+const GENERIC_PREP_TRIGGERS = new Set(Object.keys(PREP_TRIGGERS));
 
 const flatId = (f, i) => (i ? `${f.id}.${i}` : f.id);
 

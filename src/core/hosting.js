@@ -1,14 +1,14 @@
-// 开房：入口的说明、按房主和朋友的位置推荐入口、分享卡片的文字。浏览器和服务端共用，没有副作用。
-// 推荐表来自 docs/DESIGN.md §7.2，都是经验判断，还没有逐个地区实测。
+// 开房：入口说明、按房主和朋友的位置推荐入口、分享卡片的文字。浏览器和服务端共用，没有副作用。
+// 推荐表来自 docs/DESIGN.md §7.2，均为经验判断，尚未逐个地区实测。
 
-/** 房主在哪。 */
+/** 房主所在地区。 */
 export const HOST_PLACES = Object.freeze({ cn: '中国大陆', abroad: '海外（含港澳台）' });
-/** 朋友在哪（可多选）。 */
+/** 朋友所在地区（可多选）。 */
 export const FRIEND_PLACES = Object.freeze({ lan: '和我连着同一个 Wi-Fi / 同一个局域网', cn: '在中国大陆', abroad: '在海外（含港澳台）' });
 
 /**
- * 每种入口：要不要注册、实名、花钱，大致能服务哪些朋友。
- * reach 的值：good 一般没问题；maybe 能用但可能慢或不稳；no 基本不行。
+ * 每种入口：是否需要注册、实名、付费，大致适合哪些朋友。
+ * reach 的值：good 一般没有问题；maybe 可用但可能较慢或不稳定；no 基本不可用。
  */
 export const ENTRANCES = Object.freeze({
   lan: {
@@ -40,11 +40,11 @@ export const ENTRANCES = Object.freeze({
   },
 });
 
-/** 大陆常用的时区。只看本机设置，不联网。 */
+/** 国内常用的时区。只读取本机设置，不联网。 */
 const CN_ZONES = new Set(['Asia/Shanghai', 'Asia/Chongqing', 'Asia/Chungking', 'Asia/Harbin', 'Asia/Urumqi', 'Asia/Kashgar', 'PRC']);
 
 /**
- * 按电脑的时区猜房主在哪（只是默认值，房主可以改）。
+ * 按电脑的时区推测房主所在地区（仅作为默认值，房主可以修改）。
  * @param {string} [zone]
  * @returns {'cn'|'abroad'}
  */
@@ -53,11 +53,11 @@ export function guessHostPlace(zone) {
 }
 
 /**
- * 推荐开哪些入口。
+ * 推荐开启的入口。
  * @param {'cn'|'abroad'} host
  * @param {Array<'lan'|'cn'|'abroad'>} friends
  * @returns {{ entrance: keyof typeof ENTRANCES, for: string[], reasons: { who: string, text: string }[], primary: boolean }[]}
- *   reasons：给每类朋友的理由（who 是 lan / cn / abroad）
+ *   reasons：针对每类朋友的理由（who 为 lan / cn / abroad）
  */
 export function recommend(host, friends) {
   const want = new Set(friends);
@@ -93,20 +93,20 @@ export function recommend(host, friends) {
 }
 const ORDER = ['lan', 'cloudflare', 'frp'];
 
-/** 朋友地区的短名字。 */
+/** 朋友地区的简称。 */
 export const WHO = Object.freeze({ lan: '同一个 Wi-Fi', cn: '大陆', abroad: '海外' });
 
 /**
  * 分享卡片：一段可以直接贴到微信、QQ、Discord 的文字。
- * @param {{ entrance: string, urls: string[], for?: string[] }[]} open 已经开好的入口和链接
+ * @param {{ entrance: string, urls: string[], for?: string[] }[]} open 已开启的入口和链接
  * @param {{ title?: string }} [o]
  */
-/** 房客页（看工程、提建议）的地址：游戏链接后面加 /editor/。 */
+/** 房客页（查看工程、提交建议）的地址：游戏链接后加 /editor/。 */
 export function guestUrl(url) {
   return `${String(url).replace(/\/+$/, '')}/editor/`;
 }
 
-/** guests：房主打开了“让朋友提建议”，分享文字里带上房客页的地址。 */
+/** guests：房主开启了“让朋友提建议”时，分享文字中带上房客页的地址。 */
 export function shareText(open, { title = '来打卫戍协议', guests = false } = {}) {
   const lines = [`${title}！用浏览器打开下面的链接即可进入房间，无需安装任何软件：`];
   for (const e of open) {
@@ -124,7 +124,7 @@ export function shareText(open, { title = '来打卫戍协议', guests = false }
   return lines.join('\n');
 }
 
-/** frp 设置的检查。返回出错的字段和说明，没问题时是空数组。 */
+/** 检查 frp 设置。返回出错的字段和说明，没有问题时为空数组。 */
 export function checkFrp(s) {
   const problems = [];
   const host = String(s?.serverAddr ?? '').trim();

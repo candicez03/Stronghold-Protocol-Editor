@@ -1,4 +1,4 @@
-// “自动试一下”：试什么、结果怎么说（不跑原版；在原版里实际跑见 integration.test.mjs）
+// “自动试一下”：试什么、结果如何描述（不运行原版；在原版中的实际运行见 integration.test.mjs）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { planTrial, explainBattle, explainPrep, TRIAL_LIMITS } from '../src/core/trial.js';
@@ -32,7 +32,7 @@ test('试什么：盟约每一档和没激活比，策略选和不选比，特�
   const np = plan.preps.find((s) => s.key === 'newbond|b1');
   assert.deepEqual(np.variants.map((v) => v.label), ['没有成员上场', '第 1 档（1 名上场）']);
   assert.ok(plan.skipped.some((s) => /第 2 档要 3 名成员/.test(s)));
-  // 官方盟约：成员按官方表找（金色的不算）
+  // 官方盟约：成员按官方表查找（不计金色棋子）
   assert.deepEqual(plan.battles.find((s) => s.key === 'addon|offB').units, ['c1', 'c2']);
   // 策略只有备战
   assert.equal(plan.battles.some((s) => s.key === 'band|b1'), false);
@@ -40,7 +40,7 @@ test('试什么：盟约每一档和没激活比，策略选和不选比，特�
   // 特质：获得时
   assert.equal(plan.preps.find((s) => s.key === 'trait|char_c').variants[1].gain, 'c3');
   assert.ok(plan.skipped.some((s) => /char_zz.*商店中没有/.test(s)));
-  // 太多时少试几样并说明
+  // 过多时减少试玩项目并说明
   const many = { pluginId: 'x', bandAddons: Array.from({ length: 20 }, (_, i) => ({ band: 'b1', rules: [{ id: 'q', when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: { n: 1 } }] }] })) };
   const big = planTrial(many, tables);
   assert.ok(big.battles.reduce((n, s) => n + s.variants.length, 0) <= TRIAL_LIMITS.battles);

@@ -9,7 +9,7 @@ import { createEditor } from '../src/server/app.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 
-/** 和测试数据对应的认名资料。 */
+/** 与测试数据对应的认名资料。 */
 const CTX = {
   bonds: [{ id: 'testShip', name: '测试盟约', thresholds: [3, 6] }],
   bands: [{ id: 'band_demo', name: '测试策略' }],
@@ -98,7 +98,7 @@ test('计划：开始后建草稿、生成待办，做完的自动打勾', () =>
   const helpers = { rosterUsed: () => false, addonUsed: () => false };
   const withPlan = { ...project, plan: { stage: 'todo', todos } };
   let status = todoStatus(withPlan, helpers);
-  // 甲 + 丙丁（自选最多算 4 人）= 3 人，不到 6 人档
+  // 甲 + 丙丁（自选最多计 4 人）= 3 人，未达到 6 人档
   assert.equal(status.find((t) => t.kind === 'bond.members').finished, false);
   assert.equal(status.find((t) => t.kind === 'bond.effects').finished, false);
   const done = {
@@ -154,7 +154,7 @@ test('新建向导接口：新工程先问想做什么，开始后有待办', as
     assert.equal(r.body.state.project.plan.stage, 'todo');
     r = await call('POST', 'plan/clear');
     assert.equal(r.body.state.project.plan, null);
-    // 没有待办时跳过向导，计划直接清掉
+    // 没有待办时跳过向导，计划直接清除
     await call('POST', 'plan/ask');
     r = await call('POST', 'plan/skip');
     assert.equal(r.body.state.project.plan, null);

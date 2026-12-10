@@ -1,18 +1,18 @@
-// 房间网关：朋友从各个入口（局域网、Cloudflare 隧道、frp）进来，都先到这里，再转发给本机的原版游戏服务器。
+// 房间网关：朋友从各个入口（局域网、Cloudflare 隧道、frp）进入时都先到达此处，再转发给本机的原版游戏服务器。
 //
-// - 每个入口一个监听端口，所以知道请求从哪个入口来，能分别统计流量。
-// - 只放行原版对外的部分：GET / HEAD 和 WebSocket。原版的插件工作室（/studio）一律 404：
-//   原版默认对局域网开放工作室，而房主不一定想让朋友改自己的插件。
-// - 朋友的真实地址写进 X-Forwarded-For，原版按它做每个地址的连接限制（原版只信任本机发来的转发头）。
-//   朋友自己带来的转发头全部删掉，免得伪造地址绕过限制：
-//     局域网：对方的地址就是连进来的地址；
-//     Cloudflare：cloudflared 在本机，地址取 Cloudflare 写的 CF-Connecting-IP（Cloudflare 会覆盖访客自己写的）；
-//     frp：frpc 在本机，用 PROXY 协议（v1）在连接开头告诉我们访客地址。
-// - 游戏没开时回一个说明页，而不是让浏览器报连不上。
+// - 每个入口使用一个监听端口，因此可以区分请求来自哪个入口，并分别统计流量。
+// - 只放行原版对外的部分：GET / HEAD 和 WebSocket。原版的插件工作室（/studio）一律返回 404：
+//   原版默认对局域网开放工作室，而房主不一定希望朋友修改自己的插件。
+// - 朋友的真实地址写入 X-Forwarded-For，原版据此对每个地址做连接限制（原版只信任本机发来的转发头）。
+//   朋友自带的转发头全部删除，防止伪造地址绕过限制：
+//     局域网：对方地址即连接的来源地址；
+//     Cloudflare：cloudflared 在本机运行，地址取 Cloudflare 写入的 CF-Connecting-IP（Cloudflare 会覆盖访客自己写的值）；
+//     frp：frpc 在本机运行，用 PROXY 协议（v1）在连接开头告知访客地址。
+// - 游戏未启动时返回说明页，而不是让浏览器报告无法连接。
 import http from 'node:http';
 import net from 'node:net';
 
-/** 原版承认的各种“客户端地址”头（server/studio/gate.js FORWARD_HEADERS），转发前都删掉。 */
+/** 原版认可的各种“客户端地址”头（server/studio/gate.js FORWARD_HEADERS），转发前全部删除。 */
 const FORWARD_HEADERS = ['x-forwarded-for', 'x-real-ip', 'cf-connecting-ip', 'true-client-ip', 'x-client-ip', 'x-cluster-client-ip', 'fastly-client-ip', 'forwarded', 'x-forwarded-proto', 'x-forwarded-host'];
 const HOP_HEADERS = ['connection', 'keep-alive', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade', 'proxy-authorization'];
 
@@ -20,7 +20,7 @@ const HOP_HEADERS = ['connection', 'keep-alive', 'proxy-connection', 'te', 'trai
 export const CATEGORIES = Object.freeze({ assets: '美术和音频', local: '本地提取的素材', data: '游戏数据和代码', ws: '对局通信' });
 
 /**
- * 这个路径算哪一类流量。
+ * 该路径所属的流量类别。
  * @param {string} pathname
  * @returns {'assets'|'local'|'data'}
  */
@@ -31,11 +31,11 @@ export function categoryOf(pathname) {
 }
 
 /**
- * 朋友能不能访问这个路径。原版的工作室（/studio）不对朋友开放；斜杠、编码、大小写的各种写法都算。
- * @param {string} rawUrl 请求行里的 URL
+ * 朋友能否访问该路径。原版的工作室（/studio）不对朋友开放；斜杠、编码、大小写的各种写法都包括在内。
+ * @param {string} rawUrl 请求行中的 URL
  */
 export function blockedPath(rawUrl) {
-  // 只接受以 / 开头的普通写法；http://host/studio 这种代理写法原版也可能认，一律拒绝
+  // 只接受以 / 开头的普通写法；http://host/studio 这类代理写法原版也可能识别，一律拒绝
   if (!String(rawUrl).startsWith('/')) return true;
   const pathPart = String(rawUrl).split(/[?#]/)[0];
   let decoded;
@@ -61,9 +61,9 @@ export function cleanIp(ip) {
 }
 
 /**
- * 解析 PROXY 协议 v1 的头一行（frpc 的 transport.proxyProtocolVersion = "v1"）。
+ * 解析 PROXY 协议 v1 的首行（frpc 的 transport.proxyProtocolVersion = "v1"）。
  * @param {string} line 不含 \r\n
- * @returns {string | null} 访客地址；UNKNOWN 时是 ''；格式不对时 null
+ * @returns {string | null} 访客地址；UNKNOWN 时为 ''；格式错误时为 null
  */
 export function parseProxyLine(line) {
   const m = /^PROXY (TCP4|TCP6|UNKNOWN)(?: (\S+) (\S+) (\d+) (\d+))?$/.exec(line);
@@ -86,8 +86,8 @@ export class Gateway {
   /**
    * @param {{ gamePort: number, log?: (line: string) => void, probeToken?: string,
    *   route?: (req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse, entrance: string, ip: string) => boolean | Promise<boolean> }} o
-   *   route：房客页（/editor）的额外路由，返回 true 表示已经处理；ip 是朋友的真实地址；
-   *   probeToken：房主自己的健康检查带着它（x-sp-room-check 头），不算进朋友的流量和人数
+   *   route：房客页（/editor）的额外路由，返回 true 表示已处理；ip 为朋友的真实地址；
+   *   probeToken：房主自身的健康检查会带上它（x-sp-room-check 头），不计入朋友的流量和人数
    */
   constructor({ gamePort, log = () => {}, route, probeToken = '' }) {
     this.gamePort = gamePort;
@@ -99,14 +99,14 @@ export class Gateway {
     this.listeners = new Map();
     /** @type {Record<string, ReturnType<typeof newStats>>} */
     this.stats = {};
-    /** 每个连接的访客地址（PROXY 协议给的）。 */
+    /** 每个连接的访客地址（由 PROXY 协议提供）。 */
     this.proxied = new WeakMap();
   }
 
   /**
-   * 为一个入口开一个监听端口。
+   * 为一个入口开启监听端口。
    * @param {string} entrance 入口 id（lan / cloudflare / frp）
-   * @param {{ host: string, port?: number, proxyProtocol?: boolean }} o port 0 表示随便一个空闲端口；被占用时也退回随便一个
+   * @param {{ host: string, port?: number, proxyProtocol?: boolean }} o port 为 0 表示任一空闲端口；被占用时也改用任一空闲端口
    * @returns {Promise<number>} 实际端口
    */
   async listen(entrance, { host, port = 0, proxyProtocol = false }) {
@@ -147,7 +147,7 @@ export class Gateway {
     return actual;
   }
 
-  /** 关掉一个入口的监听，断开它上面的所有连接（包括对局中的）。 */
+  /** 关闭一个入口的监听，断开其上的所有连接（包括对局中的连接）。 */
   async close(entrance) {
     const l = this.listeners.get(entrance);
     if (!l) return;
@@ -165,7 +165,7 @@ export class Gateway {
     return this.listeners.get(entrance)?.port ?? null;
   }
 
-  /** 给界面看的流量统计。最近 2 分钟内有请求的地址算“在线”。 */
+  /** 供界面显示的流量统计。最近 2 分钟内有请求的地址计为“在线”。 */
   info() {
     const out = {};
     const now = Date.now();
@@ -177,7 +177,7 @@ export class Gateway {
     return out;
   }
 
-  /** frp 的连接：先读 PROXY 协议的一行，再交给 HTTP 服务器。 */
+  /** frp 的连接：先读取 PROXY 协议的一行，再交给 HTTP 服务器。 */
   readProxyHeader(socket, httpServer) {
     let buf = Buffer.alloc(0);
     const timer = setTimeout(() => socket.destroy(), 5000);
@@ -237,7 +237,7 @@ export class Gateway {
 
   async handle(entrance, req, res) {
     const probe = !!this.probeToken && req.headers['x-sp-room-check'] === this.probeToken;
-    // 房主自己的健康检查：照常转发，但记到一份不显示的统计里
+    // 房主自身的健康检查：照常转发，但记入一份不显示的统计
     const stats = probe ? newStats() : this.stats[entrance];
     const ip = this.clientIp(entrance, req);
     if (!probe) this.seen(entrance, ip);
@@ -319,7 +319,7 @@ export class Gateway {
       socket.on('close', done);
     });
     upstream.on('response', (up) => {
-      // 游戏服务器没有接受升级：把它的回答原样交回去
+      // 游戏服务器未接受升级：把其响应原样返回
       socket.write(`HTTP/1.1 ${up.statusCode} ${up.statusMessage}\r\nConnection: close\r\n\r\n`);
       up.pipe(socket);
     });

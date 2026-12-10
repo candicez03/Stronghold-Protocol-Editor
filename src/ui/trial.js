@@ -1,4 +1,4 @@
-// “自动试一下”面板：一步一步显示进度，试完把每样改动的效果用白话列出来。
+// “自动试一下”面板：逐步显示进度，试完后用白话列出每项改动的效果。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -9,7 +9,7 @@ const html = htm.bind(h);
 const ICON = { wait: '○', run: '◐', ok: '✓', fail: '✗', skip: '–' };
 const SIDE = { battle: '战斗', prep: '备战' };
 
-/** 试完的一句话总结。 */
+/** 试玩结果的一句话总结。 */
 function summary(info) {
   const parts = info.results.flatMap((r) => r.parts);
   const shown = parts.filter((p) => p.lines.some((l) => l.level === 'ok')).length;

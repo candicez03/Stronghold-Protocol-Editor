@@ -1,4 +1,4 @@
-// 房客页：看房主工程里的新内容，提建议。所有内容都用 textContent 显示，不拼 HTML。
+// 房客页：查看房主工程中的新内容，提交建议。所有内容都用 textContent 显示，不拼接 HTML。
 const NAME_KEY = 'sp-guest-name';
 const MINE_KEY = 'sp-guest-mine';
 const STATUS = { pending: '等房主处理', accepted: '房主已采纳', rejected: '房主没有采用', unknown: '房主那边找不到这条建议（可能换了工程）' };
@@ -32,7 +32,7 @@ function save(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // 无痕模式等情况存不了，不影响提建议
+    // 无痕模式等情况下无法保存，不影响提交建议
   }
 }
 
@@ -206,7 +206,7 @@ async function refreshMine() {
       renderMine();
     }
   } catch {
-    // 下次再试
+    // 下次重试
   }
 }
 

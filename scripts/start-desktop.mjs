@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 开发时启动桌面应用：npm start -- [--game <原版目录>]
-// 去掉 ELECTRON_RUN_AS_NODE：有些终端环境（例如本身跑在 Electron 里的工具）会设置它，Electron 就会当成 Node 运行。
+// 去掉 ELECTRON_RUN_AS_NODE：部分终端环境（例如本身运行在 Electron 中的工具）会设置该变量，导致 Electron 以 Node 方式运行。
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';

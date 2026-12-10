@@ -1,4 +1,4 @@
-// 官方策略在插件里的新效果：官方效果照旧（数值在下面的“数值”里改），再用积木加效果；只在玩家选了这个策略时生效。
+// 官方策略在插件中的新效果：官方效果保持不变（数值在下方“数值”中修改），再用积木添加效果；只在玩家选择该策略时生效。
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
@@ -9,7 +9,7 @@ const html = htm.bind(h);
 
 /**
  * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, recordRev?: any }} props
- *   recordRev：记录的描述文字改过就变，用来重新读说明
+ *   recordRev：记录的描述文字修改后变化，用于重新读取说明
  */
 export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null }) {
   const [view, setView] = useState(null);

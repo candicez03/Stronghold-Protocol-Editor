@@ -1,14 +1,14 @@
-// 原版游戏服务器：作为子进程启动和停止（开启沙箱脚本，召唤物等脚本插件要用）。
-// 端口上已经有一个原版在运行时（例如用户自己用原版的启动脚本开的），直接使用它，不另起一个。
+// 原版游戏服务器：作为子进程启动和停止（开启沙箱脚本，召唤物等脚本插件需要）。
+// 端口上已有原版在运行时（例如用户用原版的启动脚本自行启动），直接使用，不另行启动。
 //
-// 走原版自己的启动器 scripts/launch.mjs（会先应用解压过的更新包），但总是跳过它的准备步骤（--no-setup）：
-// 准备步骤每次都会去重试下载素材来源里本来就没有的文件，网络不好时要等很久。美术和音频由 assets.js
-// 单独下载，用户看得到进度、能取消，结果会记下来。没有启动器的旧安装直接运行 server/index.js。
+// 使用原版自带的启动器 scripts/launch.mjs（会先应用已解压的更新包），但始终跳过其准备步骤（--no-setup）：
+// 准备步骤每次都会重试下载素材来源中本就不存在的文件，网络较差时需要等待很久。美术和音频由 assets.js
+// 单独下载，用户可以看到进度、可以取消，结果会被记录。没有启动器的旧版安装直接运行 server/index.js。
 //
-// 只监听本机（HOST=127.0.0.1）：朋友一律从开房的网关（gateway.js）进来，网关会挡住原版的插件工作室。
+// 只监听本机（HOST=127.0.0.1）：朋友一律通过开房的网关（gateway.js）进入，网关会屏蔽原版的插件工作室。
 //
-// 子进程用真正的 Node（runtime.js：安装包自带一份，用户不需要另装）。不能用 Electron 冒充：原版的沙箱子进程会丢掉
-// ELECTRON_RUN_AS_NODE，脚本插件就进不了房间。
+// 子进程使用真正的 Node（runtime.js：安装包自带一份，用户无需另行安装）。不能用 Electron 代替：原版的沙箱子进程会丢弃
+// ELECTRON_RUN_AS_NODE，导致脚本插件无法进入房间。
 import fs from 'node:fs';
 import path from 'node:path';
 import { readLines, spawnScript, stopTree } from './proc.js';
@@ -17,11 +17,11 @@ import { describeRuntime, findNode, requiredMajor } from './runtime.js';
 /** @typedef {'stopped'|'starting'|'running'|'external'|'error'} GameStatus */
 
 const HEALTH_TIMEOUT_MS = 1500;
-/** 既没有新的输出、又迟迟连不上，就算启动失败。 */
+/** 既没有新的输出、又长时间无法连接时，判定为启动失败。 */
 const STALL_MS = 90_000;
 
 /**
- * 端口上的服务是不是原版游戏服务器。
+ * 判断端口上的服务是否为原版游戏服务器。
  * @param {number} port
  * @returns {Promise<{ app: string } | null>}
  */
@@ -54,7 +54,7 @@ export class GameServer {
     /** @type {string[]} */
     this.lines = [];
     this.root = null;
-    /** @type {import('./runtime.js').NodeRuntime | null} 自己启动时用的 Node */
+    /** @type {import('./runtime.js').NodeRuntime | null} 自行启动时使用的 Node */
     this.runtime = null;
     this.lastOutput = 0;
     /** @type {Promise<void>} */
@@ -65,12 +65,12 @@ export class GameServer {
     return `http://localhost:${this.port}/`;
   }
 
-  /** 编辑器自己启动的服务器是否在运行或正在启动。 */
+  /** 编辑器自行启动的服务器是否正在运行或启动中。 */
   get busy() {
     return this.child !== null;
   }
 
-  /** 给界面看的状态。 */
+  /** 供界面显示的状态。 */
   info() {
     const rt = this.child || this.status === 'running' ? this.runtime : null;
     return {
@@ -80,7 +80,7 @@ export class GameServer {
       error: this.error,
       log: this.lines.slice(-40),
       runtime: rt ? describeRuntime(rt) : null,
-      // 找不到真正的 Node，退回了 Electron：脚本插件进不了房间
+      // 找不到真正的 Node，退回使用 Electron：脚本插件无法进入房间
       runtimeWarning: rt && !rt.ok ? '没有找到 Node.js（22 或以上），游戏正在使用编辑器内置的运行时，带脚本的插件（召唤物、修改官方盟约效果等）无法进入房间。请安装 Node.js 后重启游戏，或者使用安装包版的编辑器（自带 Node）。' : null,
     };
   }
@@ -92,7 +92,7 @@ export class GameServer {
     this.lastOutput = Date.now();
   }
 
-  /** 刷新状态：子进程不在时，看看端口上是不是有别人开的原版。 */
+  /** 刷新状态：子进程不存在时，检查端口上是否有其他方式启动的原版。 */
   async refresh() {
     if (this.child) return this.info();
     this.status = (await probeGame(this.port)) ? 'external' : this.status === 'error' ? 'error' : 'stopped';
@@ -100,8 +100,8 @@ export class GameServer {
   }
 
   /**
-   * 开始启动，马上返回（状态是 starting）；界面轮询 info()。`settled` 在连上或失败时完成。
-   * 已经在运行（自己的或别人的）时什么也不做。
+   * 开始启动并立即返回（状态为 starting）；界面轮询 info()。`settled` 在连接成功或失败时完成。
+   * 已在运行（自行启动或其他方式启动）时不做任何操作。
    * @param {string} root 原版目录
    */
   async start(root) {
@@ -122,7 +122,7 @@ export class GameServer {
     const child = spawnScript(args, {
       cwd: root,
       runtime: this.runtime,
-      // 测试模式：可以开测试房间（对局里按 ` 打开测试面板，给干员、叠层数），试插件要用。只监听本机时原版才允许
+      // 测试模式：可以创建测试房间（对局中按 ` 打开测试面板，获取干员、叠加层数），用于测试插件。原版只在仅监听本机时允许
       env: { HOST: '127.0.0.1', SP_TEST_MODE: '1', ...this.extraEnv, PORT: String(this.port), SP_NO_BROWSER: '1', SP_PLUGIN_SCRIPTS: 'sandbox' },
     });
     this.child = child;
@@ -148,7 +148,7 @@ export class GameServer {
     return this.info();
   }
 
-  /** 等它连上；太久没动静就停掉。 */
+  /** 等待连接成功；长时间无响应时停止。 */
   async watch(child) {
     while (this.child === child) {
       if (await probeGame(this.port)) {
@@ -165,7 +165,7 @@ export class GameServer {
     }
   }
 
-  /** 停止自己启动的服务器（别人开的不管）。 */
+  /** 停止自行启动的服务器（不处理其他方式启动的服务器）。 */
   async stop() {
     const child = this.child;
     if (!child) {

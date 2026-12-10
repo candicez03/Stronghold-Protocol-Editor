@@ -25,7 +25,7 @@ function tables() {
   };
 }
 
-/** 别的期：char_diy 在商店里，带一个召唤物 */
+/** 其他版本：char_diy 在商店中，带一个召唤物 */
 const source = (c) =>
   c === 'char_diy'
     ? {
@@ -50,16 +50,16 @@ test('从商店撤下、加进商店（照着别的期，改名召唤物、按�
   const official = { inShop: (c) => c === 'char_shop', inPool: (c) => ['char_diy', 'char_other'].includes(c) };
   let p = { pluginId: 'my-pack' };
   p = setRoster(p, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false } }, official);
-  // 和官方一样的设置不记；null 恢复官方
+  // 与官方相同的设置不记录；null 恢复官方
   p = setRoster(p, { diy: { char_other: true } }, official);
   assert.deepEqual(p.roster, { shop: { char_shop: false, char_diy: true }, diy: { char_diy: false }, tier: {} });
   const out = applyRoster(p, t, source);
   assert.deepEqual(out.problems, []);
-  // 撤下：普通棋子打上 isHidden
+  // 撤下：普通棋子设置 isHidden
   assert.equal(out.chess.a1.isHidden, true);
   assert.equal(isShopRecord(out.chess.a1), false);
   assert.deepEqual(out.ops.find((o) => o.id === 'a1'), { op: 'set', file: 'chess', id: 'a1', path: ['isHidden'], value: true });
-  // 加进商店
+  // 加入商店
   const ids = rosterChessIds('my-pack', 'char_diy');
   assert.deepEqual(ids, { normal: 'chess_x_my_pack_diy_a', elite: 'chess_x_my_pack_diy_b' });
   const n = out.chess[ids.normal];
@@ -77,7 +77,7 @@ test('从商店撤下、加进商店（照着别的期，改名召唤物、按�
   assert.deepEqual(Object.keys(out.tokens.token_x_my_pack_x1.variants), [ids.normal, ids.elite]);
   const adds = out.ops.filter((o) => o.op === 'add').map((o) => `${o.file}/${o.id}`);
   assert.deepEqual(adds, [`chess/${ids.normal}`, `chess/${ids.elite}`, 'tokens/token_x_my_pack_x1']);
-  // 自选池整个替换
+  // 自选池整体替换
   assert.deepEqual(out.backups.diy.ownedPool, ['char_other']);
   assert.deepEqual(out.ops.at(-1), { op: 'set', file: 'backups', path: ['diy', 'ownedPool'], value: ['char_other'] });
   assert.deepEqual(out.added.char_diy.from, '第二期');
@@ -86,19 +86,19 @@ test('从商店撤下、加进商店（照着别的期，改名召唤物、按�
 test('一名干员不能同时在商店和自选里：加进一边就从另一边去掉', () => {
   const official = { inShop: (c) => c === 'char_shop', inPool: (c) => ['char_diy', 'char_other'].includes(c) };
   let p = { pluginId: 'p' };
-  // 能自选的干员加进商店：自动从自选里去掉
+  // 可自选的干员加入商店：自动从自选中移除
   p = setRoster(p, { shop: { char_diy: true } }, official);
   assert.deepEqual(p.roster, { shop: { char_diy: true }, diy: { char_diy: false }, tier: {} });
-  // 再勾上自选：从商店撤下（加进来的设置去掉）
+  // 再勾选自选：从商店撤下（去掉加入商店的设置）
   p = setRoster(p, { diy: { char_diy: true } }, official);
   assert.equal(p.roster, undefined, '回到官方：只能自选');
-  // 官方商店干员勾上自选：从商店撤下
+  // 官方商店干员勾选自选：从商店撤下
   p = setRoster(p, { diy: { char_shop: true } }, official);
   assert.deepEqual(p.roster, { shop: { char_shop: false }, diy: { char_shop: true }, tier: {} });
-  // 恢复官方商店：自选去掉
+  // 恢复官方商店：自选中移除
   p = setRoster(p, { shop: { char_shop: null } }, official);
   assert.equal(p.roster, undefined);
-  // 旧工程里两边都有：导出时在商店的从自选里去掉，并提醒
+  // 旧工程中两边都有：导出时在商店中的从自选中移除，并提醒
   const t = tables();
   const out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ shop: { char_diy: true }, diy: { char_diy: true } }) }, t, source);
   assert.deepEqual(out.backups.diy.ownedPool, ['char_other']);
@@ -107,7 +107,7 @@ test('一名干员不能同时在商店和自选里：加进一边就从另一�
 
 test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的走；加进商店的干员按新阶级的练度', () => {
   const t = tables();
-  // 这一期还有一名 1 阶干员（定 1 阶的练度和价格）
+  // 该版本还有一名 1 阶干员（用于确定 1 阶的练度和价格）
   Object.assign(t.chess, {
     c1: piece('c1', 'char_cheap', { tier: 1, price: 1, sellPrice: 1, goldenId: 'd1', status: { phase: 1, level: 55, skillLevel: 4, equipLevel: 0 } }),
     d1: golden('d1', 'char_cheap', { tier: 1, price: 1, sellPrice: 2, status: { phase: 2, level: 50, skillLevel: 7, equipLevel: 1 } }),
@@ -129,7 +129,7 @@ test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的�
     out.ops.filter((o) => o.id === 'a1').map((o) => [o.path[0], o.value]),
     [['tier', 1], ['price', 1], ['sellPrice', 1]],
   );
-  // 加进商店的干员改成 1 阶：练度按这一期 1 阶的
+  // 加入商店的干员改为 1 阶：练度按该版本 1 阶的设置
   p = setRoster(p, { shop: { char_diy: true }, tier: { char_diy: 1 } }, official);
   out = applyRoster(p, t, source);
   const ids = rosterChessIds('p', 'char_diy');
@@ -137,10 +137,10 @@ test('商店阶级：普通和精锐一起改，售价跟着这一期同阶的�
   assert.equal(out.chess[ids.elite].tier, 1);
   assert.deepEqual(out.chess[ids.normal].status, t.chess.c1.status);
   assert.equal(out.chess[ids.elite].sellPrice, 2);
-  // 这一期没有的阶级：说明原因
+  // 该版本没有的阶级：说明原因
   out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_shop: 6 } }) }, t, source);
   assert.match(out.problems[0].message, /没有 6 阶干员/);
-  // 不在商店里的干员：设置用不上
+  // 不在商店中的干员：该设置不适用
   out = applyRoster({ pluginId: 'p', roster: normalizeRoster({ tier: { char_other: 2 } }) }, t, source);
   assert.match(out.warnings[0].message, /不在这一期的商店中/);
 });
@@ -156,10 +156,10 @@ test('成员换边：每个新盟约和官方盟约里插件加的名单一起�
   assert.deepEqual(project.bonds[0], { key: 'a', members: ['c2'], diyMembers: ['c1'] });
   assert.equal(project.bonds[1], p.bonds[1], '没有这名干员的盟约不动');
   assert.deepEqual(project.joins[0], { bond: 'lateranoShip', members: [], diyMembers: ['c1'] });
-  // 换回商店；已经在那一边的不重复
+  // 换回商店；已在该侧的不重复
   const back = moveMemberSide({ ...project, bonds: [{ key: 'a', members: ['c1'], diyMembers: ['c1'] }] }, 'c1', 'shop');
   assert.deepEqual(back.project.bonds[0], { key: 'a', members: ['c1'], diyMembers: [] });
-  // 哪里都没有：原样返回
+  // 两边都没有：原样返回
   assert.equal(moveMemberSide(p, 'nobody', 'shop').project, p);
 });
 
@@ -193,7 +193,7 @@ test('加不进去的情况会说明原因', () => {
   assert.match(out.problems[1].message, /“没资料”在所有一期中都没有完整资料/);
 });
 
-// 全干员：别的期的自选资料（四个练度里只有两个）
+// 全干员：其他版本的自选资料（四个练度中只有两个）
 const NORMAL = { phase: 2, level: 1, skillLevel: 4, equipLevel: 0 };
 const ELITE = { phase: 2, level: 60, skillLevel: 7, equipLevel: 1 };
 const form = (status, o = {}) => ({ status, stats: { atk: status.level * 10 }, rangeGrid: [[0, 1]], skills: [{ skillId: 's1', index: 0 }, { skillId: 's2', index: 1 }], talents: [], modules: [{ uniEquipId: 'm1' }], tokens: [], ...o });
@@ -210,7 +210,7 @@ test('全干员：补自选资料（照抄别的期，缺的练度用最接近�
   assert.equal(made.exact, false);
   assert.equal(made.unit.charId, 'char_x_p_far');
   assert.deepEqual(Object.keys(made.unit.forms), ['2/1/4/0', '2/60/7/1']);
-  // 精锐练度在别的期只有 50 级：数值用 50 级的，练度写这一期的
+  // 精锐练度在其他版本只有 50 级：数值使用 50 级的，练度写该版本的
   assert.equal(made.unit.forms['2/60/7/1'].stats.atk, 500);
   assert.deepEqual(made.unit.forms['2/60/7/1'].status, ELITE);
   assert.deepEqual(made.operator.bonds, ['lateranoShip']);
@@ -219,7 +219,7 @@ test('全干员：补自选资料（照抄别的期，缺的练度用最接近�
   const summoner = farUnit({ '2/1/4/0': form(NORMAL, { tokens: ['token_a'] }) });
   assert.equal(diyUnitFor('x', [NORMAL], { unitSrc: summoner, bondOk: ok }).problem, 'summons');
   assert.equal(diyUnitFor('x', [NORMAL], { bondOk: ok }).problem, 'none');
-  // 只有别的期的商店棋子：照着棋子做（精锐用不带模组加成的底数）
+  // 只有其他版本的商店棋子：参照棋子生成（精锐使用不含模组加成的底数）
   const n = piece('s_a', 'char_far', { name: '远方', rarity: 5, stats: { atk: 1 }, skills: [{ skillId: 's1', index: 0, isDefault: true }], bonds: ['lateranoShip'], nationId: 'n1' });
   const e = golden('s_b', 'char_far', { name: '远方', stats: { atk: 9 }, statsBase: { atk: 5 }, modules: [{ uniEquipId: 'm1', name: 'X', typeName: 'X-Y' }] });
   const fromShop = diyUnitFor('x', [NORMAL, ELITE], { shopSrc: { label: '第一期', normal: n, elite: e }, bondOk: ok });
@@ -248,7 +248,7 @@ test('全干员：applyRoster 把别的期的干员放进自选（插件里的 i
   assert.ok(out.ops.some((o) => o.op === 'merge' && o.path.join('.') === 'diy.operators' && o.value.char_x_my_pack_far.name === '远方'));
   assert.ok(out.backups.diy.ownedPool.includes('char_x_my_pack_far'));
   assert.match(out.warnings.find((w) => w.side === 'diy').message, /最接近的练度/);
-  // 商店：3 阶、价格跟这一期的 3 阶棋子、技能用最后一个、盟约跟自选资料
+  // 商店：3 阶、价格与该版本的 3 阶棋子相同、技能使用最后一个、盟约与自选资料一致
   const ids = rosterChessIds('my-pack', 'char_diy');
   const added = out.ops.filter((o) => o.op === 'add').map((o) => o.value);
   assert.deepEqual(added.map((r) => r.chessId), [ids.normal, ids.elite]);

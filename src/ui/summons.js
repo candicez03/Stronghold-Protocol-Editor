@@ -1,4 +1,4 @@
-// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。它自己不会出场，要在盟约（新盟约或官方盟约）的效果里选“战斗开始时出现召唤物”。
+// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。召唤物不会自行出场，需要在盟约（新盟约或官方盟约）的效果中选择“战斗开始时出现召唤物”。
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -126,21 +126,21 @@ function Issues({ list }) {
   </ul>`;
 }
 
-// ---- 攻击范围：在格子上点或按住拖着刷，每行可以一直延伸到地图尽头 ----
+// ---- 攻击范围：在格子上点击或按住刷选，每行可以延伸到地图尽头 ----
 
 const cellKey = (r, c) => `${r},${c}`;
 
 function RangeSection({ s, save, options, issues }) {
   const V = options.rangeView;
-  // 没画过时显示攻击方式的默认范围（画了就变成自己的）
+  // 未绘制时显示攻击方式的默认范围（绘制后变为自定义范围）
   const base = s.range ?? { cells: options.styleRanges[s.style] ?? [], far: [] };
   const [draft, setDraft] = useState(null);
-  const paint = useRef(null); // { on: true / false }：按下时这一格是加还是去掉
+  const paint = useRef(null); // { on: true / false }：按下时该格为添加还是移除
   const cur = draft ?? base;
   const on = new Set(cur.cells.map(([r, c]) => cellKey(r, c)));
   const far = new Set(cur.far);
   const total = cur.cells.length + cur.far.length * (options.rangeFar - V.c1);
-  const latest = useRef(null); // 刷的过程中最新的范围（松开时保存它，不等重画）
+  const latest = useRef(null); // 刷选过程中的最新范围（松开时保存，不等待重绘）
   const setCell = (r, c, value) => {
     const from = latest.current ?? cur;
     const next = new Set(from.cells.map(([a, b]) => cellKey(a, b)));
@@ -177,7 +177,7 @@ function RangeSection({ s, save, options, issues }) {
     </div>
     <div class="range-grid" role="grid" aria-label="攻击范围" style=${`grid-template-columns: repeat(${cols.length}, 26px) 34px`}
       onPointerMove=${(e) => {
-        // 按住拖着刷（触屏的指针一直落在按下的那一格上，所以按位置找格子）
+        // 按住刷选（触屏的指针始终落在按下的那一格上，因此按位置查找格子）
         if (!paint.current) return;
         const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('.range-cell');
         if (!cell) return;
@@ -275,7 +275,7 @@ function SkillSection({ s, save, options, issues }) {
 function LookSection({ s, save, options, issues }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选的文件，或者已经存着的 PNG
+  const [editing, setEditing] = useState(null); // 正在调整的图片：刚选择的文件，或已保存的 PNG
   const file = useRef(null);
   const current = s.look?.ref ? options.looks.find((l) => l.key === s.look.ref) : null;
   const upload = (e) => {

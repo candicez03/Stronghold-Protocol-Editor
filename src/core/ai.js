@@ -1,9 +1,9 @@
-// AI 辅助：把用户用自己的话写的盟约效果，翻译成编辑器能做的效果，附平衡说明，放进待批准区。
-// 浏览器和服务端共用，不联网、不读文件。AI 不可用时编辑器照常工作：这里只负责出题、读回答、检查。
+// AI 辅助：把用户用自己的话写的盟约效果，翻译为编辑器可实现的效果，附上平衡说明，放入待批准区。
+// 浏览器和服务端共用，不联网、不读取文件。AI 不可用时编辑器照常工作：此处只负责生成任务、读取回答和检查。
 //
-// 一次翻译的流程：bondTask() 出题（规则背景 + 这个盟约的资料 + 用户写的话）→ 交给 AI（复制粘贴到任意聊天 AI，
-// 或者用户自己的 key 直接调用）→ parseReply() 从回答里取出 JSON → checkReply() 逐条检查 → 待批准区 →
-// 用户接受时 applyProposal() 写进工程。AI 提的东西不会不经用户同意就生效。
+// 一次翻译的流程：bondTask() 生成任务（规则背景 + 该盟约的资料 + 用户的描述）→ 交给 AI（复制粘贴到任意聊天 AI，
+// 或用用户自己的 key 直接调用）→ parseReply() 从回答中取出 JSON → checkReply() 逐条检查 → 待批准区 →
+// 用户接受时 applyProposal() 写入工程。AI 的提议未经用户同意不会生效。
 
 import { BOND_STATS, EFFECT_KINDS, COUNT_MODES, DIY_SLOTS, SUMMON_PLACES, normalizeBond, checkBond, effectText, updateBond } from './bonds.js';
 import { ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, normalizeSummon, addSummon, summonDesc } from './summons.js';
@@ -11,7 +11,7 @@ import { ruleText } from './rules/ir.js';
 import { bondEffectToRule } from './rules/presets.js';
 
 /**
- * 常见的 OpenAI 兼容接口，只是帮用户填好地址。模型名由用户自己填（各家的模型更新很快，编辑器不写死）。
+ * 常见的 OpenAI 兼容接口，仅用于帮助用户填写地址。模型名由用户填写（各家模型更新很快，编辑器不固定）。
  * 也可以把整段任务包复制到任意聊天 AI（包括网页版），不需要 key。
  */
 export const AI_PRESETS = Object.freeze([
@@ -25,7 +25,7 @@ export const AI_LIMITS = Object.freeze({ textMax: 4000, replyMax: 100_000, effec
 
 const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 
-/** 规则背景：AI 能做什么、不能做什么、数值界限、回答的格式。只由编辑器的代码生成，和编辑器的能力保持一致。 */
+/** 规则背景：AI 能做什么、不能做什么、数值界限、回答格式。只由编辑器的代码生成，与编辑器的能力保持一致。 */
 export function rulesDoc() {
   const stats = Object.entries(BOND_STATS)
     .map(([k, s]) => `    - \`${k}\`：${s.label}，${s.pct ? `比例（0.15 表示 +15%），上限 ${s.max}（${pct(s.max)}）` : `数值，上限 ${s.max}`}`)
@@ -120,7 +120,7 @@ ${sfields}
 }
 
 /**
- * 这次的任务：盟约的资料和用户写的话。
+ * 本次任务：盟约的资料和用户的描述。
  * @param {{ bond: import('./bonds.js').NewBond, text: string,
  *   shop: { charId: string, name: string, tier: number }[], diy: { charId: string, name: string, hasTraitData: boolean }[],
  *   summons: import('./summons.js').NewSummon[], items: { id: string, name: string, tier?: number }[],
@@ -169,13 +169,13 @@ export function bondTask({ bond, text, shop, diy, summons, items, officialBonds,
   return lines.join('\n');
 }
 
-/** 完整的任务包（无 key 模式复制给用户，粘贴到任意聊天 AI）。 */
+/** 完整的任务包（无 key 模式下复制给用户，粘贴到任意聊天 AI）。 */
 export function taskPackage(task) {
   return `${rulesDoc()}\n\n${task}\n`;
 }
 
 /**
- * 从 AI 的回答里取出 JSON 对象：优先 ```json 代码块，否则第一个 { 到最后一个 }。
+ * 从 AI 的回答中取出 JSON 对象：优先取 ```json 代码块，否则取第一个 { 到最后一个 }。
  * @returns {{ data: any } | { error: string }}
  */
 export function parseReply(text) {
@@ -189,19 +189,19 @@ export function parseReply(text) {
       const data = JSON.parse(c);
       if (data && typeof data === 'object' && !Array.isArray(data)) return { data };
     } catch {
-      // 试下一个
+      // 尝试下一个
     }
   }
   return { error: '回复里的 JSON 格式不对（可能被截断了）。请让 AI 重新回答，只回答一个完整的 JSON。' };
 }
 
-// ---- 反复讨论 ----
-// 一次讨论（thread）：AI 的第一个回答之后，作者的意见和 AI 的回答一来一回：[AI, 作者, AI, 作者, AI …]。
-// 第一条“作者”消息（任务包）不存：每次按工程现在的样子重新生成。作者的消息只存原话，发出去时再套上 followupText。
+// ---- 多轮讨论 ----
+// 一次讨论（thread）：AI 的第一个回答之后，作者的意见和 AI 的回答交替出现：[AI, 作者, AI, 作者, AI …]。
+// 第一条“作者”消息（任务包）不保存：每次按工程的当前状态重新生成。作者的消息只保存原话，发送时再套上 followupText。
 
 export const THREAD_LIMITS = Object.freeze({ messages: 13, replyMax: 20_000, feedbackMax: 2000, proseMax: 2000 });
 
-/** AI 回答里 JSON 以外的话（讨论记录里显示）。 */
+/** AI 回答中 JSON 以外的文字（在讨论记录中显示）。 */
 export function replyProse(text) {
   const s = String(text ?? '');
   let out = s.replace(/```[\s\S]*?(```|$)/g, ' ');
@@ -209,11 +209,11 @@ export function replyProse(text) {
   return out.replace(/\n{3,}/g, '\n\n').trim().slice(0, THREAD_LIMITS.proseMax);
 }
 
-/** 回答里有没有 JSON（有就当成一版方案，没有就只是说话）。 */
+/** 回答中是否有 JSON（有则视为一版方案，没有则只是对话）。 */
 export const replyHasJson = (text) => !parseReply(text).noJson;
 
 /**
- * 浏览器传回来的讨论：只留 AI / 作者两种消息，要从 AI 开始、一来一回，太长的截掉。不对时返回 null。
+ * 浏览器传回的讨论：只保留 AI / 作者两种消息，必须从 AI 开始并交替出现，过长时截断。不符合时返回 null。
  * @returns {{ role: 'assistant'|'user', content: string }[] | null}
  */
 export function cleanThread(v) {
@@ -227,7 +227,7 @@ export function cleanThread(v) {
   return trimThread(t);
 }
 
-/** 讨论太长时留下 AI 的第一个回答和最近几轮（中间整轮去掉，保持一来一回）。 */
+/** 讨论过长时保留 AI 的第一个回答和最近几轮（去掉中间的整轮，保持交替）。 */
 export function trimThread(t) {
   if (t.length <= THREAD_LIMITS.messages) return t;
   let tail = t.slice(-(THREAD_LIMITS.messages - 1));
@@ -235,7 +235,7 @@ export function trimThread(t) {
   return [t[0], ...tail];
 }
 
-/** 接上一来一回：作者这次的意见（可以没有，第一次回答时）和 AI 的回答。 */
+/** 追加一轮：作者本次的意见（首次回答时可以为空）和 AI 的回答。 */
 export function extendThread(thread, feedback, reply) {
   return trimThread([
     ...(thread ?? []),
@@ -244,7 +244,7 @@ export function extendThread(thread, feedback, reply) {
   ]);
 }
 
-/** 讨论记录（界面显示）：作者的原话，AI 说的话和有没有给出方案。 */
+/** 讨论记录（界面显示）：作者的原话、AI 的话，以及是否给出了方案。 */
 export function threadView(t) {
   return (t ?? []).map((m) => (m.role === 'user'
     ? { who: 'me', text: m.content }
@@ -257,9 +257,9 @@ const FORMAT_HINT = {
 };
 
 /**
- * 作者的一条意见，接着上一版说（发给 AI 的样子）。
+ * 作者的一条意见，接续上一版（发送给 AI 的形式）。
  * @param {string} feedback 作者的原话
- * @param {{ kind: 'bond'|'blocks', last?: string }} o last：AI 最近一次给了结果的回答
+ * @param {{ kind: 'bond'|'blocks', last?: string }} o last：AI 最近一次给出结果的回答
  */
 export function followupText(feedback, { kind, last = '' }) {
   const got = last ? parseReply(last) : { noJson: true };
@@ -281,7 +281,7 @@ export function followupText(feedback, { kind, last = '' }) {
 }
 
 /**
- * 直接调用接口时的消息：任务，然后是整段讨论，最后是作者这次的意见（规则背景放在 system 里）。
+ * 直接调用接口时的消息：先是任务，然后是整段讨论，最后是作者本次的意见（规则背景放在 system 中）。
  */
 export function threadMessages(task, thread, feedback, kind) {
   const msgs = [{ role: 'user', content: task }];
@@ -289,7 +289,7 @@ export function threadMessages(task, thread, feedback, kind) {
   for (const m of thread) {
     if (m.role === 'assistant') {
       msgs.push({ role: 'assistant', content: m.content });
-      // “上一版”是最近一次给了结果的回答（AI 中间可能只说了话）
+      // “上一版”为最近一次给出结果的回答（AI 中间可能只是对话）
       if (replyHasJson(m.content)) last = m.content;
     } else msgs.push({ role: 'user', content: followupText(m.content, { kind, last }) });
   }
@@ -297,7 +297,7 @@ export function threadMessages(task, thread, feedback, kind) {
   return msgs;
 }
 
-/** 复制给聊天 AI 的追问；full：开了新对话时用，前面带上规则背景、任务和之前说过的意见。 */
+/** 复制给聊天 AI 的追问；full：开启新对话时使用，前面带上规则背景、任务和之前的意见。 */
 export function followupPackage({ doc, task, thread, feedback, kind, full = false }) {
   const last = [...thread].reverse().find((m) => m.role === 'assistant' && replyHasJson(m.content))?.content ?? '';
   const now = followupText(feedback, { kind, last });
@@ -313,10 +313,10 @@ const strList = (v, max = AI_LIMITS.notes) =>
     .map((x) => x.trim().slice(0, AI_LIMITS.noteMax));
 
 /**
- * 检查 AI 的回答，整理成待批准的提案。problems 不为空时不能放进待批准区。
+ * 检查 AI 的回答，整理为待批准的提案。problems 不为空时不能放入待批准区。
  * @param {any} data parseReply 取出的对象
  * @param {{ bond: import('./bonds.js').NewBond, summons: import('./summons.js').NewSummon[], checkCtx: any }} ctx
- *   checkCtx：checkBond 用的资料（chess、diy、units、items、officialNames）
+ *   checkCtx：checkBond 所需的资料（chess、diy、units、items、officialNames）
  */
 export function checkReply(data, { bond, summons, checkCtx }) {
   const problems = [];
@@ -383,9 +383,9 @@ export function checkReply(data, { bond, summons, checkCtx }) {
   const balance = strList(data.balance);
   if (!balance.length) problems.push('回复里没有平衡说明（balance）。每个方案都必须写风险和建议。');
 
-  // 把方案放到盟约的副本上，用和界面一样的检查再过一遍
+  // 把方案应用到盟约的副本上，用与界面相同的检查再验证一遍
   const temp = newSummons.map((s, i) => ({ ...s, key: `zz${i}` }));
-  // rules 去掉：检查只看方案里的 effects（接受时再变成积木）
+  // 去掉 rules：检查只看方案中的 effects（接受时再转换为积木）
   const candidate = normalizeBond({ ...bond, rules: undefined, effects: effects.map((e) => (e.newSummon ? { ...e, summon: temp[newSummons.findIndex((s) => s.ref === e.newSummon)].key } : e)) });
   const spawned = new Set([...(checkCtx.spawned ?? []), ...candidate.effects.filter((e) => e.kind === 'summon').map((e) => e.summon)]);
   const check = checkBond(candidate, { ...checkCtx, summons: [...summons, ...temp], spawned });
@@ -401,7 +401,7 @@ export function checkReply(data, { bond, summons, checkCtx }) {
       summons: newSummons,
       unsupported: strList(data.unsupported),
       balance,
-      // 编辑器自己发现的问题（和 AI 说的无关）：人数凑不齐等，界面上可以跳过去改
+      // 编辑器自行发现的问题（与 AI 的说明无关）：人数不足等，界面上可以跳转修改
       editorNotes: check.warnings.map((w) => ({ section: w.section, message: w.message })),
     },
   };
@@ -422,11 +422,11 @@ export function applyProposal(project, proposal) {
     keyOf[s.ref] = out.summon.key;
   }
   const effects = proposal.effects.map(({ newSummon, ...e }) => (newSummon ? { ...e, summon: keyOf[newSummon] } : e));
-  // 编辑界面是积木：方案变成积木存下（effects 留空，导出只看积木）
+  // 编辑界面使用积木：方案转换为积木保存（effects 留空，导出只使用积木）
   return updateBond(p, proposal.bondKey, { effects: [], rules: effects.map(bondEffectToRule).filter(Boolean) });
 }
 
-/** 提案里每条效果的白话（界面和待批准区用）。 */
+/** 提案中每条效果的白话（供界面和待批准区使用）。 */
 export function proposalLines(proposal, bond, { itemName = (id) => id, summonName = (k) => k } = {}) {
   const newName = (ref) => proposal.summons.find((s) => s.ref === ref)?.name ?? ref;
   return proposal.effects.map((e) => ({

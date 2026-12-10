@@ -1,4 +1,4 @@
-// “开房”面板：问两个白话问题，按答案推荐入口，一键打开，给一段能直接转发的分享文字。
+// “开房”面板：提出两个白话问题，按回答推荐入口，一键开启，并给出可直接转发的分享文字。
 import { h } from 'preact';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -20,7 +20,7 @@ function savePrefs(p) {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(p));
   } catch {
-    /* 存不了就算了，下次重新问 */
+    /* 无法保存时忽略，下次重新询问 */
   }
 }
 
@@ -170,7 +170,7 @@ function Health({ health }) {
 function FrpForm({ frp, secure, act }) {
   const [form, setForm] = useState({ serverAddr: frp.serverAddr, serverPort: frp.serverPort, remotePort: frp.remotePort, publicUrl: frp.publicUrl, token: '' });
   const problems = checkFrp(form);
-  // 改完一项就存（填完整、没有问题时）；令牌存好以后清空输入框
+  // 每修改一项即保存（填写完整且没有问题时）；令牌保存后清空输入框
   const s = useAutoSave(async (next) => {
     let failed = null;
     await act(async () => {

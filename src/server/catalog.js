@@ -1,4 +1,4 @@
-// 内容目录：某个游戏版本里每类内容的列表和详情（官方值）。项目里的改动由 api 层叠加。
+// 内容目录：某个游戏版本中每类内容的列表和详情（官方值）。工程中的改动由接口层叠加。
 import { KINDS } from '../core/kinds.js';
 import { numericFields } from '../core/fields.js';
 import { stripRich, mainDescription } from '../core/desc.js';
@@ -34,7 +34,7 @@ export class Catalog {
     return this.table(def.table)[id] ?? null;
   }
 
-  /** 列表里一行的名字和副标题。 */
+  /** 列表中一行的名字和副标题。 */
   heading(kind, id, r) {
     switch (kind) {
       case 'bond':

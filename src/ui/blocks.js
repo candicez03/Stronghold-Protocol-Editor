@@ -1,10 +1,10 @@
-// 积木编辑器：像 Scratch 那样把“当…时”“如果…”“做什么”拼成一条条效果，摆在二维画布上。
-// 盟约（新盟约、官方盟约的新效果）、干员特质、策略共用。数据是 rules/ir.js 的 Rule 列表，改动见 rules/edit.js。
+// 积木编辑器：类似 Scratch，把“当…时”“如果…”“做什么”拼成一条条效果，摆放在二维画布上。
+// 盟约（新盟约、官方盟约的新效果）、干员特质、策略共用。数据为 rules/ir.js 的 Rule 列表，修改见 rules/edit.js。
 //
-// 操作：左边的积木拖到画布上（或者点一下，加到选中的那条效果里）；画布上的积木可以拖到别处、拖回左边删除；
-// “当…时”那一块拖动整条效果。每条效果下面写着它读起来是什么意思，以及问题和提示。
-// 动作和条件单独放到画布上时不自动配“当…时”：成为一组散积木（顶上一个虚线框），拖一块“当…时”进虚线框就接上了，
-// 也可以把整组拖进别的效果里。散积木不生效、不导出（rules/ir.js 的 isLoose）。
+// 操作：把左侧的积木拖到画布上（或者点击，加入选中的效果）；画布上的积木可以拖到别处，拖回左侧即删除；
+// 拖动“当…时”一块即拖动整条效果。每条效果下方显示其含义，以及问题和提示。
+// 动作和条件单独放到画布上时不自动配“当…时”：成为一组散积木（顶部有虚线框），把一块“当…时”拖进虚线框即可接上，
+// 也可以把整组拖进其他效果。散积木不生效、不导出（rules/ir.js 的 isLoose）。
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -15,27 +15,27 @@ import * as E from './core/rules/edit.js';
 
 const html = htm.bind(h);
 
-/** 正在拖的东西。HTML5 拖放在 dragover 里读不到 dataTransfer 的内容，所以放在这里。 */
+/** 正在拖动的对象。HTML5 拖放在 dragover 中无法读取 dataTransfer 的内容，因此保存在此处。 */
 let drag = null;
-/** 按在输入框、下拉框上时不开始拖（不然选不了文字）。 */
+/** 按在输入框、下拉框上时不开始拖动（否则无法选中文字）。 */
 let pressedField = false;
 
 const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段', both: '均可' };
 const ATTACH_TIERED = new Set(['bond', 'addon']);
 
-/** 参数不写在积木的句子里时，前面的小字。 */
+/** 参数不在积木句子中时，前面显示的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
   temp: '', cap: '每场至多', needActive: '', dir: '', set: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约',
 };
 
-/** 积木上的句子和词表不一样的（词表的句子是给白话用的，积木上要留出输入框的位置）。 */
+/** 积木上的句子与词表不同的情况（词表的句子用于白话，积木上需要留出输入框的位置）。 */
 const BLOCK_TEXT = { buff: '{who}的{stat}提升{value}' };
 
-/** 输入框的名字（读屏和测试用）。 */
+/** 输入框的名字（供读屏和测试使用）。 */
 const labelOf = (obj, k) => (k === 'value' ? (obj.t === 'status' ? '强度' : '数值') : EXTRA_LABEL[k] || k);
 
-/** 这个数是不是百分数（输入框里显示 ×100，后面带 %）。 */
+/** 该数是否为百分数（输入框中显示 ×100，后面带 %）。 */
 function isPct(obj, key) {
   if (key === 'value') {
     if (obj.t === 'buff') return !!STATS[obj.stat]?.pct;
@@ -50,7 +50,7 @@ const r4 = (n) => Math.round(n * 10000) / 10000;
 const shown = (v, pct) => (pct ? r4(v * 100) : r4(v));
 const parsed = (s, pct) => (pct ? Number(s) / 100 : Number(s));
 
-/** 积木在左边列表里的样子：用默认参数读出来的那句话。 */
+/** 积木在左侧列表中的显示：用默认参数读出的句子。 */
 const sampleNames = { token: () => '召唤物', item: () => '装备', chess: () => '干员', bond: () => '盟约', thisBond: '本盟约' };
 
 function paletteGroups(attach) {
@@ -72,7 +72,7 @@ function paletteGroups(attach) {
   };
 }
 
-// ---- 左边：积木盒，也是垃圾桶 ----
+// ---- 左侧：积木盒，兼作垃圾桶 ----
 
 function Palette({ attach, onPick, onTrash }) {
   const [tab, setTab] = useState('when');
@@ -119,7 +119,7 @@ const blockClass = (kind, side) => (kind === 'when' ? `blk-hat ${side}` : kind =
 
 // ---- 参数输入 ----
 
-/** 数字框。正在输入时保存完成引起的重画不能把没输完的数字改回去，所以输入中的文字放在自己这里。 */
+/** 数字框。输入过程中，保存完成引起的重绘不能把未输完的数字改回，因此输入中的文字由组件自己保存。 */
 function NumberField({ value, pct, min, max, step, onChange, label }) {
   const [draft, setDraft] = useState(null);
   const commit = (ev) => {
@@ -140,7 +140,7 @@ function Select({ value, options, onChange, label }) {
   </select>`;
 }
 
-/** 数值：一个数，展开后可以加“受层数影响”“按数量”“上限”“精锐时”。 */
+/** 数值：一个数，展开后可以添加“受层数影响”“按数量”“上限”“精锐时”。 */
 function ValueField({ value, pct, ctx, onChange, label }) {
   const v = normalizeValue(value);
   const [open, setOpen] = useState(false);
@@ -176,8 +176,8 @@ function ValueField({ value, pct, ctx, onChange, label }) {
 }
 
 /**
- * “受层数影响”算哪几个盟约的层数：一个，或者几个加在一起（和官方“【A】【B】每叠加3层”一样，只算已激活的）。
- * 一个时存成字符串，几个时存成数组（至多 4 个）。
+ * “受层数影响”统计哪些盟约的层数：一个，或多个合计（与官方“【A】【B】每叠加3层”相同，只计已激活的盟约）。
+ * 一个时存为字符串，多个时存为数组（最多 4 个）。
  */
 function LayerBonds({ value, options, onChange }) {
   const list = Array.isArray(value) ? value : [value];
@@ -270,7 +270,7 @@ function TokenPick({ value, ctx, onChange }) {
   </span>`;
 }
 
-/** 积木上的句子：{参数} 的地方换成输入框，句子里没有的参数放在后面。 */
+/** 积木上的句子：{参数} 处替换为输入框，句子中没有的参数放在后面。 */
 function Sentence({ text, defs, obj, ctx, onPatch }) {
   const used = new Set();
   const parts = text.split(/(\{\w+\})/).filter(Boolean).map((p) => {
@@ -290,7 +290,7 @@ function Sentence({ text, defs, obj, ctx, onPatch }) {
 
 // ---- 画布上的积木 ----
 
-/** 能接住拖过来的东西的地方。accept(drag) 为真时高亮，松开时调用 onDrop。 */
+/** 可以接收拖入对象的位置。accept(drag) 为真时高亮，松开时调用 onDrop。 */
 function dropProps(accept, onDrop) {
   return {
     onDragOver: (ev) => {
@@ -328,7 +328,7 @@ function dragProps(payload) {
   };
 }
 
-// 一整组散积木也能拖进别的效果里（里面的动作和条件一起搬过去）
+// 整组散积木也可以拖进其他效果（其中的动作和条件一起移入）
 const isStepDrag = (d) => (d.src === 'palette' && d.kind === 'do') || (d.src === 'canvas' && (d.kind === 'step' || (d.kind === 'rule' && d.loose)));
 const isCondDrag = (d) => (d.src === 'palette' && d.kind === 'if') || (d.src === 'canvas' && d.kind === 'cond');
 
@@ -423,7 +423,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   </div>`;
 }
 
-/** 还没接“当…时”的一组积木：顶上是虚线框，拖一块“当…时”进来就接上；按住虚线框拖动整组。 */
+/** 尚未接上“当…时”的一组积木：顶部为虚线框，拖入一块“当…时”即可接上；按住虚线框可拖动整组。 */
 function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   return html`<div class=${`bk-stack bk-loose${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>
@@ -461,9 +461,9 @@ export function BlockEditor(props) {
   const [note, setNote] = useState(null);
   const [textOpen, setTextOpen] = useState(false);
   const canvasRef = useRef(null);
-  // 外面（例如特质的“照着官方特质改”）带着文字打开“从说明文字读”
+  // 外部（例如特质的“照着官方特质改”）带着文字打开“从说明文字读”
   useEffect(() => { if (props.seed) setTextOpen(true); }, [props.seed?.key]);
-  // 服务器传回来的（规整过的）为准，但还有没存完的改动时不用：先发出去的那次保存的结果会盖掉后来的改动
+  // 以服务器返回的（规整后的）数据为准，但仍有未保存完的改动时不采用：先发出的保存结果会覆盖之后的改动
   const pending = useRef(0);
   const incoming = JSON.stringify(props.rules ?? []);
   useEffect(() => { if (pending.current === 0) setLocal(props.rules ?? []); }, [incoming]);
@@ -474,14 +474,14 @@ export function BlockEditor(props) {
       return;
     }
     setNote(null);
-    // 动作和条件都拿走了的散积木不留
+    // 动作和条件都已移走的散积木不保留
     const clean = normalizeRules(next).filter((r) => !isLoose(r) || r.do.length || r.if.length);
     setLocal(clean);
     pending.current += 1;
     Promise.resolve(setRules(clean)).finally(() => { pending.current -= 1; });
   };
   const tierOf = () => (ATTACH_TIERED.has(attach) ? 1 : undefined);
-  // 特质里“本干员”比“本盟约干员”顺手：新积木的对象和触发者默认是本干员
+  // 特质中“本干员”比“本盟约干员”更常用：新积木的对象和触发者默认为本干员
   const forTrait = (x) => (attach === 'trait' && x && x.who === 'members' ? { ...x, who: 'self' } : x);
   const newWhen = (key) => forTrait(defaults('when', key));
   const newStep = (key, side) => forTrait(E.makeStep(key, side));
@@ -494,7 +494,7 @@ export function BlockEditor(props) {
     patchRule: (id, patch) => commit(E.patchRule(rules, id, patch)),
     removeRule: (id) => commit(E.removeRule(rules, id)),
     setTrigger: (id, key) => {
-      // 散积木接上“当…时”：和新拖出来的“当…时”一样（特质里触发者默认是本干员）
+      // 散积木接上“当…时”：与新拖出的“当…时”相同（特质中触发者默认为本干员）
       const loose = isLoose(rules.find((r) => r.id === id));
       let next = E.setTrigger(rules, id, key);
       if (loose) next = E.patchTrigger(next, id, forTrait(next.find((r) => r.id === id).when));
@@ -507,7 +507,7 @@ export function BlockEditor(props) {
     removeCond: (at) => commit(E.removeCond(rules, at)),
     dropStep: (d, to) => {
       if (d.kind === 'rule') {
-        // 一整组散积木拖进别的效果：动作按顺序插到这里，条件接到那条效果开头的条件后面
+        // 整组散积木拖进其他效果：动作按顺序插入此处，条件接在该效果开头的条件之后
         const from = rules.find((r) => r.id === d.rule);
         if (!from || from.id === to.rule) return;
         let next = rules;
@@ -534,7 +534,7 @@ export function BlockEditor(props) {
     const box = canvasRef.current.getBoundingClientRect();
     const at = { x: ev.clientX - box.left + canvasRef.current.scrollLeft - (d.dx ?? 16), y: ev.clientY - box.top + canvasRef.current.scrollTop - (d.dy ?? 12) };
     dragEnd();
-    // 还没有位置的效果先钉在现在显示的地方：不然新放的这块有了位置，它们会被挪到它下面去
+    // 尚无位置的效果先固定在当前显示的位置：否则新放入的积木有了位置后，这些效果会被移到它下方
     let pinned = rules;
     for (const r of rules) if (!r.at && auto[r.id]) pinned = E.patchRule(pinned, r.id, { at: auto[r.id] });
     dropOn(pinned, d, at);
@@ -542,14 +542,14 @@ export function BlockEditor(props) {
   const dropOn = (rules, d, at) => {
     if (d.src === 'canvas' && d.kind === 'rule') return commit(E.patchRule(rules, d.rule, { at: { x: Math.max(0, at.x), y: Math.max(0, at.y) } }));
     if (d.src === 'palette' && d.kind === 'when') return commit(E.addRule(rules, E.makeRule(rules, { when: newWhen(d.key), tier: tierOf(), at })), tooMany);
-    // 动作、条件放到空白处：单独一组，不自动配“当…时”
+    // 动作、条件放到空白处：形成单独一组，不自动配“当…时”
     if (d.src === 'palette' && d.kind === 'do') {
       const side = d.key === 'if' ? 'battle' : ACTIONS[d.key].side === 'prep' ? 'prep' : 'battle';
       return commit(E.addRule(rules, looseRule({ at, step: newStep(d.key, side) })), tooMany);
     }
     if (d.src === 'palette' && d.kind === 'if') return commit(E.addRule(rules, looseRule({ at, cond: defaults('if', d.key) })), tooMany);
     if (d.src === 'canvas' && d.kind === 'step') {
-      // 动作拖出来：单独一组散积木（档位沿用原来那条的）
+      // 拖出动作：形成单独一组散积木（沿用原效果的档位）
       const from = rules.find((r) => r.id === d.rule);
       const step = E.getStep(rules, d);
       if (!from || !step) return;
@@ -565,11 +565,11 @@ export function BlockEditor(props) {
     else if (d.kind === 'step') commit(E.removeStep(rules, d));
     else if (d.kind === 'cond') commit(E.removeCond(rules, d.at));
   };
-  // 点左边的积木：加到选中的那条效果里，没有选中时新起一条
+  // 点击左侧的积木：加入选中的效果，未选中时新建一条
   const pick = (item) => {
     const target = rules.find((r) => r.id === selected);
     if (item.kind === 'when') {
-      // 选中的是散积木：给它接上这个“当…时”
+      // 选中的是散积木：为其接上这个“当…时”
       if (target && isLoose(target)) return commit(E.setTrigger(rules, target.id, item.key));
       const r = E.makeRule(rules, { when: newWhen(item.key), tier: target?.tier ?? tierOf() });
       setSelected(r.id);
@@ -587,12 +587,12 @@ export function BlockEditor(props) {
     if (target && (!side || side === 'both' || side === sideOfRule(target.id))) {
       return commit(E.putStep(rules, { rule: target.id, parent: [], index: target.do.length }, newStep(item.key, sideOfRule(target.id))), tooMany);
     }
-    // 没选中效果（或者选中的那条接不了这块）：单独一组，不自动配“当…时”
+    // 未选中效果（或选中的效果无法接上这块）：形成单独一组，不自动配“当…时”
     const r = looseRule({ tier: target?.tier ?? tierOf(), step: newStep(item.key, s) });
     setSelected(r.id);
     commit(E.addRule(rules, r), tooMany);
   };
-  // 整理：按档位排成一列，记下位置
+  // 整理：按档位排成一列，记录位置
   const tidy = () => {
     const el = canvasRef.current;
     const heightOf = (id) => el.querySelector(`[data-rule="${CSS.escape(id)}"]`)?.offsetHeight ?? 120;
@@ -606,7 +606,7 @@ export function BlockEditor(props) {
     commit(next);
   };
 
-  // 没有位置的效果（新点出来的、AI 写的、从说明读出来的）排在已摆好的下面
+  // 没有位置的效果（新点击添加的、AI 写的、从说明读出的）排在已摆好的效果下方
   useLayoutEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -646,7 +646,7 @@ export function BlockEditor(props) {
     bonds: (props.bonds ?? []).map((b) => ({ id: b.id, name: b.name })), items: (props.items ?? []).map((i) => ({ id: i.id, name: i.name })),
     chess: (props.chess ?? []).map((c) => ({ id: c.id, name: c.name })), summons: (props.summons ?? []).map((x) => ({ key: x.key, name: x.name })),
   };
-  // 从说明读出来的效果：换上不重复的 id，排在画布下面
+  // 从说明读出的效果：换上不重复的 id，排在画布下方
   const addRead = (list) => {
     if (rules.length + list.length > RULE_LIMITS.rules) return `超出上限：一处最多 ${RULE_LIMITS.rules} 条效果，当前已有 ${rules.length} 条。请少勾选几条，或者先删除一些。`;
     let next = rules;
@@ -657,7 +657,7 @@ export function BlockEditor(props) {
       else delete one.tier;
       next = [...next, one];
     }
-    // 先告诉外面（特质要顺带改成“不要官方特质”，和这次保存一起发出去）
+    // 先通知外部（特质需要同时改为“不要官方特质”，与本次保存一起发送）
     props.seed?.onAdopt?.();
     commit(next);
     setTextOpen(false);

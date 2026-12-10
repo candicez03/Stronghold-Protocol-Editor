@@ -1,4 +1,4 @@
-// 插件管理：列出、删除（移到 _removed）、恢复、彻底删除；游戏在运行时交给原版的插件工作室。
+// 插件管理：列出、删除（移到 _removed）、恢复、彻底删除；游戏运行时交给原版的插件工作室。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -89,7 +89,7 @@ test('删除、恢复、彻底删除；不合法的名字和符号链接都拒�
   assert.equal(listed.removed[0].entry, entry);
   assert.equal(listed.removed[0].name, '马拉松模式');
 
-  // 删掉以后又有了同名插件：不能恢复到它上面
+  // 删除后又出现了同名插件：不能恢复覆盖它
   fs.mkdirSync(path.join(dir, 'marathon'));
   await assert.rejects(shelf.restore(entry), (e) => e.status === 409 && /已存在名为 marathon/.test(e.message));
   fs.rmdirSync(path.join(dir, 'marathon'));
@@ -97,7 +97,7 @@ test('删除、恢复、彻底删除；不合法的名字和符号链接都拒�
   assert.equal(back.restored, 'marathon');
   assert.ok(fs.existsSync(path.join(dir, 'marathon', 'plugin.json')));
 
-  // 同一时刻删两次也不会撞名
+  // 同一时刻删除两次也不会重名
   const a = await shelf.remove('marathon');
   fs.cpSync(path.join(dir, REMOVED_DIR, a.to.split('/')[1]), path.join(dir, 'marathon'), { recursive: true });
   const b = await shelf.remove('marathon');
@@ -148,10 +148,10 @@ test('游戏在运行时：通过原版的插件工作室删除，正在被房�
     assert.equal(seen[0].url, '/studio/api/plugins/remove');
     assert.equal(seen[0].key, 'k'.repeat(22));
     assert.deepEqual(seen[1].body, { ids: ['edit-abc12345'] });
-    // 编辑器自己没有动文件夹（是工作室的事）
+    // 编辑器自身未移动文件夹（由工作室处理）
     assert.ok(fs.existsSync(path.join(dir, 'marathon')));
 
-    // 没有钥匙、或者连不上工作室：让用户先停止游戏
+    // 没有密钥或无法连接工作室：提示用户先停止游戏
     fs.rmSync(path.join(dir, '.studio-key'));
     await assert.rejects(shelf.remove('broken'), (e) => e.status === 409 && /先停止游戏/.test(e.message));
     fs.writeFileSync(path.join(dir, '.studio-key'), 'k'.repeat(22));
@@ -165,7 +165,7 @@ test('编辑器接口：导出的插件出现在列表里，可以删除和恢�
   const game = path.join(tmp, 'game');
   fs.cpSync(FIXTURE, game, { recursive: true });
   const shown = [];
-  // 游戏端口用一个空着的（开发者本机正开着游戏时，默认的 3000 会被认成“游戏正在运行”）
+  // 游戏端口使用一个空闲端口（开发者本机正运行游戏时，默认的 3000 会被误认为“游戏正在运行”）
   const gamePort = await new Promise((resolve) => {
     const s = http.createServer().listen(0, '127.0.0.1', () => {
       const { port } = /** @type {import('node:net').AddressInfo} */ (s.address());

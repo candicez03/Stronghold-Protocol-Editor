@@ -1,31 +1,31 @@
-// 规则 → 原版能跑的东西。每条规则按这个顺序找路（越靠前越省、越接近官方）：
-//   1. 照搬官方：特质照搬官方特质（只给商店干员）
-//   2. 编辑器以前的那条路：新盟约、官方盟约的常用效果走原版 DSL 或 script.js 里测过的那几段（presets.js）；
-//      特质的自定义效果走原版的特质 DSL
-//   3. 通用解释器：战斗里的（runtimeBattle.js）、备战的（runtimePrep.js）
-// 只能照搬官方的积木（ACTIONS 的 run 只有 official）放在别处时报问题，不会悄悄丢掉。
+// 规则 → 原版可运行的内容。每条规则按以下顺序选择导出方式（越靠前开销越小、越接近官方）：
+//   1. 照搬官方：特质照搬官方特质（仅限商店干员）
+//   2. 编辑器早期的导出方式：新盟约、官方盟约的常用效果使用原版 DSL 或 script.js 中已测试的几段逻辑（presets.js）；
+//      特质的自定义效果使用原版的特质 DSL
+//   3. 通用解释器：战斗（runtimeBattle.js）、备战（runtimePrep.js）
+// 只能照搬官方的积木（ACTIONS 的 run 只有 official）用在其他位置时报告问题，不会静默丢弃。
 
 import { flatten, actionText, triggerText } from './ir.js';
 import { ACTIONS, TRIGGERS } from './vocab.js';
 import { flatToBondEffect, ruleToTraitEffect } from './presets.js';
 
-/** 通用解释器认得的动作（战斗 / 备战）。 */
+/** 通用解释器可识别的动作（战斗 / 备战）。 */
 const GENERIC = {
   battle: new Set(['buff', 'status', 'damage', 'heal', 'sp', 'ammo', 'refill', 'shield', 'revive', 'redeploy', 'summon', 'wind', 'battleLayers', 'dp']),
   prep: new Set(['funds', 'nextFunds', 'setIncome', 'layers', 'item', 'randomItem', 'chess', 'randomChess', 'freeRefresh', 'price', 'sellPrice', 'deployCap', 'extraCount', 'promote', 'triggerGain']),
 };
 
-/** 备战的通用解释器接得住的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子里没有“放上场”）。 */
+/** 备战通用解释器支持的触发（runtimePrep.js 的 HOOK；原版的 meta 钩子中没有“放上场”）。 */
 const GENERIC_PREP_TRIGGERS = new Set(['roundStart', 'income', 'prepStart', 'prepEnd', 'gain', 'sold', 'buy', 'refresh', 'levelUp', 'merge', 'spend', 'battleEnd', 'layersEvery', 'layersReach']);
 
 const flatId = (f, i) => (i ? `${f.id}.${i}` : f.id);
 
 /**
  * 盟约（新盟约、官方盟约）的规则。
- * @param {any[]} rules 规整过的规则（带 tier）
+ * @param {any[]} rules 已规整的规则（带 tier）
  * @param {{ bond: string, core: boolean }} owner
  * @returns {{ legacy: any[], battle: any[], prep: any[], problems: string[] }}
- *   legacy：以前的 BondEffect（交给 bonds.js 原来的 emit）；battle / prep：通用解释器的平铺规则
+ *   legacy：早期的 BondEffect（交给 bonds.js 原有的 emit）；battle / prep：通用解释器的平铺规则
  */
 export function lowerBondRules(rules, owner) {
   const legacy = [];
@@ -35,7 +35,7 @@ export function lowerBondRules(rules, owner) {
   for (const rule of rules) {
     if (rule.official) continue;
     const flats = flatten(rule).map((f) => ({ ...f, tier: rule.tier ?? 1 }));
-    // “每消耗1发弹药：填充 + 回复技力”是两步：同一个召唤物合成以前的一个效果
+    // “每消耗1发弹药：填充 + 回复技力”是两步：同一个召唤物的两步合并为一个早期效果
     const merged = [];
     flats.forEach((f, i) => {
       const e = flatToBondEffect(f);
@@ -64,7 +64,7 @@ export function lowerBondRules(rules, owner) {
 /**
  * 干员特质的规则。
  * @param {any[]} rules
- * @param {{ char: string, shop: boolean }} owner shop：商店干员（能照搬官方特质）
+ * @param {{ char: string, shop: boolean }} owner shop：商店干员（可以照搬官方特质）
  * @returns {{ official: any[], dsl: any[], battle: any[], prep: any[], problems: string[] }}
  *   official：照搬官方特质的 TraitEffect；dsl：特质 DSL 的 TraitEffect；battle / prep：通用解释器
  */
@@ -95,7 +95,7 @@ export function lowerTraitRules(rules, owner) {
 }
 
 /**
- * 策略（官方策略加的规则）。
+ * 策略（官方策略新增的规则）。
  * @param {any[]} rules @param {{ band: string }} owner
  */
 export function lowerBandRules(rules, owner) {
@@ -112,7 +112,7 @@ export function lowerBandRules(rules, owner) {
   return { battle, prep, problems };
 }
 
-/** 一条平铺规则交给通用解释器。跑不了的写进 problems。 */
+/** 一条平铺规则交给通用解释器。无法运行的写入 problems。 */
 function generic(f, owner, i, problems) {
   const side = TRIGGERS[f.when.t].side;
   const def = ACTIONS[f.act.t];
@@ -130,12 +130,12 @@ function generic(f, owner, i, problems) {
   return { side, rule };
 }
 
-/** 特质 DSL（原版 PLUGIN-DSL §10）能写的规则 → 以前的 TraitEffect（`时机.funds / layers / gainItem`）。 */
+/** 特质 DSL（原版 PLUGIN-DSL §10）可以表达的规则 → 早期的 TraitEffect（`时机.funds / layers / gainItem`）。 */
 function traitDsl(rule) {
   if (rule.do.length !== 1 || rule.do[0].t === 'if' || rule.limit) return null;
   const when = { gain: 'gain', place: 'deploy', roundStart: 'roundStart', merge: 'merge', levelUp: 'levelUp', battleEnd: 'battleResult' }[rule.when.t];
   if (!when || ((rule.when.t === 'gain' || rule.when.t === 'place') && rule.when.who !== 'self')) return null;
-  // 条件：至多一个“某盟约已激活”加一个“本盟约达到第几档”（DSL 的 bondActive）
+  // 条件：至多一个“某盟约已激活”，加上一个“本盟约达到指定档位”（DSL 的 bondActive）
   const active = rule.if.filter((c) => c.t === 'active');
   const tier = rule.if.filter((c) => c.t === 'tier');
   if (rule.if.length !== active.length + tier.length || active.length > 1 || tier.length > 1 || (tier.length && !active.length)) return null;

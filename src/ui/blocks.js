@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, subjectWho } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -20,7 +20,7 @@ let drag = null;
 /** 按在输入框、下拉框上时不开始拖动（否则无法选中文字）。 */
 let pressedField = false;
 
-const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段', both: '均可' };
+const SIDE_LABEL = { battle: '战斗里', prep: '备战阶段' };
 const ATTACH_TIERED = new Set(['bond', 'addon']);
 
 /** 参数不在积木句子中时，前面显示的小字。 */
@@ -53,17 +53,24 @@ const parsed = (s, pct) => (pct ? Number(s) / 100 : Number(s));
 /** 积木在左侧列表中的显示：用默认参数读出的句子。 */
 const sampleNames = { token: () => '召唤物', item: () => '装备', chess: () => '干员', bond: () => '盟约', thisBond: '本盟约' };
 
+const SIDE_ORDER = { battle: 0, prep: 1, both: 2 };
+
+/**
+ * 积木盒的内容：每类（当…时 / 如果… / 做什么）按词表的分类分组，组内战斗在前、备战在后。
+ * @returns {Record<string, { cat: string, label: string, items: any[] }[]>}
+ */
 function paletteGroups(attach) {
   const tiered = ATTACH_TIERED.has(attach);
   const group = (table, kind, text, keep = () => true) => {
-    const out = { battle: [], prep: [], both: [] };
+    const byCat = new Map(Object.keys(CATEGORIES[kind]).map((c) => [c, []]));
     for (const [key, def] of Object.entries(table)) {
       if (!keep(key, def)) continue;
       const d = defaults(kind, key);
       if (attach === 'trait' && d.who === 'members') d.who = 'self';
-      out[def.side].push({ kind, key, text: text(d), hint: def.hint });
+      byCat.get(def.cat).push({ kind, key, side: def.side, text: text(d), hint: def.hint, cat: CATEGORIES[kind][def.cat] });
     }
-    return out;
+    return [...byCat].filter(([, items]) => items.length)
+      .map(([cat, items]) => ({ cat, label: CATEGORIES[kind][cat], items: items.sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]) }));
   };
   return {
     when: group(TRIGGERS, 'when', (w) => triggerText(w, sampleNames)),
@@ -84,35 +91,37 @@ const SEARCH_KINDS = [['when', '当…时'], ['if', '如果…'], ['do', '做什
 
 /** 积木是否符合搜索词：每个词都要出现在积木文字、说明或类别中（含近义词）。 */
 function searchHit(item, query) {
-  const hay = `${item.text} ${item.hint ?? ''} ${SEARCH_KINDS.find(([k]) => k === item.kind)?.[1] ?? ''}`.toLowerCase();
+  const hay = `${item.text} ${item.hint ?? ''} ${item.cat ?? ''} ${SEARCH_KINDS.find(([k]) => k === item.kind)?.[1] ?? ''}`.toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w) || SEARCH_ALIASES.some(([a, b]) => w.includes(a) && hay.includes(b.toLowerCase())));
 }
 
 function Palette({ attach, onPick, onTrash }) {
   const [tab, setTab] = useState('when');
+  const [cat, setCat] = useState(''); // 只看这一类；空为全部
   const [hot, setHot] = useState(false);
   const [query, setQuery] = useState('');
   const groups = paletteGroups(attach);
-  const tabs = SEARCH_KINDS;
   const start = (item) => (ev) => {
     drag = { src: 'palette', kind: item.kind, key: item.key };
     ev.dataTransfer.effectAllowed = 'copy';
     ev.dataTransfer.setData('text/plain', item.text);
     document.body.classList.add('bk-dragging');
   };
-  const list = groups[tab];
-  const blockItem = (item, side) => html`<div class=${`blk ${blockClass(item.kind, side)}`} draggable="true" title=${item.hint ?? ''}
-    onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`;
-  const ifBlock = { kind: 'do', key: 'if', text: '如果 ◇ 就…', hint: '满足条件时才执行里面的动作，可以嵌套多层' };
+  const blockItem = (item) => (item.kind === 'do' && item.key === 'if'
+    ? html`<div class="blk blk-ifp" draggable="true" title=${IF_BLOCK.hint} onDragStart=${start(IF_BLOCK)} onDragEnd=${dragEnd}
+        onClick=${() => onPick(IF_BLOCK)}>${IF_BLOCK.text}</div>`
+    : html`<div class=${`blk ${blockClass(item.kind, item.side)}`} draggable="true" title=${item.hint ?? ''}
+        onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`);
+  const pickTab = (k) => { setTab(k); setCat(''); };
   // 搜索：跨三类列出符合的积木
   const found = query.trim()
     ? SEARCH_KINDS.map(([k, label]) => ({
         k,
         label,
-        items: [...(k === 'do' ? [{ ...ifBlock, side: 'both' }].filter((x) => searchHit(x, query)) : []),
-          ...['battle', 'prep', 'both'].flatMap((side) => groups[k][side].filter((x) => searchHit(x, query)).map((x) => ({ ...x, side })))],
+        items: [...(k === 'do' ? [IF_BLOCK] : []), ...groups[k].flatMap((g) => g.items)].filter((x) => searchHit(x, query)),
       })).filter((g) => g.items.length)
     : null;
+  const shownGroups = groups[tab].filter((g) => !cat || g.cat === cat);
   return html`<div class=${`bk-palette${hot ? ' trash' : ''}`}
       onDragOver=${(ev) => { if (drag?.src === 'canvas') { ev.preventDefault(); setHot(true); } }}
       onDragLeave=${() => setHot(false)}
@@ -126,29 +135,30 @@ function Palette({ attach, onPick, onTrash }) {
           ${found.length === 0 && html`<p class="muted small">没有找到符合“${query.trim()}”的积木。换一个词试试，或者清空搜索后按类别浏览。</p>`}
           ${found.map((g) => html`<div class="bk-group">
             <div class="bk-group-title">${g.label}</div>
-            ${g.items.map((item) => (item.key === 'if' && item.kind === 'do'
-              ? html`<div class="blk blk-ifp" draggable="true" title=${item.hint} onDragStart=${start({ kind: 'do', key: 'if', text: '如果…就…' })} onDragEnd=${dragEnd}
-                  onClick=${() => onPick({ kind: 'do', key: 'if' })}>如果 ◇ 就…</div>`
-              : blockItem(item, item.side)))}
+            ${g.items.map(blockItem)}
           </div>`)}
         </div>`
       : html`<div class="bk-tabs" role="tablist">
-      ${tabs.map(([k, label]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => setTab(k)}>${label}</button>`)}
+      ${SEARCH_KINDS.map(([k, label]) => html`<button role="tab" aria-selected=${tab === k} class=${tab === k ? 'on' : ''} onClick=${() => pickTab(k)}>${label}</button>`)}
     </div>
     <div class="bk-palette-list">
-      ${tab === 'do' && html`<div class="bk-group">
-        <div class="blk blk-ifp" draggable="true" title="满足条件时才执行里面的动作，可以嵌套多层"
-          onDragStart=${start({ kind: 'do', key: 'if', text: '如果…就…' })} onDragEnd=${dragEnd}
-          onClick=${() => onPick({ kind: 'do', key: 'if' })}>如果 ◇ 就…</div>
-      </div>`}
-      ${['battle', 'prep', 'both'].map((side) => list[side].length > 0 && html`<div class="bk-group">
-        <div class="bk-group-title">${SIDE_LABEL[side]}</div>
-        ${list[side].map((item) => blockItem(item, side))}
+      <div class="bk-cats" role="group" aria-label="分类">
+        <button class=${cat ? '' : 'on'} aria-pressed=${!cat} onClick=${() => setCat('')}>全部</button>
+        ${groups[tab].map((g) => html`<button class=${cat === g.cat ? 'on' : ''} aria-pressed=${cat === g.cat} onClick=${() => setCat(cat === g.cat ? '' : g.cat)}>${g.label}</button>`)}
+      </div>
+      ${tab === 'do' && !cat && html`<div class="bk-group">${blockItem(IF_BLOCK)}</div>`}
+      ${shownGroups.map((g) => html`<div class="bk-group" role="group" aria-label=${g.label}>
+        <div class="bk-group-title">${g.label}</div>
+        ${g.items.map(blockItem)}
       </div>`)}
+      ${tab !== 'if' && html`<div class="bk-legend muted small">${Object.entries(SIDE_LABEL).map(([k, label]) => html`<span><span class=${`bk-dot ${k}`}></span>${label}</span>`)}</div>`}
     </div>`}
     <div class="bk-trash-tip muted small">${hot ? '松开即删除' : '把画布上的积木拖到这里即可删除'}</div>
   </div>`;
 }
+
+/** “如果…就…”块：放在“做什么”的最前面。 */
+const IF_BLOCK = { kind: 'do', key: 'if', side: 'both', text: '如果 ◇ 就…', hint: '满足条件时才执行里面的动作，可以嵌套多层' };
 
 function dragEnd() {
   drag = null;

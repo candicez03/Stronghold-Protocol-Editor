@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRule, normalizeRules, ruleText, checkRule, flatten, defaults, valueText } from '../src/core/rules/ir.js';
-import { TRIGGERS, CONDITIONS, ACTIONS, subjectWho } from '../src/core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, CATEGORIES, subjectWho } from '../src/core/rules/vocab.js';
 import { bondEffectToRule, flatToBondEffect, traitEffectToRule, ruleToTraitEffect } from '../src/core/rules/presets.js';
 import { lowerBondRules, lowerTraitRules, lowerBandRules } from '../src/core/rules/lower.js';
 import { prepHandler } from '../src/core/rules/runtimePrep.js';
@@ -21,6 +21,17 @@ test('每块积木都有白话，默认参数规整后不变', () => {
       assert.ok(text && !text.includes('undefined') && !text.includes('{'), `${kind}.${key}：${text}`);
       assert.deepEqual(normalizeRule(rule), rule, `${kind}.${key} 规整两次一样`);
     }
+  }
+});
+
+test('积木盒分类：每块积木都属于词表里的一类，每类都有积木', () => {
+  for (const [kind, table] of [['when', TRIGGERS], ['if', CONDITIONS], ['do', ACTIONS]]) {
+    const used = new Set();
+    for (const [k, def] of Object.entries(table)) {
+      assert.ok(CATEGORIES[kind][def.cat], `${kind}.${k} 的分类 ${def.cat}`);
+      used.add(def.cat);
+    }
+    assert.deepEqual(Object.keys(CATEGORIES[kind]).filter((c) => !used.has(c)), [], `${kind} 没有空的分类`);
   }
 });
 

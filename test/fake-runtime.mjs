@@ -151,11 +151,13 @@ export const calls = (log, kind) => log.filter((x) => x[0] === kind).map((x) => 
 export function fakePrep(state = {}, chess = {}) {
   const log = [];
   const counters = {};
-  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, ...state };
+  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, ...state };
   const rng = () => 0;
   rng.pick = (list) => list[0];
   const ctx = {
     log, round: s.round, rng,
+    data: { bonds: Object.fromEntries(Object.keys(s.bonds).map((id) => [id, { isCore: s.core.includes(id) }])) },
+    sellPrice: (uid) => s.sell[uid] ?? 1,
     chessRecord: (id) => chess[id] ?? null,
     pieceBonds: () => null,
     bond: (id) => s.bonds[id] ?? null,

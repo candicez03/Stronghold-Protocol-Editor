@@ -43,6 +43,17 @@ export function prepHandler(RULES) {
     const list = Array.isArray(all) ? all : Object.keys(all || {}).map((key) => ({ bondId: key, ...all[key] }));
     return list.filter((b) => b && b.active).map((b) => b.bondId || b.id);
   }
+  /** 核心盟约（原版数据的 isCore）。 */
+  function isCore(ctx, id) {
+    const r = ctx.data && ctx.data.bonds ? ctx.data.bonds[id] : null;
+    return !!(r && r.isCore);
+  }
+  /** 棋子的售出价格（效果改过的价格优先）。 */
+  function sellOf(ctx, piece) {
+    if (!piece) return 0;
+    if (ctx.sellPrice && piece.uid != null) return Number(ctx.sellPrice(piece.uid)) || 0;
+    return Number(rec(ctx, piece).sellPrice) || 0;
+  }
   function roundStats(ctx) {
     return ctx.roundStats ? ctx.roundStats() : {};
   }
@@ -55,9 +66,9 @@ export function prepHandler(RULES) {
     const f = H.who[who];
     return f ? f(piece, x, k) : true;
   }
-  function perCount(what, x) {
-    const f = H.per[what];
-    return f ? f(x, k) : 0;
+  function perCount(per, x) {
+    const f = H.per[per.what];
+    return f ? f(x, k, per) : 0;
   }
   function value(v, x) {
     if (typeof v === 'number') return v;
@@ -78,7 +89,7 @@ export function prepHandler(RULES) {
     if (v.per) {
       const every = elite && v.per.eliteEvery ? v.per.eliteEvery : v.per.every || 1;
       const add = elite && v.per.eliteAdd != null ? v.per.eliteAdd : v.per.add;
-      n += add * Math.floor(perCount(v.per.what, x) / every);
+      n += add * Math.floor(perCount(v.per, x) / every);
     }
     if (v.max) n = Math.min(n, v.max);
     return n;
@@ -152,7 +163,7 @@ export function prepHandler(RULES) {
 
   /** 处理器使用的接口 */
   const k = {
-    H, PREFIX, rec, charOf, bondsOfPiece, isElite, chessOnly, bondInfo, activeBonds, roundStats, bondOf, matchesWho, perCount, value, condOk,
+    H, PREFIX, rec, charOf, bondsOfPiece, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
   };
 
   // ---- 注册钩子：只注册用到的 ----

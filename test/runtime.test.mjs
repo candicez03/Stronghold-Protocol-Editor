@@ -386,6 +386,34 @@ test('备战解释器：加层数的对象（本盟约、指定、自身所属�
     assert.deepEqual(c2.log, [['layers', 'yan', 1, true]]);
   }));
 
+test('备战解释器：整备区人数、同一行人数、某盟约不同阶的干员数、售出价格合计；加给核心盟约、附加盟约、整备区每名干员、正前方所有干员', () =>
+  bothPrep(({ handler }) => {
+    const chess = { a: { charId: 'c1', bonds: ['yan'], tier: 1 }, b: { charId: 'c2', bonds: ['yan', 'zz'], tier: 2 }, c: { charId: 'c3', bonds: ['zz'], tier: 2 }, d: { charId: 'c4', bonds: ['yan'], tier: 2 } };
+    const funds = (id, per) => ({ id, when: { t: 'prepEnd' }, do: [{ t: 'funds', value: { n: 0, per: { add: 1, ...per } } }] });
+    const which = (w) => ({ id: w, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: w, value: { n: 1 }, needActive: 'yes' }] });
+    const trait = { kind: 'trait', char: 'c1' };
+    const h = handler({
+      prep: flatRules(
+        trait,
+        funds('bench', { what: 'bench' }), funds('row', { what: 'row' }), funds('tiersYan', { what: 'tiers', bond: 'yan' }), funds('tiersTop', { what: 'tiers', bond: 'top' }),
+        funds('sell', { what: 'boardSell' }),
+        which('core'), which('extra'), which('benchEach'), which('frontAll'),
+      ),
+    });
+    const ctx = fakePrep(prepPlayer({
+      bonds: { yan: { active: true, layers: 5 }, zz: { active: true, layers: 9 }, kj: { active: false } }, core: ['yan', 'kj'], sell: { 1: 2, 2: 3, 3: 4 },
+      board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }, { uid: 3, id: 'c', row: 1, col: 0 }],
+      hand: [{ uid: 4, id: 'd' }, { uid: 5, id: 'b' }],
+    }), chess);
+    h.onPrepEnd(ctx, {});
+    assert.deepEqual(ctx.log, [
+      ['funds', 2], ['funds', 2], ['funds', 2], ['funds', 1], ['funds', 9],
+      ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
+      ['layers', 'yan', 1, true], ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
+      ['layers', 'yan', 1, true], ['layers', 'zz', 1, true],
+    ]);
+  }));
+
 test('备战解释器：动作调用原版接口（资金、暂存资金、收入、装备、干员、刷新、部署人数、激活人数、晋升、触发获得时、售出价格）', () =>
   bothPrep(({ handler }) => {
     const trait = { kind: 'trait', char: 'c1' };

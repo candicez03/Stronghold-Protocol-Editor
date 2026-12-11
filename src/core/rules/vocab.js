@@ -222,6 +222,10 @@ export const LAYER_BONDS = Object.freeze({
   random: '随机一个已激活的盟约',
   allActive: '所有已激活的盟约',
   neighbors: '自身和相邻一格干员各自的已激活盟约',
+  frontAll: '自身正前方所有干员各自的已激活盟约',
+  benchEach: '整备区每名干员各自的已激活盟约',
+  core: '已激活的核心盟约',
+  extra: '已激活的附加盟约',
 });
 
 export const ACTIONS = Object.freeze({
@@ -304,7 +308,8 @@ export const ACTIONS = Object.freeze({
  * 数值表达式：{ n, layer?, per?, max?, elite? }
  *   n      基础值
  *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再增加 add（“受层数影响”）
- *   per    { add, what, every = 1 }：每有 every 个 what 再增加 add（what：VALUE_PER 的键）
+ *   per    { add, what, every = 1, bond? }：每有 every 个 what 再增加 add（what：VALUE_PER 的键）
+ *          bond：只数这个盟约的干员（VALUE_PER 中带 bond 的项；'this' 为本盟约，'top' 为层数最多的已激活盟约）
  *   max    上限（0 或不写表示不限）
  *   elite  精锐时改用该基础值（特质的“普通 / 精锐”）
  * 也可以直接写数字。
@@ -313,7 +318,7 @@ export const VALUE_PER = Object.freeze({
   elite: { label: '场上的精锐干员', text: (k) => `场上每有${k}名精锐干员` },
   members: { label: '场上的本盟约干员', text: (k) => `场上每有${k}名本盟约干员` },
   activeBonds: { label: '已激活的盟约', text: (k) => `每有${k}种已激活的盟约` },
-  tiers: { label: '场上不同等阶的干员', text: (k) => `场上每有${k}种不同等阶的干员` },
+  tiers: { label: '场上不同等阶的干员', bond: true, text: (k, b = '') => `场上每有${k}名不同阶的${b}干员` },
   equipped: { label: '携带装备的干员', text: (k) => `每有${k}名携带装备的干员` },
   roundGain: { label: '本回合获得的干员', text: (k) => `本回合每获得${k}名干员` },
   roundRefresh: { label: '本回合刷新的次数', text: (k) => `本回合每刷新${k}次` },
@@ -321,4 +326,7 @@ export const VALUE_PER = Object.freeze({
   shopLevel: { label: '调度中心等级', text: (k) => `调度中心每${k}级` },
   sellPrice: { label: '自身售出价格', text: (k) => `自身售出价格每${k}资金` },
   alive: { label: '存活的我方干员', text: (k) => `每有${k}名存活的我方干员` },
+  bench: { label: '整备区的干员', text: (k) => `整备区每有${k}名干员` },
+  row: { label: '同一行的干员', text: (k) => `同一行每有${k}名干员` },
+  boardSell: { label: '场上所有干员的售出价格', text: (k) => `场上所有干员的售出价格每有${k}资金` },
 });

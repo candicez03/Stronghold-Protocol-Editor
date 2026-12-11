@@ -1,6 +1,6 @@
 // 句子两端的写法：句尾的括号（NOTES）和句首的条件、“每有…”、战斗中的时机（OPENERS）。
 
-import { re, int, STATUS, statusOf } from './text.js';
+import { re, int, namesIn, STATUS, statusOf } from './text.js';
 import { TRIGGERS } from '../vocab.js';
 
 /** 相对本干员的位置 → 对象（vocab.js 的 WHO）。 */
@@ -37,8 +37,12 @@ export const OPENERS = [
   { re: /^若同一行有(\d+)名干员，/, apply: (m, st) => st.conds.push({ t: 'sameRow', n: Number(m[1]) }) },
   { re: /^若当前为奇数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: 'every', n: 2, from: 1 }) },
   { re: /^场上每有一名携带装备的干员，/, apply: (m, st) => (st.per = { what: 'equipped' }) },
-  { re: re('^本回合每刷新过{N}次，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
-  { re: re('^本回合每花费{N}资金，'), apply: (m, st) => (st.per = { what: 'roundSpend', every: int(m[1]) }) },
+  { re: re('^本回合每(?:刷新过|进行过){N}次(?:刷新)?，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
+  { re: re('^本回合每(?:花费|消耗){N}资金，'), apply: (m, st) => (st.per = { what: 'roundSpend', every: int(m[1]) }) },
+  { re: re('^整备区中?每有{N}[名个]干员，?'), apply: (m, st) => (st.per = { what: 'bench', every: int(m[1]) }) },
+  { re: re('^同一行每有{N}名干员，?'), apply: (m, st) => (st.per = { what: 'row', every: int(m[1]) }) },
+  // bondName 由 sentence 换成盟约 id（找不到时整句无法识别）
+  { re: re('^场上每有{N}名不同阶的【([^】]+)】干员，?'), apply: (m, st) => (st.per = { what: 'tiers', every: int(m[1]), bondName: m[2] }) },
   { re: re('^(?:本回合|当前休整期)每获得过{N}名干员，'), apply: (m, st) => (st.per = { what: 'roundGain', every: int(m[1]) }) },
   { re: /^每有一名存活的我方干员，/, apply: (m, st) => (st.per = { what: 'alive' }) },
   {
@@ -133,6 +137,34 @@ export const OPENERS = [
     apply(m, st) {
       st.event = { t: 'death', who: 'allies' };
       st.limit = { perBattle: Number(m[1]) };
+    },
+  },
+];
+
+/**
+ * 整行改写（去掉行首的标签之后、按“；”分句之前）：把一句里的几项拆成几句，每句再按通常的写法读。
+ * to(m) 返回改写后的文字；返回 null 时不改写。
+ */
+export const REWRITES = [
+  {
+    // “使已激活的【A】层数+2（每场战斗至多32层），【B】层数+2（每场战斗至多16层）”：两项各有上限，拆成两句
+    re: /^(.*?使已激活的)((?:【[^】]+】)+(?:临时)?层数\+\d+（[^（）]+）)，((?:【[^】]+】)+(?:临时)?层数\+\d+（[^（）]+）)$/,
+    to: (m) => `${m[1]}${m[2]}；${m[1]}${m[3]}`,
+  },
+  {
+    // “场上每有1名不同阶的【A】/【B】干员使已激活的【A】层数+6/【B】层数+4”（或“【A】/【B】层数+4”）：各数各的，拆成两句
+    re: /^(.*?每有\d+名不同阶的)((?:【[^】]+】\/)+【[^】]+】)干员，?使已激活的(.+)$/,
+    to(m) {
+      const who = namesIn(m[2]);
+      const pairs = m[3].split('/');
+      let tail;
+      if (pairs.length === who.length && pairs.every((p) => /^【[^】]+】层数\+\d+$/.test(p))) tail = pairs;
+      else {
+        const one = /^((?:【[^】]+】\/)+【[^】]+】)层数\+(\d+)$/.exec(m[3]);
+        if (!one || namesIn(one[1]).length !== who.length) return null;
+        tail = namesIn(one[1]).map((b) => `【${b}】层数+${one[2]}`);
+      }
+      return who.map((b, i) => `${m[1]}【${b}】干员，使已激活的${tail[i]}`).join('；');
     },
   },
 ];

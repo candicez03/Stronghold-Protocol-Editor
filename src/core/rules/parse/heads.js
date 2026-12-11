@@ -6,6 +6,7 @@ export const TIMING = {
   售出时: { t: 'sold', who: 'self' },
   休整期结束时: { t: 'prepEnd' },
   进入休整期时: { t: 'prepStart' },
+  休整期开始时: { t: 'prepStart' },
   战斗开始时: { t: 'battleStart' },
   部署时: { t: 'deploy', who: 'self' },
   刷新时: { t: 'refresh' },

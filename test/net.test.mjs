@@ -1,7 +1,7 @@
-// 真实网络：下载固定版本的 cloudflared 和 frpc（校验 SHA-256），用真的程序开入口。
-// 需要联网，设置 SP_NET_TESTS=1 时才跑（CI 会设）：
-//   - frp：在本机起一个真的 frps，编辑器用真的 frpc 连上去，朋友从对外端口进来
-//   - Cloudflare：真的开一个免注册隧道，从公网访问回来（Cloudflare 不给隧道时跳过，不算失败）
+// 真实网络：下载固定版本的 cloudflared 和 frpc（校验 SHA-256），用真实程序开启入口。
+// 需要联网，设置 SP_NET_TESTS=1 时才运行（CI 会设置）：
+//   - frp：在本机启动真实的 frps，编辑器用真实的 frpc 连接，朋友从对外端口进入
+//   - Cloudflare：实际开启一个免注册隧道，从公网访问回来（Cloudflare 不分配隧道时跳过，不算失败）
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -26,7 +26,7 @@ let gamePort;
 
 before(async () => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-net-test-'));
-  // 下载过的工具可以留着下次用（本机反复跑时省流量）；CI 每次都从官方发布页重新下载、重新校验
+  // 下载过的工具可以保留供下次使用（本机反复运行时节省流量）；CI 每次都从官方发布页重新下载、重新校验
   toolDir = process.env.SP_TOOLS_CACHE || path.join(tmp, 'tools');
   game = http.createServer((req, res) => {
     if (req.url === '/healthz') {
@@ -96,7 +96,7 @@ test('工具：cloudflared 和 frpc 的固定版本还能从官方发布页下�
 });
 
 test('frp：本机起真的 frps，编辑器用真的 frpc 开入口，朋友从对外端口进来；令牌不对时说明原因', { skip, timeout: 300_000 }, async () => {
-  // frps 和 frpc 在同一个发布包里：同一个文件、同一个校验和，只是取出来的是 frps
+  // frps 和 frpc 在同一个发布包中：同一个文件、同一个校验和，只是取出的是 frps
   const frps = {
     ...TOOLS.frpc,
     label: 'frps',
@@ -121,14 +121,14 @@ test('frp：本机起真的 frps，编辑器用真的 frpc 开入口，朋友从
     const e = room.entrances.frp;
     assert.equal(e.state, 'running', `${e.error}\n${e.log.join('\n')}`);
     assert.deepEqual(e.urls, [`http://127.0.0.1:${remotePort}/`]);
-    // 朋友从 frps 的对外端口进来：经过 frpc、网关，到游戏；网关从 PROXY 协议拿到朋友的地址
+    // 朋友从 frps 的对外端口进入：经过 frpc、网关到达游戏；网关从 PROXY 协议获取朋友的地址
     const r = await getJson(`http://127.0.0.1:${remotePort}/hello`);
     assert.equal(r.status, 200);
     assert.deepEqual(JSON.parse(r.body), { url: '/hello', xff: '127.0.0.1' });
     assert.equal((await getJson(`http://127.0.0.1:${remotePort}/studio/`)).status, 404);
     await room.check('frp');
     assert.equal(e.health?.ok, true, JSON.stringify(e.health));
-    // 关掉入口：frpc 退出，对外端口不再通
+    // 关闭入口：frpc 退出，对外端口不再连通
     await room.stop('frp');
     assert.ok(await until(() => !room.children.has('frp'), 10_000));
     await assert.rejects(getJson(`http://127.0.0.1:${remotePort}/hello`));

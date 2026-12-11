@@ -1,4 +1,4 @@
-// 干员特质（获得时、休整期结束时……）和“加入官方盟约”。每次修改立刻保存到工程里。
+// 干员特质（获得时、休整期结束时……）和“加入官方盟约”。每次修改立即保存到工程。
 import { h } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -25,7 +25,7 @@ const issuesOf = (view, section) => [
 
 /**
  * @param {{ charId: string, fromBond: string | null, onChanged: (state: any) => void, openBond: (id: string) => void }} props
- *   fromBond：从哪个盟约点进来的（新效果默认选这个盟约）
+ *   fromBond：进入时所在的盟约（新效果默认选择该盟约）
  */
 export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
   const [view, setView] = useState(null);
@@ -66,7 +66,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       setSaving(false);
     }
   };
-  // 照着官方特质改：普通、精锐两段说明交给积木编辑器的“从说明文字读”，放上画布时顺带去掉官方特质（不然算两遍）
+  // 照着官方特质改：普通、精锐两段说明交给积木编辑器的“从说明文字读”，放上画布时同时去掉官方特质（否则会重复计算）
   const copyOfficial = () => {
     const lines = (which) => view.official.find((f) => f.which === which)?.lines.join('\n') ?? '';
     setSeed({
@@ -99,7 +99,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     }
   };
   const [notice, setNotice] = useState(null);
-  // 换成商店干员 / 自选干员（整个工程里都换，盟约的名单一起换）
+  // 换成商店干员 / 自选干员（整个工程中同步更换，盟约名单一并更新）
   const switchSide = async (to) => {
     setSaving(true);
     setError(null);
@@ -179,7 +179,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     </article>`;
 }
 
-/** 所属盟约：官方的、插件里加入的、新盟约。每个都能退出，也能加入别的盟约；还能换成商店 / 自选干员。 */
+/** 所属盟约：官方盟约、插件中加入的盟约、新盟约。每个都可以退出，也可以加入其他盟约，还可以换成商店 / 自选干员。 */
 function BondsSection({ view, options, saving, openBond, setBond, switchSide, notice }) {
   const [pick, setPick] = useState('');
   const keyOf = (b) => (b.how === 'new' ? `new:${b.key}` : b.id);
@@ -226,7 +226,7 @@ function BondsSection({ view, options, saving, openBond, setBond, switchSide, no
   </section>`;
 }
 
-/** 商店：这名干员是几阶（商店按阶级刷出干员，售价跟着阶级走）。 */
+/** 商店：该干员的阶级（商店按阶级刷出干员，售价随阶级变化）。 */
 function ShopSection({ view, saving, setTier }) {
   const s = view.shop;
   const issues = [...s.problems.map((p) => ({ ...p, level: 'problem' })), ...s.warnings.map((p) => ({ ...p, level: 'warning' }))];
@@ -255,7 +255,7 @@ function ShopSection({ view, saving, setTier }) {
   </section>`;
 }
 
-// ---- 官方盟约：成员和插件里加入的干员 ----
+// ---- 官方盟约：成员和插件中加入的干员 ----
 
 /**
  * @param {{ bondId: string, onChanged: (state: any) => void, openOperator: (charId: string) => void }} props
@@ -276,7 +276,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
     for (const o of options?.diy ?? []) m.set(o.charId, o);
     return m;
   }, [options]);
-  // 拖到另一行：这名干员在整个工程里换成商店或自选干员
+  // 拖到另一行：该干员在整个工程中换成商店或自选干员
   const switchSide = async (charId, to) => {
     setBusy(true);
     setError(null);
@@ -300,7 +300,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
   if (!view) return html`<section data-section="join"><h3>成员</h3><p class="muted">正在读取…</p></section>`;
   const j = view.join;
   const lists = { members: j.members, diyMembers: j.diyMembers, leave: j.leave ?? [], diyLeave: j.diyLeave ?? [] };
-  // 不在保存时把整块变灰：勾选框是受控的，保存中重画会把刚勾上的又取消
+  // 保存时不把整块变灰：勾选框为受控组件，保存中重绘会取消刚刚勾选的项
   const save = async (patch) => {
     setError(null);
     try {
@@ -325,7 +325,7 @@ export function JoinSection({ bondId, onChanged, openOperator }) {
   const traitMark = (c) => (view.traits.includes(c) ? html`<span class="dot" title="改过特质"></span>` : '');
   const nameOf = (c, fallback) => fallback ?? byId.get(c)?.name ?? c;
   const other = (side) => (side === 'shop' ? 'diy' : 'shop');
-  /** 一名成员：official 是官方成员（✕ = 从盟约里移出），否则是插件里加入的（✕ = 不加入了） */
+  /** 一名成员：official 为官方成员（✕ = 从盟约中移出），否则为插件中加入的成员（✕ = 取消加入） */
   const chip = (side, c, name, official) => {
     const why = view.switchTo?.[c] ?? null;
     return html`<span class=${`chip member${dnd.item?.c === c ? ' dragging' : ''}`} data-char=${c}

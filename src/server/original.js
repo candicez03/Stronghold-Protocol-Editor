@@ -1,9 +1,9 @@
-// 编辑器对应的原版版本。CI 的集成测试和“下载原版”都用这里的固定版本。
-// 下载的包用这里记下的 SHA-256 校验（取自原版 Release 页面），走镜像下载时也不会被换掉内容。
+// 编辑器对应的原版版本。CI 的集成测试和“下载原版”都使用此处的固定版本。
+// 下载的包用此处记录的 SHA-256 校验（取自原版 Release 页面），通过镜像下载时内容也不会被替换。
 export const ORIGINAL = Object.freeze({
   repo: 'sganggs/Stronghold-Protocol',
   tag: 'v0.4.2',
-  /** 压缩包里的顶层文件夹 */
+  /** 压缩包中的顶层文件夹 */
   folder: 'Stronghold-Protocol',
   packages: Object.freeze({
     full: Object.freeze({
@@ -29,5 +29,5 @@ export function packageUrl(kind) {
   return `https://github.com/${ORIGINAL.repo}/releases/download/${ORIGINAL.tag}/${pkg.file}`;
 }
 
-/** 国内网络用的 GitHub 下载加速前缀（和原版 tools/setup.mjs 的镜像选项一致）。内容仍按 SHA-256 校验。 */
+/** 国内网络使用的 GitHub 下载加速前缀（与原版 tools/setup.mjs 的镜像选项一致）。内容仍按 SHA-256 校验。 */
 export const GITHUB_MIRROR = 'https://gh-proxy.com/';

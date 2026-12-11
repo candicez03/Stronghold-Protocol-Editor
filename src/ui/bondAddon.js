@@ -1,4 +1,4 @@
-// 官方盟约在插件里的新效果：每档可以加效果（和新盟约一样），按人数判断的高档位可以整档去掉，说明自动重写或自己写。
+// 官方盟约在插件中的新效果：每档可以添加效果（与新盟约相同），按人数判断的高档位可以整档去掉，说明自动重写或自行编写。
 import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
@@ -10,9 +10,9 @@ const html = htm.bind(h);
 /**
  * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void,
  *   fields?: any[], renderField?: (field: any) => any, recordRev?: any }} props
- *   focusKey：要跳到的部分（addon、addon-desc）；这一部分比记录晚读到，读到以后再滚动
- *   fields / renderField：这条官方记录的数值和画数值输入框的方法（和下面“数值”区是同一份，改了两边一起变）
- *   recordRev：记录改过就变，用来重新读说明
+ *   focusKey：要跳转到的部分（addon、addon-desc）；该部分晚于记录读取，读取后再滚动
+ *   fields / renderField：该官方记录的数值和绘制数值输入框的方法（与下方“数值”区共用，修改后两边同步）
+ *   recordRev：记录修改后变化，用于重新读取说明
  */
 export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], renderField = null, recordRev = null }) {
   const [view, setView] = useState(null);
@@ -52,7 +52,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const a = view.addon;
   const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
   const toggleDrop = (tier) => save({ dropTiers: a.dropTiers.includes(tier) ? a.dropTiers.filter((t) => t !== tier) : [...a.dropTiers, tier] });
-  // 这一档用到的数值：只取 bb 本身那一份（buffs 里的副本会一起改）
+  // 该档用到的数值：只取 bb 本身的那一份（buffs 中的副本会一起修改）
   const tierFields = (t) => t.keys.map((k) => fields.find((f) => f.bbKey === k && f.path[0] === 'bb')).filter(Boolean);
   const tierTop = (tier) => {
     const t = view.tiers[tier - 1];

@@ -19,7 +19,7 @@ test('numericFields：盟约的 bb 和 buffs[].bb 归成一组', () => {
   assert.deepEqual(atk.mirrors, [['buffs', 0, 'bb', 'atk_base']]);
   const need = fields.find((f) => f.key === 'need_cnt');
   assert.equal(need.mirrors.length, 2);
-  // spec 和 effectDescParams 里的数字不算
+  // 不计入 spec 和 effectDescParams 中的数字
   assert.ok(!fields.some((f) => f.path.includes('spec') || f.path.includes('effectDescParams')));
 });
 

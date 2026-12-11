@@ -1,4 +1,4 @@
-// AI 辅助：出题、读回答、检查、待批准区、OpenAI 兼容接口。
+// AI 辅助：生成任务、读取回答、检查、待批准区、OpenAI 兼容接口。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -93,7 +93,7 @@ test('检查：好的回答变成提案，人数换成档位，新召唤物用�
   assert.equal(proposal.summons[0].stats.maxHp, 4000);
   assert.equal(proposal.unsupported.length, 1);
   assert.equal(proposal.balance.length, 2);
-  // 编辑器自己的提醒：6 人档凑不齐（商店 2 + 自选 2）
+  // 编辑器自身的提醒：6 人档人数不足（商店 2 + 自选 2）
   assert.ok(proposal.editorNotes.some((n) => n.section === 'members' && /无法凑齐/.test(n.message)));
   const lines = proposalLines(proposal, bond);
   assert.deepEqual(lines.map((l) => l.at), [3, 6, 6]);
@@ -135,7 +135,7 @@ test('接受提案：新建召唤物、替换盟约的效果；盟约删掉后�
   const next = applyProposal(p, proposal);
   assert.equal(next.summons.length, 1);
   assert.equal(next.summons[0].name, '冰淇淋机');
-  // 接受后存成积木（编辑界面是积木）
+  // 接受后保存为积木（编辑界面使用积木）
   const rules = next.bonds[0].rules;
   assert.deepEqual(next.bonds[0].effects, []);
   assert.deepEqual(rules.map((r) => r.do[0].t), ['buff', 'summon', 'wind']);
@@ -160,7 +160,7 @@ test('OpenAI 兼容接口：地址、key、回答；出错时说白话', async (
   const body = JSON.parse(calls[0].init.body);
   assert.deepEqual(body.messages.map((m) => m.role), ['system', 'user']);
   assert.equal(body.temperature, undefined);
-  // 本机模型不用 key
+  // 本机模型不需要 key
   await chatComplete({ baseUrl: 'http://127.0.0.1:11434/v1', model: 'm', system: 's', user: 'u', fetchImpl: ok });
   assert.equal(calls[1].init.headers.authorization, undefined);
   const deny = async () => new Response(JSON.stringify({ error: { message: 'Invalid API key' } }), { status: 401 });
@@ -173,7 +173,7 @@ test('OpenAI 兼容接口：地址、key、回答；出错时说白话', async (
 test('接口：任务包 → 粘贴回答 → 待批准 → 接受；直接调用 AI；拒绝', async () => {
   const game = path.join(tmp, 'game');
   fs.cpSync(FIXTURE, game, { recursive: true });
-  // 假的 AI 接口：回答固定的方案
+  // 模拟的 AI 接口：返回固定的方案
   let asked = null;
   const fakeAi = http.createServer(async (req, res) => {
     let body = '';
@@ -313,7 +313,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     const id = first.proposal.id;
     assert.deepEqual(first.proposal.discussion, [{ who: 'ai', text: '好的，下面是方案：', plan: true }]);
 
-    // 复制追问：短的只有这次的话和上一版；完整版带规则和任务
+    // 复制追问：简短版只有本次的话和上一版；完整版带上规则和任务
     const short = await call('POST', 'ai/talk/task', { key, id, feedback: '6 人档太强了' });
     assert.match(short.package, /6 人档太强了/);
     assert.match(short.package, /上一版/);
@@ -322,7 +322,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.match(full.package, /# 卫戍协议编辑器[\s\S]*3人：加攻击[\s\S]*6 人档太强了/);
     await assert.rejects(call('POST', 'ai/talk/task', { key, id, feedback: '  ' }), /请先填写要发给 AI 的内容/);
 
-    // 粘贴回来的只是说话：记在方案上，方案还是待批准
+    // 粘贴回来的只是对话：记录在方案上，方案仍待批准
     const said = await call('POST', 'ai/reply', { key, id, feedback: '为什么 6 人档要冰淇淋机？', reply: '因为冰淇淋机能挡住敌人。' });
     assert.equal(said.ok, false);
     assert.equal(said.talk, '因为冰淇淋机能挡住敌人。');
@@ -330,7 +330,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.equal(said.proposal.status, 'pending');
     assert.deepEqual(said.proposal.discussion.map((m) => m.who), ['ai', 'me', 'ai']);
 
-    // 直接问：发出去的是整段对话；回答是新方案 → 旧的标成已改成新方案
+    // 直接询问：发送整段对话；回答为新方案 → 旧方案标记为已改成新方案
     await call('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
     answers.push(GOOD.replace('"value": 0.15', '"value": 0.1').replace('好的，下面是方案：', '把 3 人档降到 10%。'));
     const ran = await call('POST', 'ai/talk/run', { key, id, feedback: '3 人档也降一点' });
@@ -348,7 +348,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.equal(ran.state.project.pending, 1);
     await assert.rejects(call('POST', 'ai/talk/run', { key, id, feedback: 'x' }), (e) => e.status === 404);
 
-    // 新方案没通过检查：方案不变，讨论记下来
+    // 新方案未通过检查：方案不变，记录讨论
     answers.push('```json\n{"effects": [{"at": 4, "kind": "stat", "stat": "atkPct", "value": 0.1}]}\n```');
     const bad = await call('POST', 'ai/talk/run', { key, id: ran.proposal.id, feedback: '再改改' });
     assert.equal(bad.ok, false);
@@ -356,7 +356,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.equal(bad.proposal.id, ran.proposal.id);
     assert.equal(bad.proposal.discussion.length, 7);
 
-    // 第一次回答就没成方案：浏览器带着讨论接着说
+    // 第一次回答就未形成方案：浏览器带着讨论继续
     const nope = await call('POST', 'ai/reply', { key, reply: '{"effects": []}' });
     assert.equal(nope.ok, false);
     assert.equal(nope.thread.length, 1);
@@ -366,7 +366,7 @@ test('接口：方案卡片上接着讨论：AI 只说话 → 记在方案上；
     assert.equal(fixed.proposal.discussion.length, 3);
     await assert.rejects(call('POST', 'ai/talk/run', { key, thread: [{ role: 'user', content: 'x' }], feedback: 'y' }), /没有可以继续的讨论/);
 
-    // 积木：带着讨论接着说
+    // 积木：带着讨论继续
     const lines = { attach: 'bond', thisBond: '新拉特兰', thresholds: [3, 6], lines: ['3人：开局多给费用'] };
     answers.push('这一行是说战斗开始时给费用吗？');
     const q = await call('POST', 'ai/blocks/run', lines);

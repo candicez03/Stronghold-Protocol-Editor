@@ -1,8 +1,8 @@
-// 一条记录里“可改的数值”：找出来、配上中文名，并把同一个数值的多处副本归成一组。
+// 一条记录中“可修改的数值”：找出这些数值、配上中文名，并把同一数值的多处副本归为一组。
 //
-// 原版的记录常把同一个数值存好几份，例如盟约的 bb（界面展示用）和 buffs[n].bb（战斗读取），
-// 策略的 buffs[].bb、params 和 skills[].buffs[].bb。只改一处会让展示和战斗不一致，
-// 所以同一组里的副本总是一起改。分组规则：同一类容器（属性 / 黑板）、同一个字段名、官方值相同。
+// 原版的记录常把同一个数值存放多份，例如盟约的 bb（界面展示用）和 buffs[n].bb（战斗读取用），
+// 策略的 buffs[].bb、params 和 skills[].buffs[].bb。只修改一处会导致展示和战斗不一致，
+// 因此同一组中的副本总是一起修改。分组规则：同一类容器（属性 / 黑板）、同一个字段名、官方值相同。
 import { KINDS } from './kinds.js';
 import { fieldLabel } from './labels.js';
 
@@ -12,7 +12,7 @@ import { fieldLabel } from './labels.js';
  */
 
 const BB_CONTAINERS = new Set(['bb', 'params', 'blackboard']);
-/** 不进入的子树：英文机制说明、描述模板参数（里面的数字是序号）。 */
+/** 不进入的子树：英文机制说明、描述模板参数（其中的数字为序号）。 */
 const SKIP = new Set(['spec', 'effectDescParams', 'immunities']);
 
 export const pathKey = (path) => JSON.stringify(path);
@@ -74,7 +74,7 @@ export function numericFields(record, kind) {
 }
 
 /**
- * 读路径上的值；路径不存在时返回 undefined。
+ * 读取路径上的值；路径不存在时返回 undefined。
  * @param {any} obj @param {Path} path
  */
 export function getAt(obj, path) {
@@ -87,7 +87,7 @@ export function getAt(obj, path) {
 }
 
 /**
- * 记录里所有字符串描述字段的路径（desc、descRaw、effectDesc 等，包括 skills[] 里的副本）。
+ * 记录中所有字符串描述字段的路径（desc、descRaw、effectDesc 等，包括 skills[] 中的副本）。
  * @param {any} record
  * @returns {Path[]}
  */

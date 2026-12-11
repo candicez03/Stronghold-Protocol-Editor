@@ -1,8 +1,8 @@
-// 在子进程里用原版自己的检查器检查一个插件文件夹（和原版 `tools/plugin.mjs check` 加内容组合检查相同），
-// 结果以 JSON 写到标准输出。放在子进程里，是因为原版模块有进程级的状态（数据单例、数值界限）。
+// 在子进程中用原版自身的检查器检查一个插件文件夹（与原版 `tools/plugin.mjs check` 加内容组合检查相同），
+// 结果以 JSON 写入标准输出。放在子进程中，是因为原版模块有进程级的状态（数据单例、数值界限）。
 //
-// 脚本插件再过一遍原版进房间时的检查（buildContentSet：在沙箱子进程里试运行脚本），所以这个子进程要用和游戏服务器
-// 同一个真正的 Node 运行（runtime.js）。
+// 脚本插件还要再经过原版进入房间时的检查（buildContentSet：在沙箱子进程中试运行脚本），因此该子进程需要与游戏服务器
+// 使用同一个真正的 Node 运行（runtime.js）。
 //
 //   node validate-child.mjs <原版目录> <插件文件夹> [游戏版本]
 import fs from 'node:fs';
@@ -16,7 +16,7 @@ try {
   process.chdir(gameDir);
   const { checkGameplayFolder } = await load('server/studio/gameplayCheck.js');
   const { describeIssue } = await load('shared/plugins/errors.js');
-  // 脚本插件要有 plugin.lock.json（每个文件的 SHA-256），原版才会运行它：用原版自己的打包工具写
+  // 脚本插件需要 plugin.lock.json（每个文件的 SHA-256），原版才会运行：用原版自身的打包工具写入
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginDir, 'plugin.json'), 'utf8'));
   if (manifest.class === 'script') {
     const { packPlugin } = await load('server/plugins/pack.js');
@@ -28,7 +28,7 @@ try {
     return { code: p.code, level, where: p.path || '', message: d.message, fix: d.fix, detail: p.message || '' };
   };
   const problems = (result.problems ?? []).map((p) => words(p, 'problem'));
-  // 进房间时的检查：和朋友在房间里选这个插件时原版做的一样（静态检查没问题时才做）
+  // 进入房间时的检查：与朋友在房间中选择该插件时原版执行的检查相同（静态检查通过后才执行）
   if (manifest.class === 'script' && problems.length === 0) {
     for (const p of await roomCheck(manifest.id)) {
       const w = words(p, 'problem');
@@ -41,7 +41,7 @@ try {
   crashed(err);
 }
 
-/** 原版进房间时组合内容的那一步，只放这一个插件。 */
+/** 原版进入房间时组合内容的步骤，只放入这一个插件。 */
 async function roomCheck(id) {
   const { createPluginRegistry } = await load('server/plugins/registry.js');
   const { buildContentSet } = await load('server/plugins/contentSet.js');

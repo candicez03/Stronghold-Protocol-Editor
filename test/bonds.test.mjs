@@ -15,7 +15,7 @@ import { createEditor } from '../src/server/app.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 
-/** 和测试数据对应的一份官方数据。 */
+/** 与测试数据对应的一份官方数据。 */
 function tables() {
   return {
     chess: {
@@ -74,7 +74,7 @@ test('buildBonds：记录、成员（商店普通和精英、自选）、特性�
   assert.equal(out.entries.length, 1);
   assert.deepEqual(out.entries[0].value.thresholds, [3, 6]);
   assert.match(out.entries[0].value.desc, /<在场3名不同【拉特兰】干员>【拉特兰】干员攻击力\+20%/);
-  // 商店里 char_a 的普通和精英棋子都追加；自选改 backups
+  // 商店中 char_a 的普通和精英棋子都追加；自选修改 backups
   assert.deepEqual(out.ops.filter((o) => o.file === 'chess').map((o) => o.id).sort(), ['a1', 'a2']);
   assert.deepEqual(out.ops.filter((o) => o.file === 'backups').map((o) => o.path[2]), ['char_c', 'char_d']);
   assert.ok(out.ops.every((o) => o.op === 'append' && o.value[0] === id));
@@ -166,7 +166,7 @@ test('pngProblem：只收 8 位 RGB / RGBA，边长有上限', () => {
   assert.match(pngProblem(Buffer.from('GIF89a........................................')), /不是 PNG/);
 });
 
-// ---- 和服务器、导出器一起 ----
+// ---- 与服务器、导出器一起测试 ----
 
 let tmp;
 let game;
@@ -237,7 +237,7 @@ test('接口：新建、修改、列表、改动清单、导出时的问题位�
     const changes = await call('GET', 'changes');
     assert.equal(changes.rows[0].kindLabel, '新盟约');
 
-    // 没下载美术：官方图标给 404，界面显示文字
+    // 未下载美术：官方图标返回 404，界面显示文字
     await assert.rejects(call('GET', 'bond-icon?key=lateranoShip'), (e) => e.status === 404);
     fs.mkdirSync(path.join(game, 'public', 'assets', 'bond'), { recursive: true });
     fs.writeFileSync(path.join(game, 'public', 'assets', 'bond', 'lateranoShip.png'), png());

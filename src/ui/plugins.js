@@ -1,4 +1,4 @@
-// “插件”面板：原版 plugins/ 里有哪些插件，在文件夹里显示、打开对应的工程、删除（可以撤销）、最近删除的恢复或彻底删除。
+// “插件”面板：列出原版 plugins/ 中的插件，可以在文件夹中显示、打开对应的工程、删除（可撤销），以及恢复或彻底删除最近删除的插件。
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';

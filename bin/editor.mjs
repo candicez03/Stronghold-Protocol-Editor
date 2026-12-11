@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 不开桌面窗口，只启动编辑器服务（开发和调试用）。
+// 不打开桌面窗口，只启动编辑器服务（用于开发和调试）。
 //
 //   node bin/editor.mjs [--game <原版目录>] [--port 3100] [--data <数据目录>]
 import os from 'node:os';

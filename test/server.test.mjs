@@ -60,12 +60,12 @@ test('导出：写入 plugins/，不覆盖别人的插件', async () => {
   assert.equal(built.manifest.versions[0], 'demo@B');
   assert.deepEqual(built.manifest.permissions, ['data.patch']);
   assert.deepEqual(JSON.parse(built.files['data/patch.json']).ops, [{ op: 'set', file: 'enemies', id: 'enemy_dummy', path: ['stats', 'maxHp'], value: 1500 }]);
-  // 没填作者：许可证用默认值，不写 authors，提示去工程设置
+  // 未填写作者：许可证使用默认值，不写 authors，提示前往工程设置
   assert.equal(built.manifest.license, 'CC-BY-4.0');
   assert.equal(built.manifest.authors, undefined);
   assert.ok(built.warnings.some((w) => w.key === 'settings|authors'));
   assert.match(built.files['README.md'], /作者和维护者 \| （未填写）/);
-  // 只改数值的插件不带脚本，放进 plugins/ 就能用，不提沙箱
+  // 只修改数值的插件不带脚本，放入 plugins/ 即可使用，不提沙箱
   assert.match(built.files['README.md'], /## 安装/);
   assert.doesNotMatch(built.files['README.md'], /sandbox/);
   const signed = buildPlugin({ ...p, authors: ['小明', 'xiaohong'], license: 'CC0-1.0', homepage: 'https://example.com/me' }, inst);
@@ -80,9 +80,9 @@ test('导出：写入 plugins/，不覆盖别人的插件', async () => {
   const dir = writePlugin(p, inst, built);
   assert.ok(ownedBy(dir, p.id));
   assert.ok(fs.existsSync(path.join(dir, 'plugin.json')));
-  // 再导出一次可以覆盖自己的
+  // 再次导出可以覆盖自身的插件
   writePlugin(p, inst, built);
-  // 别人的同名插件不覆盖
+  // 不覆盖他人的同名插件
   const q = { ...p, id: 'other123' };
   assert.throws(() => writePlugin(q, inst, buildPlugin(q, inst)), (e) => e instanceof ExportError && e.code === 'EXPORT_OCCUPIED');
 });
@@ -131,7 +131,7 @@ test('编辑器服务：建工程、改数值、看改动清单', async () => {
     assert.equal(r.status, 400);
     r = await call('POST', 'project', { license: 'x'.repeat(101) });
     assert.equal(r.status, 400);
-    // 只接受本机地址（fetch 不允许改 Host，用 http.request）
+    // 只接受本机地址（fetch 不允许修改 Host，因此使用 http.request）
     const status = await new Promise((resolve, reject) => {
       http.get({ host: '127.0.0.1', port: editor.port, path: '/api/state', headers: { host: 'evil.example' } }, (res) => {
         res.resume();

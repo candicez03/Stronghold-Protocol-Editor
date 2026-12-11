@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 官方说明解析成积木的覆盖率：读电脑上的原版（所有游戏版本），每一行说明试着用 rules/parse.js 解析，
-// 按特质、盟约、策略分别数认出来的行，并列出认不出来的例子。只在本机跑，输出不进仓库（里面是游戏文字）。
+// 官方说明解析为积木的覆盖率：读取本机的原版（所有游戏版本），每一行说明尝试用 rules/parse.js 解析，
+// 按特质、盟约、策略分别统计识别出的行，并列出无法识别的示例。只在本机运行，输出不进入仓库（其中含游戏文字）。
 //
 //   node scripts/rule-coverage.mjs --game <原版目录> [--show 20]
 import { openInstall } from '../src/server/install.js';
@@ -16,7 +16,7 @@ if (!game) {
 const show = Number(opt('--show', 15));
 const inst = await openInstall(game);
 
-/** 类别 → Map(行 → 认出来没有) */
+/** 类别 → Map(行 → 是否识别) */
 const seen = { 特质: new Map(), 盟约: new Map(), 策略: new Map() };
 for (const v of inst.versions) {
   const bonds = inst.table(v.id, 'bonds');
@@ -28,7 +28,7 @@ for (const v of inst.versions) {
     const key = cleanText(line);
     if (!key || seen[cat].get(key)) return;
     const got = parseLine(line, ctx);
-    // [] 是“不是效果”的行（策略名、提示），不算
+    // [] 表示“不是效果”的行（策略名、提示），不计入
     if (Array.isArray(got) && !got.length) return;
     seen[cat].set(key, !!got);
   };

@@ -1,4 +1,4 @@
-// 桌面应用的主进程：启动编辑器服务，打开窗口。游戏服务器由编辑器服务按需启动，退出时一起关掉。
+// 桌面应用的主进程：启动编辑器服务，打开窗口。游戏服务器由编辑器服务按需启动，退出时一并关闭。
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,7 +6,7 @@ import { createEditor } from '../src/server/app.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-/** 命令行里的 --game <目录> 或 --game=<目录>（开发和冒烟测试时用；还有 --data、--port）。 */
+/** 命令行中的 --game <目录> 或 --game=<目录>（开发和冒烟测试时使用；另有 --data、--port）。 */
 function argValue(name) {
   const argv = process.argv;
   const i = argv.findIndex((a) => a === `--${name}` || a.startsWith(`--${name}=`));
@@ -40,11 +40,11 @@ async function start() {
     gameDir: argValue('game'),
     port: Number(argValue('port') ?? 0),
     log: (msg) => console.log(msg),
-    // 开房用的 frp 令牌用系统钥匙串加密后再存（macOS 钥匙串、Windows DPAPI）
+    // 开房使用的 frp 令牌先用系统钥匙串加密再保存（macOS 钥匙串、Windows DPAPI）
     secrets: safeStorage.isEncryptionAvailable()
       ? { encrypt: (text) => safeStorage.encryptString(text).toString('base64'), decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')) }
       : null,
-    // 插件管理的“在文件夹中显示”：用系统的访达 / 资源管理器
+    // 插件管理的“在文件夹中显示”：使用系统的访达 / 资源管理器
     reveal: (target) => shell.showItemInFolder(target),
   });
   ipcMain.handle('pick-folder', async () => {
@@ -92,7 +92,7 @@ app.on('before-quit', (event) => {
   if (quitting || !editor) return;
   event.preventDefault();
   quitting = true;
-  // 收拾（关游戏服务器、隧道）最多等 15 秒，卡住了也要能退出
+  // 清理（关闭游戏服务器、隧道）最多等待 15 秒，卡住时也要能够退出
   const giveUp = new Promise((resolve) => setTimeout(resolve, 15_000));
   Promise.race([editor.close(), giveUp]).finally(() => app.quit());
 });

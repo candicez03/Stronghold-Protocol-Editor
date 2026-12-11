@@ -1,8 +1,8 @@
-// 插件管理：列出原版 plugins/ 里的插件，删除（移到 plugins/_removed/，和原版插件工作室的做法一样，不直接删）、
-// 恢复、彻底删除、在文件夹里显示。
+// 插件管理：列出原版 plugins/ 中的插件，删除（移到 plugins/_removed/，与原版插件工作室的做法一致，不直接删除）、
+// 恢复、彻底删除、在文件夹中显示。
 //
-// 游戏在运行时，删除交给原版自己的插件工作室接口（POST /studio/api/plugins/remove，带 plugins/.studio-key 里的钥匙）：
-// 它会拒绝正在被房间使用的插件，删完马上重新读取插件。游戏没在运行时，编辑器自己移动文件夹。
+// 游戏运行时，删除操作交给原版自己的插件工作室接口（POST /studio/api/plugins/remove，带上 plugins/.studio-key 中的密钥）：
+// 该接口会拒绝正被房间使用的插件，删除后立即重新读取插件。游戏未运行时，由编辑器自行移动文件夹。
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -11,7 +11,7 @@ import { MARKER } from './exporter.js';
 export const REMOVED_DIR = '_removed';
 /** 插件 id = 文件夹名：2–32 个小写字母、数字和 -（原版 shared/plugins/manifest.js isPluginId）。 */
 const ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
-/** 移走后的文件夹名：<id>-<UTC 时间>（同名时再加 -2、-3 …），和原版 movePluginAside 一样。 */
+/** 移走后的文件夹名：<id>-<UTC 时间>（同名时再加 -2、-3 …），与原版 movePluginAside 一致。 */
 const REMOVED_RE = /^([a-z0-9][a-z0-9-]{1,31})-(\d{8})-(\d{6})-(\d{3})(?:-(\d+))?$/;
 const KEY_FILE = '.studio-key';
 const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -26,13 +26,13 @@ export class PluginError extends Error {
   }
 }
 
-/** 和原版 install.js 的 stamp() 相同：UTC 的 年月日-时分秒-毫秒。 */
+/** 与原版 install.js 的 stamp() 相同：UTC 的 年月日-时分秒-毫秒。 */
 export function stamp(d = new Date()) {
   const p = (n, w = 2) => String(n).padStart(w, '0');
   return `${d.getUTCFullYear()}${p(d.getUTCMonth() + 1)}${p(d.getUTCDate())}-${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}-${p(d.getUTCMilliseconds(), 3)}`;
 }
 
-/** 移走的文件夹名 → { id, removedAt }；不是这种名字时返回 null。 */
+/** 移走的文件夹名 → { id, removedAt }；不符合该格式时返回 null。 */
 export function parseRemovedName(name) {
   const m = REMOVED_RE.exec(String(name));
   if (!m) return null;
@@ -41,13 +41,13 @@ export function parseRemovedName(name) {
   return { id, removedAt: Number.isNaN(Date.parse(iso)) ? null : iso };
 }
 
-/** 一个真正的文件夹（不是符号链接）。 */
+/** 一个真实的文件夹（不是符号链接）。 */
 function realDir(p) {
   const st = fs.lstatSync(p, { throwIfNoEntry: false });
   return !!st && st.isDirectory() && !st.isSymbolicLink();
 }
 
-/** 文件夹里文件的总大小（不跟随符号链接；文件太多时只数前 MAX_FILES 个）。 */
+/** 文件夹中文件的总大小（不跟随符号链接；文件过多时只统计前 MAX_FILES 个）。 */
 function folderSize(dir) {
   let bytes = 0;
   let files = 0;
@@ -68,7 +68,7 @@ function folderSize(dir) {
         try {
           bytes += fs.statSync(p).size;
         } catch {
-          // 读不到就不算
+          // 无法读取时不计入
         }
       }
     }
@@ -95,7 +95,7 @@ function text(v, max = 200) {
   return '';
 }
 
-/** 这个文件夹是不是本编辑器导出的；是的话返回工程 id。 */
+/** 判断该文件夹是否由本编辑器导出；是则返回工程 id。 */
 function editorProject(dir) {
   try {
     const readme = fs.readFileSync(path.join(dir, 'README.md'), 'utf8').slice(0, 20000);
@@ -107,7 +107,7 @@ function editorProject(dir) {
   }
 }
 
-/** 默认的“在文件夹里显示”：macOS 的 open -R、Windows 的资源管理器、其他系统打开所在文件夹。 */
+/** 默认的“在文件夹中显示”：macOS 使用 open -R，Windows 使用资源管理器，其他系统打开所在文件夹。 */
 export function defaultReveal(target) {
   return new Promise((resolve, reject) => {
     const done = (err) => (err ? reject(err) : resolve());
@@ -128,8 +128,8 @@ export class PluginShelf {
    *   fetchImpl?: typeof fetch,
    *   log?: (line: string) => void,
    * }} o
-   *   pluginsDir：当前原版的 plugins/（没选原版时是 null）；gameInfo：游戏服务器的状态和地址；
-   *   projectName：本编辑器里有这个工程时返回名字；reveal：桌面版用系统的“在访达 / 资源管理器中显示”
+   *   pluginsDir：当前原版的 plugins/（未选择原版时为 null）；gameInfo：游戏服务器的状态和地址；
+   *   projectName：本编辑器中有该工程时返回名字；reveal：桌面版调用系统的“在访达 / 资源管理器中显示”
    */
   constructor({ pluginsDir, gameInfo, versionLabel = () => null, projectName = () => null, reveal = defaultReveal, fetchImpl = fetch, log = () => {} }) {
     Object.assign(this, { pluginsDir, gameInfo, versionLabel, projectName, reveal, fetchImpl, log });
@@ -141,7 +141,7 @@ export class PluginShelf {
     return dir;
   }
 
-  /** plugins/<id>：id 合法、确实是 plugins/ 里这个名字的真文件夹（大小写也要一致）。 */
+  /** plugins/<id>：id 合法，且确实是 plugins/ 中该名字的真实文件夹（大小写也须一致）。 */
   pluginPath(id) {
     const dir = this.dir();
     if (!ID_RE.test(String(id))) throw new PluginError(400, '插件 id 不对。');
@@ -216,7 +216,7 @@ export class PluginShelf {
     return { dir, plugins, removed, gameRunning: game.status === 'running' || game.status === 'external' };
   }
 
-  /** 删除：移到 plugins/_removed/<id>-<时间>/。游戏在运行时交给原版的插件工作室。 */
+  /** 删除：移到 plugins/_removed/<id>-<时间>/。游戏运行时交给原版的插件工作室。 */
   async remove(id) {
     const p = this.pluginPath(id);
     const game = await this.gameInfo().catch(() => ({ status: 'stopped' }));
@@ -278,7 +278,7 @@ export class PluginShelf {
     return { restored: id, gameRunning: game.status === 'running' || game.status === 'external' };
   }
 
-  /** 彻底删除 plugins/_removed/ 里的一项。 */
+  /** 彻底删除 plugins/_removed/ 中的一项。 */
   purge(entry) {
     const p = this.removedPath(entry);
     fs.rmSync(p, { recursive: true, force: false });
@@ -286,7 +286,7 @@ export class PluginShelf {
     return { purged: entry };
   }
 
-  /** 在系统的文件管理器里显示插件文件夹（或者删掉的那一份、或者整个 plugins/）。 */
+  /** 在系统的文件管理器中显示插件文件夹（或已删除的副本，或整个 plugins/）。 */
   async show({ id, entry } = {}) {
     let target;
     if (id) target = this.pluginPath(id);
@@ -304,7 +304,7 @@ export class PluginShelf {
   }
 }
 
-/** 把 plugins/<id> 移到 plugins/_removed/<id>-<时间>/（和原版 movePluginAside 一样：只移动，不删除）。 */
+/** 把 plugins/<id> 移到 plugins/_removed/<id>-<时间>/（与原版 movePluginAside 一致：只移动，不删除）。 */
 export function moveAside(pluginsDir, id) {
   const root = path.join(pluginsDir, REMOVED_DIR);
   fs.mkdirSync(root, { recursive: true });

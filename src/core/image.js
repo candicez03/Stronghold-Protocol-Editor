@@ -1,20 +1,20 @@
-// 上传图片的处理：去背景（透明色）、找主体、自动摆放。只在 RGBA 像素上计算，界面和测试共用。
+// 上传图片的处理：去背景（透明色）、识别主体、自动摆放。只基于 RGBA 像素计算，界面和测试共用。
 //
-// 游戏怎么画上传的图片（原版 0.4.x 的渲染代码）：
-// - 召唤物：没有模型时画成“菱形头像”。图片按铺满的方式缩放到 160×160 贴图中间约 143 像素的正方形里，
-//   再裁成菱形（顶点离贴图边 16 像素），透明的地方露出深色底，下半部分压暗一点，外面一圈按稀有度上色的框。
-//   菱形在战场上约占格子宽度的 0.78，站在格子中心上方。正方形图片的四个角看不到。
-// - 盟约图标：放在圆盘中间 66% 的方框里，完整显示，但画成剪影：不透明的地方都变成浅灰色，
-//   只有透明的地方能看出形状。没有透明背景的图在游戏里就是一个灰色方块。
+// 游戏绘制上传图片的方式（原版 0.4.x 的渲染代码）：
+// - 召唤物：没有模型时绘制为“菱形头像”。图片以铺满方式缩放到 160×160 贴图中央约 143 像素的正方形中，
+//   再裁成菱形（顶点距贴图边缘 16 像素），透明处露出深色底，下半部分略微压暗，外圈为按稀有度上色的边框。
+//   菱形在战场上约占格子宽度的 0.78，位于格子中心上方。正方形图片的四个角不可见。
+// - 盟约图标：放在圆盘中央 66% 的方框中，完整显示，但绘制为剪影：不透明处都变为浅灰色，
+//   只有透明处能显示形状。没有透明背景的图片在游戏中是一个灰色方块。
 //
-// 编辑器统一输出 OUTPUT_SIZE 见方的 PNG：用户看到的正方形就是插件里的图片。
+// 编辑器统一输出边长为 OUTPUT_SIZE 的正方形 PNG：用户看到的正方形即插件中的图片。
 
-/** 输出图片的边长（像素）。游戏的菱形贴图只用到约 143 像素，256 足够清楚。 */
+/** 输出图片的边长（像素）。游戏的菱形贴图只用到约 143 像素，256 足够清晰。 */
 export const OUTPUT_SIZE = 256;
 
 /**
- * 两种用途。坐标按输出正方形的边长算（0~1）。
- * summon.reach：菱形中心到顶点的距离；bond.margin：自动摆放时四周留的空。
+ * 两种用途。坐标按输出正方形的边长计算（0~1）。
+ * summon.reach：菱形中心到顶点的距离；bond.margin：自动摆放时四周的留白。
  */
 export const TARGETS = Object.freeze({
   summon: Object.freeze({ region: 'diamond', reach: 64 / 142.8 }),
@@ -22,12 +22,12 @@ export const TARGETS = Object.freeze({
 });
 
 /** @typedef {{ r: number, g: number, b: number }} Rgb */
-/** @typedef {{ x0: number, y0: number, x1: number, y1: number }} Box 右、下边界不含 */
-/** @typedef {{ cx: number, cy: number, side: number }} View 输出正方形对应原图上以 (cx, cy) 为中心、边长 side 的正方形 */
+/** @typedef {{ x0: number, y0: number, x1: number, y1: number }} Box 不含右、下边界 */
+/** @typedef {{ cx: number, cy: number, side: number }} View 输出正方形对应原图上以 (cx, cy) 为中心、边长为 side 的正方形 */
 
 const MAX_DIST = Math.sqrt(3) * 255;
 
-/** 像素 i（字节下标）和颜色 c 的距离，0（一样）~ 1（黑和白）。 */
+/** 像素 i（字节下标）与颜色 c 的距离，0（相同）~ 1（黑与白）。 */
 export function colorDistance(px, i, c) {
   const dr = px[i] - c.r;
   const dg = px[i + 1] - c.g;
@@ -35,7 +35,7 @@ export function colorDistance(px, i, c) {
   return Math.sqrt(dr * dr + dg * dg + db * db) / MAX_DIST;
 }
 
-/** 透明（alpha < 128）的像素占多少。 */
+/** 透明（alpha < 128）像素的占比。 */
 export function transparentShare(px) {
   const n = px.length / 4;
   if (!n) return 0;
@@ -45,8 +45,8 @@ export function transparentShare(px) {
 }
 
 /**
- * 图片的边缘是不是一种颜色（白底、绿幕之类）：是的话返回这个颜色，可以直接设成透明色。
- * 边缘本来就透明、或者颜色杂（照片）时返回 null。
+ * 图片边缘是否为单一颜色（白底、绿幕等）：是则返回该颜色，可以直接设为透明色。
+ * 边缘本身透明或颜色杂乱（照片）时返回 null。
  * @returns {Rgb | null}
  */
 export function borderColor(px, w, h) {
@@ -67,12 +67,12 @@ export function borderColor(px, w, h) {
 }
 
 /**
- * 把接近 color 的像素变成透明。
- * tolerance 以内完全透明，再往外 softness 的范围里渐变（边缘不会有锯齿），渐变的像素去掉混进来的背景色（不留白边）。
- * edgeOnly：只去掉和图片边缘连着的那一片（主体中间同样颜色的地方保留）。
+ * 把接近 color 的像素变为透明。
+ * tolerance 以内完全透明，再向外 softness 的范围内渐变（边缘无锯齿），渐变像素去除混入的背景色（不留白边）。
+ * edgeOnly：只去除与图片边缘相连的区域（保留主体中间相同颜色的部分）。
  * @param {Uint8ClampedArray} px
  * @param {{ color: Rgb, tolerance?: number, softness?: number, edgeOnly?: boolean }} o
- * @returns {Uint8ClampedArray} 新的像素（原来的不动）
+ * @returns {Uint8ClampedArray} 新的像素（不修改原像素）
  */
 export function keyOut(px, w, h, { color, tolerance = 0.12, softness = 0.08, edgeOnly = true }) {
   const out = new Uint8ClampedArray(px);
@@ -101,7 +101,7 @@ export function keyOut(px, w, h, { color, tolerance = 0.12, softness = 0.08, edg
     }
     while (stack.length) {
       const p = stack.pop();
-      // 渐变带上的像素是主体的边缘：标上，但不从它们继续往里扩
+      // 渐变带上的像素是主体的边缘：标记，但不从这些像素继续向内扩展
       if (d[p] > tolerance) continue;
       const x = p % w;
       if (x > 0) push(p - 1);
@@ -127,7 +127,7 @@ export function keyOut(px, w, h, { color, tolerance = 0.12, softness = 0.08, edg
 }
 
 /**
- * 主体所在的范围：不透明（alpha ≥ minAlpha）的像素的外框。全透明时返回 null。
+ * 主体所在的范围：不透明（alpha ≥ minAlpha）像素的外框。全透明时返回 null。
  * @returns {Box | null}
  */
 export function contentBox(px, w, h, minAlpha = 24) {
@@ -149,12 +149,12 @@ export function contentBox(px, w, h, minAlpha = 24) {
 
 /**
  * 自动摆放：
- * - 召唤物、去掉了背景的图：主体整个放进菱形里（菱形的四个角会裁掉正方形的角）。
- * - 召唤物、不透明的整张图（照片）：和游戏自己一样铺满，四个角被裁掉。
- * - 盟约图标：主体放大到正方形里，四周留一点空。
- * @param {Box | null} box 主体范围（null 当成整张图）
+ * - 召唤物、已去除背景的图片：主体整体放进菱形（菱形的四个角会裁掉正方形的角）。
+ * - 召唤物、不透明的整张图片（照片）：与游戏相同，铺满后四个角被裁掉。
+ * - 盟约图标：主体放大到正方形中，四周略留空白。
+ * @param {Box | null} box 主体范围（null 视为整张图片）
  * @param {'summon' | 'bond'} target
- * @param {boolean} cutout 有没有透明背景
+ * @param {boolean} cutout 是否有透明背景
  * @returns {View}
  */
 export function autoPlace(box, w, h, target, cutout) {
@@ -166,14 +166,14 @@ export function autoPlace(box, w, h, target, cutout) {
   const cy = (b.y0 + b.y1) / 2;
   if (t.region === 'diamond') {
     if (!cutout) return { cx: w / 2, cy: h / 2, side: Math.min(w, h) };
-    // 外框的四个角都在菱形里：(bw/2 + bh/2) / side ≤ reach，再留一点空
+    // 外框的四个角都在菱形内：(bw/2 + bh/2) / side ≤ reach，并略留空白
     return { cx, cy, side: (bw + bh) / (2 * t.reach * 0.95) };
   }
   return { cx, cy, side: Math.max(bw, bh) / (1 - 2 * t.margin) };
 }
 
 /**
- * 按 view 把整张原图画进 size 见方的画布时的位置和大小（drawImage 的参数）。
+ * 按 view 把整张原图绘制到边长为 size 的画布时的位置和大小（drawImage 的参数）。
  * @param {View} view
  */
 export function placement(view, w, h, size) {
@@ -181,25 +181,25 @@ export function placement(view, w, h, size) {
   return { x: size / 2 - view.cx * scale, y: size / 2 - view.cy * scale, w: w * scale, h: h * scale, scale };
 }
 
-/** 画布上的点 (u, v)（0~1）对应原图上的哪个像素。 */
+/** 画布上的点 (u, v)（0~1）对应原图上的像素。 */
 export function sourcePoint(view, u, v) {
   return { x: view.cx + (u - 0.5) * view.side, y: view.cy + (v - 0.5) * view.side };
 }
 
-/** 以画布上的点 (u, v) 为中心缩放：那一点下面的内容不动。 */
+/** 以画布上的点 (u, v) 为中心缩放：该点下方的内容保持不动。 */
 export function zoomAt(view, u, v, side) {
   const p = sourcePoint(view, u, v);
   return { cx: p.x - (u - 0.5) * side, cy: p.y - (v - 0.5) * side, side };
 }
 
-/** 画布上的点 (u, v) 在游戏里看不看得到。 */
+/** 画布上的点 (u, v) 在游戏中是否可见。 */
 export function visibleAt(target, u, v) {
   const t = TARGETS[target];
   if (t.region === 'diamond') return Math.abs(u - 0.5) + Math.abs(v - 0.5) <= t.reach;
   return u >= 0 && u <= 1 && v >= 0 && v <= 1;
 }
 
-/** 原图上能缩到多小、放到多大（输出正方形对应的原图边长）。 */
+/** 原图的缩放范围（输出正方形对应的原图边长的最小值和最大值）。 */
 export function sideLimits(w, h) {
   const m = Math.max(w, h);
   return { min: m / 10, max: m * 8 };
@@ -217,7 +217,7 @@ export function fromHex(s) {
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 }
 
-/** 颜色的大致叫法，用在“自动认出背景是白色”这样的提示里。 */
+/** 颜色的大致名称，用于“自动识别出背景为白色”这类提示。 */
 export function colorName(c) {
   const max = Math.max(c.r, c.g, c.b);
   const min = Math.min(c.r, c.g, c.b);

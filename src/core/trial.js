@@ -1,30 +1,30 @@
-// “自动试一下”：工程里改了的东西各打几场，和没生效时比，结果写成白话。
-// 这里只管“试什么”和“怎么说”（纯函数）；怎么在原版里跑见 server/trial.js。
+// “自动试一下”：对工程中的每项改动各运行几场战斗，与未生效时对比，结果写成白话。
+// 此处只负责“试什么”和“如何描述”（纯函数）；在原版中的运行方式见 server/trial.js。
 import { rulesOf, bondRecordId } from './bonds.js';
 import { isShopRecord } from './roster.js';
 import { summonRecordId } from './summons.js';
 import { sideOf } from './rules/ir.js';
 import { STATUSES } from './rules/vocab.js';
 
-/** 一次最多打几场（每场几十秒的模拟）。 */
+/** 一次最多运行的场数（每场为几十秒的模拟）。 */
 export const TRIAL_LIMITS = Object.freeze({ battles: 24, preps: 16, seconds: 40 });
 
-/** 战斗里比较的属性。 */
+/** 战斗中比较的属性。 */
 export const TRIAL_STATS = Object.freeze({ atk: '攻击力', maxHp: '生命上限', def: '防御力', res: '法术抗性', aspd: '攻击速度', blockCnt: '阻挡数' });
 
 const sidesOf = (rules) => new Set(rules.map(sideOf));
 
 /**
- * 试什么：每个新盟约、改过的官方盟约每一档（和没激活比），每个加了效果的策略（和不选比），每个用积木写了特质的干员。
- * @param {any} project 试用的工程（pluginId 已经换成试用的）
- * @param {{ chess: Record<string, any>, bonds: Record<string, any>, bands: Record<string, any> }} t 应用了工程的商店和自选的表
+ * 试什么：每个新盟约、改过的官方盟约的每一档（与未激活对比），每个添加了效果的策略（与未选择对比），每个用积木写了特质的干员。
+ * @param {any} project 用于试玩的工程（pluginId 已替换为试玩用的 id）
+ * @param {{ chess: Record<string, any>, bonds: Record<string, any>, bands: Record<string, any> }} t 已应用工程商店和自选设置的数据表
  * @returns {{ battles: any[], preps: any[], skipped: string[] }}
  */
 export function planTrial(project, t) {
   const battles = [];
   const preps = [];
   const skipped = [];
-  // 每名干员一个商店棋子（普通的）
+  // 每名干员一枚商店棋子（普通）
   const pieceOf = new Map();
   for (const [key, r] of Object.entries(t.chess)) if (isShopRecord(r) && !pieceOf.has(r.charId)) pieceOf.set(r.charId, r.chessId ?? key);
   const membersOf = (bondId, extra = [], left = []) => {
@@ -73,7 +73,7 @@ export function planTrial(project, t) {
     const join = (project.joins ?? []).find((j) => j.bond === a.bond);
     bondCase(`addon|${a.bond}`, `【${record.name ?? a.bond}】的新效果`, a.bond, record.thresholds ?? [], membersOf(a.bond, join?.members ?? [], join?.leave ?? []), rulesOf(a));
   }
-  // 策略：选了和不选比；上场几名普通的 1 阶干员
+  // 策略：与未选择对比；上场几名普通的 1 阶干员
   const plain = Object.values(t.chess).filter((r) => isShopRecord(r) && r.tier === 1).map((r) => r.chessId).filter(Boolean).slice(0, 3);
   for (const a of project.bandAddons ?? []) {
     const record = t.bands[a.band];
@@ -83,7 +83,7 @@ export function planTrial(project, t) {
     if (sides.has('battle')) battles.push({ key: `band|${a.band}`, title, units: plain, focus: {}, variants: [{ label: '不选这个策略', bonds: {}, bandId: null }, { label: '选了这个策略', bonds: {}, bandId: a.band }] });
     if (sides.has('prep')) preps.push({ key: `band|${a.band}`, title, focus: {}, variants: [{ label: '不选这个策略', units: [], bandId: null }, { label: '选了这个策略', units: [], bandId: a.band }] });
   }
-  // 特质：没法“去掉特质”再打一场，只报看到了什么（战斗）和获得 / 回合开始 / 休整期结束时的变化（备战）
+  // 特质：无法“去掉特质”再运行一场，只报告观察到的情况（战斗）以及获得时 / 回合开始 / 休整期结束时的变化（备战）
   for (const tr of project.traits ?? []) {
     const rules = tr.rules ?? [];
     if (!rules.length) continue;
@@ -109,7 +109,7 @@ const round1 = (x) => Math.round(x * 10) / 10;
 const sum = (o) => Object.values(o ?? {}).reduce((a, b) => a + b, 0);
 
 /**
- * 一组战斗的结果写成白话：每个变体和第一个（没生效的）比。
+ * 一组战斗结果写成白话：每个变体与第一个变体（未生效）对比。
  * @param {any} sc planTrial 的一项 @param {any[]} obs 每个变体的观察
  * @param {{ token: (id: string) => string }} names
  * @returns {{ label: string, lines: { text: string, level: 'ok'|'same'|'info' }[] }[]}
@@ -135,7 +135,7 @@ export function explainBattle(sc, obs, names) {
       const before = base?.tokens?.[id] ?? 0;
       if (n > before) lines.push({ text: `召唤物“${names.token(id)}”出场 ${n} 个${before ? vs(`${before} 个`) : ''}`, level: 'ok' });
     }
-    // 属性：所有上场干员一起看（平均）
+    // 属性：所有上场干员一起统计（平均值）
     const avg = (x, k) => {
       const vals = Object.values(x?.stats ?? {}).map((s) => s[k]).filter((n) => typeof n === 'number');
       return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
@@ -154,7 +154,7 @@ export function explainBattle(sc, obs, names) {
       const before = base?.status?.[s] ?? 0;
       if (!base || n > before) lines.push({ text: `“${STATUSES[s] ?? s}”施加了 ${n} 次${base ? vs(`${before} 次`) : ''}`, level: base ? 'ok' : 'info' });
     }
-    // 弹药型技能刚开时的弹药：两边都开过的干员
+    // 弹药型技能刚开启时的弹药：两边都开启过技能的干员
     if (base) {
       const both = Object.keys(o.ammo ?? {}).filter((k) => k in (base.ammo ?? {}));
       const up = both.filter((k) => o.ammo[k] !== base.ammo[k]);
@@ -180,7 +180,7 @@ export function explainBattle(sc, obs, names) {
 }
 
 /**
- * 一组备战的结果：回合开始、休整期结束（还有获得时）资金、层数、装备的变化，和第一个变体比。
+ * 一组备战结果：回合开始、休整期结束（以及获得时）的资金、层数、装备变化，与第一个变体对比。
  * @param {{ bond: (id: string) => string }} names
  */
 export function explainPrep(sc, obs, names) {
@@ -221,7 +221,7 @@ export function explainPrep(sc, obs, names) {
   return out;
 }
 
-/** 召唤物 id → 名字（工程里的新召唤物）。 */
+/** 召唤物 id → 名字（工程中的新召唤物）。 */
 export function tokenNames(project, tokens = {}) {
   const mine = new Map((project.summons ?? []).map((s) => [summonRecordId(project.pluginId, s.key), s.name || s.key]));
   return (id) => mine.get(id) ?? tokens[id]?.name ?? id;

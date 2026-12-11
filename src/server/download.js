@@ -1,6 +1,6 @@
-// 下载并解压固定版本的原版 Release（没有装原版的用户用）。
-// 下载可以中断后接着下（.part 文件留在目标位置旁边），下完按 original.js 里记下的 SHA-256 校验，
-// 再解压到临时文件夹，最后整体移到 <位置>/Stronghold-Protocol。
+// 下载并解压固定版本的原版 Release（供未安装原版的用户使用）。
+// 下载可以中断后续传（.part 文件保留在目标位置旁），下载完成后按 original.js 中记录的 SHA-256 校验，
+// 再解压到临时文件夹，最后整体移动到 <位置>/Stronghold-Protocol。
 import crypto from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -22,11 +22,11 @@ class Cancelled extends Error {}
 
 const MB = 1024 * 1024;
 
-/** 解压后大约占多少空间（相对压缩包）；完整包里主要是已压缩的图片和音频，留足余量。 */
+/** 解压后大约占用的空间（相对压缩包）；完整包中主要是已压缩的图片和音频，预留足够余量。 */
 const EXTRACT_RATIO = 1.4;
 
 /**
- * 打开 zip（只按需读条目）。
+ * 打开 zip（按需读取条目）。
  * @param {string} file
  * @returns {Promise<import('yauzl').ZipFile>}
  */
@@ -93,7 +93,7 @@ export class OriginalDownloader {
   }
 
   /**
-   * 开始下载，马上返回；进度看 info()，`job` 在结束（成功、失败或取消）时完成。
+   * 开始下载并立即返回；进度见 info()，`job` 在结束（成功、失败或取消）时完成。
    * @param {{ kind: string, parentDir: string, useMirror?: boolean }} o
    */
   start({ kind, parentDir, useMirror = false }) {
@@ -124,7 +124,7 @@ export class OriginalDownloader {
     return this.info();
   }
 
-  /** 取消。已下载的部分会留着，下次接着下。 */
+  /** 取消。已下载的部分会保留，下次继续下载。 */
   cancel() {
     if (!this.busy) return this.info();
     this.abort?.abort();
@@ -169,7 +169,7 @@ export class OriginalDownloader {
   }
 
   /**
-   * 下载到 .part，能接着上次的继续。返回整个文件的 SHA-256。
+   * 下载到 .part，可以从上次中断处继续。返回整个文件的 SHA-256。
    * @returns {Promise<string>}
    */
   async download(url, part, pkg, signal) {
@@ -180,7 +180,7 @@ export class OriginalDownloader {
       have = 0;
     }
     if (have > 0) {
-      // 先把已有的部分算进校验
+      // 先把已有部分计入校验
       for await (const chunk of fs.createReadStream(part)) hash.update(chunk);
     }
     this.received = have;
@@ -196,14 +196,14 @@ export class OriginalDownloader {
       throw new DownloadError('DOWNLOAD_HTTP', `下载服务器返回了错误（HTTP ${res.status}）。请稍后重试，或者更换网络。`);
     }
     if (res.status === 200 && have > 0) {
-      // 服务器不支持接着下：从头开始
+      // 服务器不支持续传：从头开始
       this.received = 0;
       return this.receive(res, part, false, crypto.createHash('sha256'), signal);
     }
     return this.receive(res, part, have > 0, hash, signal);
   }
 
-  /** 把响应写进 .part，同时算校验和速度。 */
+  /** 把响应写入 .part，同时计算校验和速度。 */
   async receive(res, part, append, hash, signal) {
     const out = fs.createWriteStream(part, { flags: append ? 'a' : 'w' });
     let windowStart = Date.now();
@@ -232,7 +232,7 @@ export class OriginalDownloader {
     return hash.digest('hex');
   }
 
-  /** 解压到 tmp。只要顶层文件夹里的东西；不跟随链接，不写到 tmp 外面。 */
+  /** 解压到 tmp。只取顶层文件夹中的内容；不跟随链接，不写到 tmp 之外。 */
   async extract(file, tmp, signal) {
     const zip = await openZip(file);
     this.filesTotal = zip.entryCount;
@@ -244,7 +244,7 @@ export class OriginalDownloader {
         try {
           zip.close();
         } catch {
-          /* 已经关了 */
+          /* 已关闭 */
         }
         reject(err);
       };

@@ -1,4 +1,4 @@
-// 工程文件的保存和读取：<数据目录>/projects/<id>.json，写入时先写临时文件再改名，避免写坏。
+// 工程文件的保存和读取：<数据目录>/projects/<id>.json。写入时先写临时文件再改名，避免文件损坏。
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -8,7 +8,7 @@ export class ProjectStore {
   /** @param {string} dataDir */
   constructor(dataDir) {
     this.dir = path.join(dataDir, 'projects');
-    /** 这次打开编辑器时挪走的旧工程（名字），首页提示一次 */
+    /** 本次打开编辑器时移走的旧工程（名字），首页提示一次 */
     this.retired = [];
     fs.mkdirSync(this.dir, { recursive: true });
   }
@@ -19,14 +19,14 @@ export class ProjectStore {
     return path.join(this.dir, `${id}.json`);
   }
 
-  /** 所有工程的摘要，最近修改的在前。 */
+  /** 所有工程的摘要，最近修改的排在前面。 */
   list() {
     return this.scan().projects;
   }
 
   /**
-   * 工程摘要，以及读不了的工程文件（被改坏、格式更新等）。读不了的文件不删，留给用户自己处理。
-   * 比这个版本旧的工程（1.0.0 以前的写法）不迁移：挪到 projects/_old/，记在 retired 里告诉用户。
+   * 工程摘要，以及无法读取的工程文件（被改坏、格式更新等）。无法读取的文件不删除，由用户自行处理。
+   * 早于该版本的工程（1.0.0 之前的写法）不迁移：移到 projects/_old/，记录在 retired 中告知用户。
    * @returns {{ projects: any[], broken: { file: string, reason: string }[], retired: string[] }}
    */
   scan() {
@@ -70,7 +70,7 @@ export class ProjectStore {
 
   /** @param {import('../core/project.js').Project} project */
   save(project) {
-    // 每存一次加一：界面用它判断导出检查的结果是不是旧的
+    // 每保存一次加一：界面据此判断导出检查的结果是否过时
     project.rev = (Number(project.rev) || 0) + 1;
     const file = this.file(project.id);
     const tmp = `${file}.${process.pid}.tmp`;
@@ -90,7 +90,7 @@ export class ProjectStore {
   }
 
   /**
-   * 拷贝一个工程：内容原样照搬，换新的工程 id、名字、插件 id（freePluginId）和游戏版本，两份以后各改各的。
+   * 拷贝一个工程：内容原样照搬，更换新的工程 id、名字、插件 id（freePluginId）和游戏版本，之后两份分别修改。
    * @param {import('../core/project.js').Project} project
    * @param {{ name: string, gameVersion: string, now?: string }} o
    */

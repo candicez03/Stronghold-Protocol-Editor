@@ -32,12 +32,12 @@ test('攻击范围：自己画的格子去重排序、编辑器外的去掉；�
   assert.deepEqual(g.at(-1), [0, RANGE_FAR]);
   assert.equal(g.length, 2 + RANGE_FAR - 9);
   assert.deepEqual(rangeGrid(normalizeSummon({ key: 's1', name: 'x', style: 'ranged' })), ATTACK_STYLES.ranged.record.rangeGrid);
-  // 不攻击的召唤物没有范围
+  // 不攻击的召唤物没有攻击范围
   assert.equal(normalizeSummon({ key: 's1', name: 'x', style: 'wall', range: { cells: [[0, 1]], far: [] } }).range, null);
   // 空范围提醒
   const empty = normalizeSummon({ key: 's1', name: 'x', style: 'melee', range: { cells: [], far: [] }, look: { ref: 'a' } });
   assert.match(checkSummon(empty, { looks: { a: 1 } }).warnings.map((w) => w.message).join(), /攻击范围为空/);
-  // 记录里写的就是这个范围
+  // 记录中写入的就是该范围
   const p = updateSummon(addSummon({ pluginId: 'p' }, { name: '机枪' }).project, 's1', { style: 'ranged', range: RANGE_PRESETS.find((x) => x.id === 'row').range });
   const out = buildSummons(p, { looks: {} });
   assert.deepEqual(out.entries[0].value.rangeGrid, rangeGrid(p.summons[0]));
@@ -64,7 +64,7 @@ test('buildSummons：完整的召唤物记录，借用官方外观只写引用�
   assert.deepEqual(second.value.assets, { avatar: second.id, spine: second.id });
   assert.deepEqual(out.looks, { [second.id]: { avatar: 'assets/summons/s2.png' } });
   assert.equal(out.pngs['assets/summons/s2.png'], ICON);
-  // 还没选外观：提醒
+  // 尚未选择外观：提醒
   const c = addSummon(p, {});
   assert.ok(buildSummons(c.project, { looks: {} }).warnings.some((w) => /外观/.test(w.message)));
 });
@@ -87,10 +87,10 @@ test('新盟约的召唤物和寒风效果 → 脚本规则；脚本里写着这
   const src = simScript(out.script);
   assert.match(src, /export default function setup\(sp\)/);
   assert.match(src, /"token": "token_x_my_plugin_s1"/);
-  // 原版沙箱的词法检查拒绝的写法一个都没有
+  // 不含原版沙箱词法检查拒绝的任何写法
   const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   for (const bad of [/\bDate\b/, /Math\.random/, /localeCompare/, /\*\*/, /\beval\b/, /\bimport\(/, /\brequire\b/, /globalThis/, /\bprocess\b/]) assert.doesNotMatch(code, bad);
-  // 召唤物删掉以后，效果变成问题
+  // 召唤物删除后，相关效果变为问题
   const broken = updateBond(p, 'b1', { effects: [{ tier: 2, kind: 'summon', summon: 'gone', count: 1 }] });
   assert.ok(buildBonds(broken, tables).problems.some((x) => /召唤物/.test(x.message)));
 });
@@ -110,7 +110,7 @@ test('导出：有召唤物出场时插件是 script 类型，带 sim/index.js �
   const s = addSummon(p, {});
   p = updateSummon(s.project, s.summon.key, { name: '冰淇淋机', look: { png: ICON } });
   let built = buildPlugin(p, inst);
-  // 只有召唤物、没有盟约用它：不需要脚本
+  // 只有召唤物、没有盟约使用它：不需要脚本
   assert.equal(built.manifest.class, 'content');
   assert.deepEqual(built.manifest.assets, { tokens: { token_x_my_plugin_s1: { avatar: 'assets/summons/s1.png' } } });
   const b = addBond(p, {});

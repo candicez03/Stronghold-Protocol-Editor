@@ -1,6 +1,6 @@
-// “自动试一下”：导出一份试用插件 → 原版检查 → 用原版自己的战斗测试工具（发布版也带）把改了的东西各打几场，
-// 原版是源码（带对局测试工具）时再试备战。进度一步一步报给界面，结果写成白话（core/trial.js）。
-// 试用插件用单独的 id（TRIAL_ID），试完删掉，不碰工程自己导出的插件。
+// “自动试一下”：导出一份试玩插件 → 原版检查 → 用原版自带的战斗测试工具（发布版也包含）对每项改动各运行几场战斗；
+// 原版为源码（带对局测试工具）时再试备战。进度逐步报告给界面，结果写成白话（core/trial.js）。
+// 试玩插件使用单独的 id（TRIAL_ID），试完后删除，不影响工程自身导出的插件。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -23,7 +23,7 @@ const STEPS = [
   ['report', '整理结果'],
 ];
 
-/** 给原版的 node 跑的两个脚本：组合内容（和 tools/plugin.mjs test 一样），再按计划打。 */
+/** 交给原版 node 运行的两个脚本：组合内容（与 tools/plugin.mjs test 相同），再按计划运行战斗。 */
 function composeScript(root, version, setFile) {
   const url = (rel) => JSON.stringify(pathToFileURL(path.join(root, rel)).href);
   return `import fs from 'node:fs';
@@ -57,7 +57,7 @@ function battle(sc, v) {
   h.b.on('statusApplied', (e) => { const s = e && e.status; if (s) status[s] = (status[s] || 0) + 1; });
   const ammo = {};
   h.b.on('skillStart', (e) => { const u = e && e.unit; if (u && (u.kind === 'op' || u.kind === 'token')) skills[u.defId] = (skills[u.defId] || 0) + 1; });
-  // 弹药型技能刚开时的弹药（在所有开技能效果之后看），每名干员第一次
+  // 弹药型技能刚开启时的弹药（在所有开启技能效果之后统计），每名干员只记第一次
   h.b.on('skillStart', (e) => { const u = e && e.unit; const sk = e && e.skill; if (u && u.kind === 'op' && sk && sk.kind === 'ammo' && !(u.defId in ammo)) ammo[u.defId] = sk.ammoLeft; }, { priority: -100 });
   const dp0 = h.b.players[0].dp;
   h.run(1);
@@ -82,7 +82,7 @@ for (const sc of PLAN.battles) for (const v of sc.variants) {
 }
 ${withPrep ? `const { makeMatch, give, legalTileFor } = await import(${url('test/match/harness.js')});
 function prep(sc, v) {
-  // 单人规程每局随机关掉一些盟约和干员：换种子，直到用到的干员都在
+  // 单人规程每局随机关闭一些盟约和干员：更换种子，直到用到的干员都可用
   const need = [...v.units, ...(v.gain ? [v.gain] : [])];
   let h = null;
   for (let seed = 1; seed <= 300 && !h; seed++) {
@@ -110,7 +110,7 @@ function prep(sc, v) {
       return { funds: b.funds - a.funds, items: b.items - a.items, pieces: b.pieces - a.pieces, layers };
     };
     const out = {};
-    // 获得时：先拿一名（进手牌）看变化，再把要上场的放上去
+    // 获得时：先获取一名（进入手牌）观察变化，再把要上场的干员放上场
     if (v.gain) { const a = snap(); const r = ps.acquireChess(v.gain, { source: 'grant' }); out.gain = diff(a, snap()); out.gainOk = r !== false && (!r || r.ok !== false); }
     for (const c of v.units) give(h.m, ps, c, 'board', legalTileFor(h.m, ps, c));
     const s0 = snap();
@@ -135,14 +135,14 @@ say({ t: 'end' });
 `;
 }
 
-/** 单人模式：这一期有 mode_single_normal 就用它，否则找一个单人普通难度的。 */
+/** 单人模式：该版本有 mode_single_normal 时使用它，否则查找一个单人普通难度的模式。 */
 function soloMode(config) {
   const modes = Object.values(config?.modes ?? {});
   if (modes.some((m) => m.modeId === 'mode_single_normal')) return 'mode_single_normal';
   return (modes.find((m) => m.type === 'SINGLE' && m.difficulty === 'NORMAL') ?? modes.find((m) => m.type === 'SINGLE'))?.modeId ?? null;
 }
 
-/** 原版里能用的敌人：优先测试一直用的史莱姆。 */
+/** 原版中可用的敌人：优先使用测试中一直使用的史莱姆。 */
 function pickEnemy(enemies) {
   if (enemies.enemy_1007_slime) return 'enemy_1007_slime';
   return Object.keys(enemies).find((k) => /^enemy_\d+_/.test(k)) ?? Object.keys(enemies)[0];
@@ -168,7 +168,7 @@ export class Trial {
     return this.info();
   }
 
-  /** 开始试；已经在试时不重复开。 */
+  /** 开始试玩；已在试玩时不重复开始。 */
   start(project) {
     if (this.state.status === 'running') return this.info();
     this.stopped = false;
@@ -196,7 +196,7 @@ export class Trial {
     const root = install.root;
     const dir = path.join(install.pluginsDir, TRIAL_ID);
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-editor-try-'));
-    // 试用插件换一个 id：插件里新记录的 id 带着插件 id（bond_x_<id>_…），工程里引用到的也一起换
+    // 试玩插件更换 id：插件中新记录的 id 带有插件 id（bond_x_<id>_…），工程中的引用一并替换
     const ns = (id) => String(id).replace(/-/g, '_');
     const renamed = JSON.parse(JSON.stringify(project).replaceAll(`_x_${ns(project.pluginId)}_`, `_x_${ns(TRIAL_ID)}_`));
     const trial = { ...renamed, id: TRIAL_ID, pluginId: TRIAL_ID, name: `${project.name}（试用）` };
@@ -215,7 +215,7 @@ export class Trial {
         });
         return;
       }
-      // 发布版原版也带战斗测试工具；没有时什么都试不了，先说清楚，不用等导出和检查
+      // 发布版原版也带战斗测试工具；没有时无法试玩，立即说明，不必等待导出和检查
       if (!fs.existsSync(path.join(root, 'test/helpers/battleHarness.js'))) {
         for (const s of this.state.steps) s.state = 'skip';
         throw new Error('这份原版中没有战斗测试工具（test/helpers/battleHarness.js），无法使用自动试一下。请换用 0.4 或以上的完整原版，或者导出后在测试房间中试用。');
@@ -251,7 +251,7 @@ export class Trial {
       }
       this.step('compose', 'ok');
 
-      // 4、5. 打
+      // 4、5. 运行战斗
       const withPrep = fs.existsSync(path.join(root, 'test/match/harness.js'));
       const nb = plan.battles.reduce((n, s) => n + s.variants.length, 0);
       const np = withPrep ? plan.preps.reduce((n, s) => n + s.variants.length, 0) : 0;
@@ -310,7 +310,7 @@ export class Trial {
     }
   }
 
-  /** 用原版的 node 跑脚本，按行读输出；结束时给退出码。 */
+  /** 用原版的 node 运行脚本，按行读取输出；结束时返回退出码。 */
   spawn(args, cwd, env, onLine) {
     return new Promise((resolve) => {
       const child = spawnScript(args, { cwd, env });

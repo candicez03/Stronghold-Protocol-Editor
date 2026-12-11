@@ -1,4 +1,4 @@
-// 美术和音频：进度解析、状态、用假的 tools/setup.mjs 跑完整流程（不碰网络）。
+// 美术和音频：进度解析、状态、用模拟的 tools/setup.mjs 运行完整流程（不访问网络）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

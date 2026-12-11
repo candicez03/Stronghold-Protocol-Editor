@@ -1,5 +1,5 @@
-// 开房：打开和关闭各个入口（局域网、Cloudflare 免注册隧道、自己的 frp 服务器），定时通过公网链接访问自己确认没断。
-// 所有入口都接到同一个网关（gateway.js），网关再转发给本机的原版游戏服务器。
+// 开房：开启和关闭各个入口（局域网、Cloudflare 免注册隧道、自建的 frp 服务器），定时通过公网链接访问自身，确认连接正常。
+// 所有入口都连接到同一个网关（gateway.js），网关再转发给本机的原版游戏服务器。
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,23 +17,23 @@ import { GITHUB_MIRROR } from './original.js';
 const HEALTH_EVERY_MS = 30_000;
 const HEALTH_TIMEOUT_MS = 10_000;
 const TUNNEL_TIMEOUT_MS = 60_000;
-/** 局域网入口优先用的端口：每次开房链接不变，朋友存的书签还能用。 */
+/** 局域网入口优先使用的端口：每次开房的链接保持不变，朋友保存的书签仍然可用。 */
 const LAN_PORT = 3300;
-/** Cloudflare 刚发的链接要等多久才能在 DNS 里查到。 */
+/** Cloudflare 新发布的链接需要等待多久才能在 DNS 中查到。 */
 const DNS_WAIT_MS = 90_000;
 
 /**
- * 查 *.trycloudflare.com 用公共 DNS，不用系统（路由器）的：链接刚发布时还查不到，路由器和运营商会把
- * “查不到”缓存好几分钟甚至更久，在这期间房主自己的浏览器也打不开。所以链接在公共 DNS 里查得到之前不显示，
- * 房主这边的健康检查也绕开系统的 DNS。实测（2026-12-08）：Cloudflare 给出链接几秒后查询就是 NXDOMAIN，
- * 1.1.1.1 约一分钟后能查到，家用路由器过了好几分钟还在回 NXDOMAIN。
+ * 查询 *.trycloudflare.com 使用公共 DNS，不使用系统（路由器）的 DNS：链接刚发布时尚无法查到，路由器和运营商会把
+ * “查不到”缓存数分钟甚至更久，期间房主自己的浏览器也无法打开。因此链接在公共 DNS 中可查到之前不显示，
+ * 房主一侧的健康检查也绕过系统 DNS。实测（2026-12-08）：Cloudflare 给出链接几秒后查询结果为 NXDOMAIN，
+ * 1.1.1.1 约一分钟后可以查到，家用路由器数分钟后仍返回 NXDOMAIN。
  */
 const publicDns = new dns.promises.Resolver({ timeout: 3000, tries: 2 });
 publicDns.setServers(['1.1.1.1', '8.8.8.8', '223.5.5.5']);
 
 const viaPublicDns = (host) => /\.trycloudflare\.com$/i.test(host);
 
-/** http(s).request 的 lookup：trycloudflare 的域名走公共 DNS，其余走系统。 */
+/** http(s).request 的 lookup：trycloudflare 的域名使用公共 DNS，其余使用系统 DNS。 */
 function lookup(host, options, cb) {
   if (!viaPublicDns(host)) return dns.lookup(host, options, cb);
   publicDns.resolve4(host).then(
@@ -73,8 +73,8 @@ function getJson(url, timeoutMs, headers = {}) {
 }
 
 /**
- * 等公共 DNS 能查到这个域名。公共 DNS 本身连不上时（有的网络挡了）不能一直等，过一会儿就放行。
- * @returns {Promise<boolean>} 查到了为 true
+ * 等待公共 DNS 能查到该域名。公共 DNS 本身无法连接时（部分网络会屏蔽），不能一直等待，超时后放行。
+ * @returns {Promise<boolean>} 查到时为 true
  */
 async function waitForDns(host, { until, alive }) {
   let unreachable = 0;
@@ -108,17 +108,17 @@ export function lanAddresses(interfaces = os.networkInterfaces()) {
       if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) out.push(a.address);
     }
   }
-  // 家用路由器常见的 192.168 排前面
+  // 家用路由器常见的 192.168 排在前面
   return [...new Set(out)].sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
 }
 
-/** cloudflared 输出里的公网链接。 */
+/** cloudflared 输出中的公网链接。 */
 export function quickTunnelUrl(line) {
   const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(line);
   return m ? `${m[0]}/` : null;
 }
 
-/** frpc 的配置文件（TOML）。JSON 的字符串写法正好也是合法的 TOML 字符串。 */
+/** frpc 的配置文件（TOML）。JSON 的字符串写法同时也是合法的 TOML 字符串。 */
 export function frpcConfig({ serverAddr, serverPort, token, remotePort }, localPort, name) {
   const lines = [
     `serverAddr = ${JSON.stringify(String(serverAddr).trim().replace(/^\[|\]$/g, ''))}`,
@@ -136,21 +136,21 @@ export function frpcConfig({ serverAddr, serverPort, token, remotePort }, localP
     'localIP = "127.0.0.1"',
     `localPort = ${localPort}`,
     `remotePort = ${Number(remotePort)}`,
-    // 让 frpc 在每个连接开头告诉网关访客的真实地址
+    // 让 frpc 在每个连接开头告知网关访客的真实地址
     'transport.proxyProtocolVersion = "v1"',
     '',
   );
   return lines.join('\n');
 }
 
-/** cloudflared 拿不到免注册隧道时的白话说明。 */
+/** cloudflared 无法获取免注册隧道时的白话说明。 */
 export function cloudflareProblem(line) {
   if (/status 429|too many requests/i.test(line)) return 'Cloudflare 暂时不分配新的免注册隧道，原因是短时间内开启次数过多（429）。请等几分钟后点击“重新打开”，或者先使用其他入口。';
   if (/quick tunnel provisioning failed|failed to request quick tunnel|failed to unmarshal quick tunnel/i.test(line)) return `Cloudflare 未分配隧道（${line.slice(0, 160)}）。请几分钟后重试，或者先使用其他入口。`;
   return null;
 }
 
-/** 把 frpc 常见的出错日志翻成白话。 */
+/** 把 frpc 常见的错误日志转换为白话。 */
 export function frpProblem(line) {
   if (/token|authorization|auth/i.test(line) && /fail|invalid|mismatch|error/i.test(line)) return '令牌不正确，请检查 frp 服务器的 auth.token。';
   if (/port already used|port not allowed|port unavailable/i.test(line)) return '服务器上的这个对外端口已被占用或不允许使用，请换一个对外端口。';
@@ -171,8 +171,8 @@ export class Room {
    *   secrets?: { encrypt: (s: string) => string, decrypt: (s: string) => string } | null,
    *   toolbox?: ToolBox, gateway?: Gateway, lanPort?: number, dnsWait?: typeof waitForDns, route?: ConstructorParameters<typeof Gateway>[0]['route'],
    *   spawnTool?: typeof spawn }} o
-   *   settings：存在编辑器 config.json 里的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时换掉等 DNS；route：房客页；
-   *   spawnTool：启动 cloudflared / frpc（测试时换成假的）
+   *   settings：保存在编辑器 config.json 中的开房设置；secrets：桌面版用系统钥匙串加密 frp 令牌；dnsWait：测试时替换 DNS 等待；route：房客页；
+   *   spawnTool：启动 cloudflared / frpc（测试时替换为模拟程序）
    */
   constructor({ dataDir, gamePort, log = () => {}, settings, secrets = null, toolbox, gateway, lanPort = LAN_PORT, dnsWait = waitForDns, route, spawnTool = spawn }) {
     this.dnsWait = dnsWait;
@@ -206,13 +206,13 @@ export class Room {
     };
   }
 
-  /** 让朋友打开 /editor/ 看工程、提建议。 */
+  /** 让朋友打开 /editor/ 查看工程、提交建议。 */
   setGuests(on) {
     this.settings.set({ ...(this.settings.get() ?? {}), guests: !!on });
     return this.info();
   }
 
-  /** 保存 frp 设置。token 为 undefined 时保留原来的令牌。 */
+  /** 保存 frp 设置。token 为 undefined 时保留原有令牌。 */
   saveFrp(input) {
     const current = this.settings.get() ?? {};
     const prev = current.frp ?? {};
@@ -255,7 +255,7 @@ export class Room {
   }
 
   /**
-   * 打开一个入口。马上返回，界面轮询 info()；下载工具、等隧道连上都在后台。
+   * 开启一个入口。立即返回，界面轮询 info()；下载工具、等待隧道连接都在后台进行。
    * @param {string} id
    */
   start(id) {
@@ -272,7 +272,7 @@ export class Room {
       if (e.state === 'stopped') return;
       const message = err instanceof Error ? err.message : String(err);
       this.note(id, message);
-      // 先收拾干净再标成出错：出错后用户马上点“重新打开”时，旧的端口已经关好了
+      // 先清理再标记为出错：出错后用户立即点击“重新打开”时，旧端口已经关闭
       await this.teardown(id);
       if (e.state === 'stopped') return;
       e.state = 'error';
@@ -301,11 +301,11 @@ export class Room {
     if (e.state !== 'preparing') return;
     e.state = 'starting';
     const port = await this.gateway.listen('cloudflare', { host: '127.0.0.1' });
-    // 用单独的 HOME：用户自己的 ~/.cloudflared/config.yml 会让免注册隧道拒绝启动
+    // 使用单独的 HOME：用户自己的 ~/.cloudflared/config.yml 会使免注册隧道拒绝启动
     const home = path.join(this.dir, 'cloudflared-home');
     fs.mkdirSync(home, { recursive: true });
-    // 用 HTTP/2（TCP）而不是默认的 QUIC（UDP）：实测 QUIC 连接会因为“一段时间没有网络活动”断开重连；
-    // 大陆的宽带也常对 UDP 限速。稳定比快重要。
+    // 使用 HTTP/2（TCP）而非默认的 QUIC（UDP）：实测 QUIC 连接会因“一段时间无网络活动”断开重连；
+    // 国内宽带也常对 UDP 限速。稳定性优先于速度。
     const child = this.spawnTool(bin, ['tunnel', '--no-autoupdate', '--protocol', 'http2', '--url', `http://127.0.0.1:${port}`], {
       env: { ...process.env, HOME: home, USERPROFILE: home, NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -321,7 +321,7 @@ export class Room {
       if (refused) throw new RoomError('CF_REFUSED', refused);
       return false;
     });
-    // 链接在公共 DNS 里查得到之后才显示，免得朋友太早点开、被缓存成“找不到网站”
+    // 链接在公共 DNS 中可查到后才显示，避免朋友过早打开、被缓存为“找不到网站”
     const url = e.urls[0];
     e.urls = [];
     e.waiting = 'dns';
@@ -363,7 +363,7 @@ export class Room {
   }
 
   /**
-   * 盯着隧道程序的输出，onLine 返回 true 表示连上了。之后程序退出就算断开。
+   * 监视隧道程序的输出，onLine 返回 true 表示已连接。此后程序退出即视为断开。
    * @param {string} id
    * @param {import('node:child_process').ChildProcess} child
    * @param {(line: string) => boolean} onLine
@@ -394,7 +394,7 @@ export class Room {
         clearTimeout(timer);
         reject(new RoomError('TUNNEL_SPAWN', `隧道程序无法启动：${err.message}`));
       });
-      // 用 close 而不是 exit：exit 可能比最后几行输出先到，程序说完“429”马上退出时会丢掉原因
+      // 使用 close 而非 exit：exit 可能早于最后几行输出到达，程序输出“429”后立即退出时会丢失原因
       child.on('close', (code, signal) => {
         clearTimeout(timer);
         if (this.children.get(id) !== child) return;
@@ -402,7 +402,7 @@ export class Room {
         if (e.state === 'stopped') return;
         const why = `隧道程序退出了（${signal ?? `退出码 ${code}`}）。`;
         if (!ready) return reject(new RoomError('TUNNEL_EXIT', `${why}下面是它的输出。`));
-        // 端口关好再标成出错（关的这一小会儿还算 running，不会被重复打开）
+        // 端口关闭后再标记为出错（关闭期间仍视为 running，不会被重复开启）
         this.gateway.close(id).finally(() => {
           if (e.state === 'stopped') return;
           e.state = 'error';
@@ -453,7 +453,7 @@ export class Room {
     for (const id of Object.keys(this.entrances)) if (this.entrances[id].state === 'running') this.check(id);
   }
 
-  /** 通过公网链接访问一下自己。只能说明隧道还通着，不能说明每个地区的朋友都连得上。 */
+  /** 通过公网链接访问自身。只能说明隧道仍然连通，不能说明各地区的朋友都能连接。 */
   async check(id) {
     const e = this.entrances[id];
     const url = e.urls[0];
@@ -472,7 +472,7 @@ export class Room {
     if (e.state === 'running' && e.urls[0] === url) {
       const fails = health.ok ? 0 : (e.health?.fails ?? 0) + 1;
       e.health = { ...health, fails };
-      // 隧道偶尔会自己断开重连，失败一次先很快再试一次
+      // 隧道偶尔会自行断开重连：失败一次时先很快重试一次
       if (fails === 1) this.checkSoon(id, 8000);
     }
   }

@@ -569,13 +569,13 @@ pre.log {
   flex: 1;
   min-width: 0;
 }
-/* 夹在文字中间的数字框：固定宽度，不能被挤成只剩上下箭头 */
+/* 夹在文字中间的数字框：固定宽度，避免被挤压到只剩上下箭头 */
 .input-row input.short {
   flex: 0 0 auto;
   width: 90px;
 }
 
-/* 第一次打开：选择原版 / 下载原版 */
+/* 首次打开：选择原版 / 下载原版 */
 .setup-stack {
   display: grid;
   gap: 16px;
@@ -689,7 +689,7 @@ button.tiny {
   flex-wrap: wrap;
   align-items: center;
 }
-/* 官方盟约图标是白色线条，放在深色底上 */
+/* 官方盟约图标为白色线条，放在深色底上 */
 .icon-preview {
   width: 40px;
   height: 40px;
@@ -1279,8 +1279,8 @@ table.traffic td {
   max-height: 28px;
 }
 
-/* 盟约成员：两行之间拖动换成商店或自选干员 */
-/* 拖动用指针事件（dnd.js）：按住任意位置（名字也行）拖 */
+/* 盟约成员：在两行之间拖动，换成商店或自选干员 */
+/* 拖动使用指针事件（dnd.js）：按住任意位置（包括名字）即可拖动 */
 [data-drag] {
   cursor: grab;
   touch-action: none;
@@ -1376,6 +1376,8 @@ body.pd-dragging * {
   transition: background 0.15s;
 }
 .bk-palette.trash { background: var(--error-soft); border-color: var(--error); }
+.bk-search { padding: 6px 6px 0; }
+.bk-search input { width: 100%; box-sizing: border-box; font-size: 13px; padding: 4px 8px; }
 .bk-tabs { display: flex; gap: 2px; padding: 6px 6px 0; }
 .bk-tabs button { flex: 1; border: 1px solid var(--border); border-bottom: none; border-radius: 6px 6px 0 0; background: transparent; padding: 4px 0; font-size: 13px; cursor: pointer; color: var(--muted); }
 .bk-tabs button.on { background: var(--surface); color: var(--text); font-weight: 600; }
@@ -1553,7 +1555,7 @@ body.bk-dragging .bk-gap { height: 10px; }
   font-weight: bold;
 }
 
-/* 换游戏版本（工程设置、工程列表） */
+/* 切换游戏版本（工程设置、工程列表） */
 .project-line {
   display: flex;
   gap: 8px;

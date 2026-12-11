@@ -1,4 +1,4 @@
-// 把原版数据里的英文字段名翻成游戏里的说法。翻不出来的部分保留原词，界面上同时显示原字段名备查。
+// 把原版数据中的英文字段名翻译为游戏中的说法。无法翻译的部分保留原词，界面上同时显示原字段名备查。
 
 /** 属性（stats）字段。 */
 export const STAT_LABELS = {
@@ -28,8 +28,8 @@ export const STAT_LABELS = {
 };
 
 /**
- * 黑板（bb）字段名里的词。按词组长度优先匹配（例如 max_hp 先于 max）。
- * 这里只收常见的、意思明确的词；不确定的词不翻。
+ * 黑板（bb）字段名中的词。按词组长度优先匹配（例如 max_hp 先于 max）。
+ * 此处只收录常见、含义明确的词；不确定的词不翻译。
  */
 const BB_WORDS = [
   ['attack_speed', '攻击速度'],
@@ -121,7 +121,7 @@ const BB_WORDS = [
 ].sort((a, b) => b[0].length - a[0].length);
 
 /**
- * bb 字段名 → 中文说明；完全翻不出来时返回 null。
+ * bb 字段名 → 中文说明；完全无法翻译时返回 null。
  * @param {string} key
  * @returns {string | null}
  */

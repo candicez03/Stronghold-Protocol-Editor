@@ -1,4 +1,4 @@
-// 开房：推荐、网关（转发、挡工作室、访客地址、流量）、工具下载校验、入口管理。
+// 开房：推荐、网关（转发、屏蔽工作室、访客地址、流量）、工具下载校验、入口管理。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ import { Room, frpcConfig, quickTunnelUrl, frpProblem, cloudflareProblem, lanAdd
 import { guessHostPlace, recommend, shareText, checkFrp, fmtBytes } from '../src/core/hosting.js';
 
 let tmp;
-/** 假的游戏服务器：回显收到的请求头；/ws 接受 WebSocket 升级后回显数据。 */
+/** 模拟的游戏服务器：回显收到的请求头；/ws 接受 WebSocket 升级后回显数据。 */
 let fakeGame;
 let gamePort;
 const seen = [];
@@ -46,7 +46,7 @@ after(async () => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
-/** 发一个原始 HTTP 请求，返回状态码、头、正文。 */
+/** 发送一个原始 HTTP 请求，返回状态码、头、正文。 */
 function raw(port, text, { prefix = '' } = {}) {
   return new Promise((resolve, reject) => {
     const s = net.connect(port, '127.0.0.1', () => s.write(prefix + text));
@@ -156,7 +156,7 @@ test('网关：转发 GET、换掉访客自己写的地址头、挡住工作室�
     assert.equal(post.status, 405);
 
     await get(port, '/assets/spine/a.skel');
-    // 房主自己的健康检查不算
+    // 不计入房主自身的健康检查
     await get(port, '/healthz', { 'x-sp-room-check': 'probe-secret' });
     assert.equal(seen.at(-1).headers['x-sp-room-check'], undefined);
     const info = gw.info().lan;
@@ -227,7 +227,7 @@ test('网关：WebSocket 升级和数据双向转发；游戏没开时给说明�
   }
 });
 
-/** 做一个只含一个文件的 tar.gz。 */
+/** 生成一个只含一个文件的 tar.gz。 */
 function tgz(name, content) {
   const header = Buffer.alloc(512);
   header.write(name, 0);
@@ -274,7 +274,7 @@ test('工具：下载、校验 SHA-256、从压缩包取出，校验不对时拒
   assert.deepEqual(fs.readdirSync(path.join(tmp, 'tools-bad')), []);
 });
 
-/** 假的 cloudflared / frpc：一个 Node 脚本，按 FAKE_MODE 打印不同的输出。各个系统上都能跑。 */
+/** 模拟的 cloudflared / frpc：一个 Node 脚本，按 FAKE_MODE 输出不同内容。在各个系统上都能运行。 */
 function fakeTool(mode) {
   const script = path.join(tmp, 'fake-tool.mjs');
   fs.writeFileSync(
@@ -334,13 +334,13 @@ test('入口：Cloudflare 隧道拿到链接后可以关掉；frp 设置不全�
     assert.ok(await until(() => room.entrances.cloudflare.state === 'running'));
     const e = room.info().entrances.find((x) => x.id === 'cloudflare');
     assert.deepEqual(e.urls, ['https://fake-room-words.trycloudflare.com/']);
-    // 用 HTTP/2，不用 QUIC；隧道指向本机的网关端口
+    // 使用 HTTP/2，不使用 QUIC；隧道指向本机的网关端口
     assert.equal(calls[0].bin, '/fake/cloudflared');
     assert.deepEqual(calls[0].args.slice(0, 4), ['tunnel', '--no-autoupdate', '--protocol', 'http2']);
     const port = room.gateway.port('cloudflare');
     assert.equal(calls[0].args.at(-1), `http://127.0.0.1:${port}`);
     assert.equal((await get(port, '/healthz')).status, 200);
-    // 再点一次“打开”不会开第二个
+    // 再次点击“打开”不会开启第二个
     room.start('cloudflare');
     assert.equal(calls.length, 1);
     await room.stop('cloudflare');
@@ -368,7 +368,7 @@ test('入口：隧道程序中途退出时标成出错，网关端口关掉', as
     assert.match(e.error, /隧道程序退出了.*重新打开/);
     assert.equal(room.gateway.port('cloudflare'), null);
     assert.ok(e.log.some((l) => /connection lost/.test(l)), '保留了隧道程序的输出');
-    // 出错后可以重新打开（这个假程序还是会再断一次）
+    // 出错后可以重新打开（该模拟程序仍会再断开一次）
     room.start('cloudflare');
     assert.notEqual(room.entrances.cloudflare.state, 'error');
     assert.ok(await until(() => room.entrances.cloudflare.state === 'error'));
@@ -433,7 +433,7 @@ test('入口：局域网入口能从本机访问；健康检查分得清游戏�
       assert.equal((await get(port, '/healthz')).status, 200);
       assert.equal((await get(port, '/studio/')).status, 404);
     }
-    // 健康检查：链接指向一个没人听的端口
+    // 健康检查：链接指向一个无人监听的端口
     const dead = net.createServer();
     await new Promise((r) => dead.listen(0, '127.0.0.1', r));
     const deadPort = dead.address().port;
@@ -446,7 +446,7 @@ test('入口：局域网入口能从本机访问；健康检查分得清游戏�
     assert.equal(e.health.fails, 1);
     await room.check('cloudflare');
     assert.equal(e.health.fails, 2);
-    // 链接通、但游戏没开：网关回 503
+    // 链接连通、但游戏未启动：网关返回 503
     const port = await room.gateway.listen('cloudflare', { host: '127.0.0.1' });
     const noGame = new Room({ dataDir: tmp, gamePort: deadPort, settings: { get: () => ({}), set: () => {} }, toolbox: { ensure: async () => '', progress: {}, mirror: '' }, lanPort: 0 });
     try {
@@ -458,7 +458,7 @@ test('入口：局域网入口能从本机访问；健康检查分得清游戏�
     } finally {
       await noGame.close();
     }
-    // 通了以后失败次数清零
+    // 连通后失败次数清零
     e.urls = [`http://127.0.0.1:${port}/`];
     await room.check('cloudflare');
     assert.equal(e.health.ok, true);

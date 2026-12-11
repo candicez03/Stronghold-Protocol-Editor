@@ -1,4 +1,4 @@
-// 积木（规则）：规整、白话、常用效果的来回转换、导出时找路、备战解释器。
+// 积木（规则）：规整、白话、常用效果的双向转换、导出时选择方式、备战解释器。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRule, normalizeRules, ruleText, checkRule, flatten, defaults, valueText } from '../src/core/rules/ir.js';
@@ -121,13 +121,13 @@ test('生成的脚本：带上解释器，满足原版沙箱的写法', () => {
   assert.match(meta, /sp\.meta\.register\("global:sp-editor-x", prepHandler\(RULES\)\)/);
   for (const src of [sim, meta]) {
     for (const bad of [/Math\.random/, /\bDate\b/, /globalThis/, /\beval\(/, /localeCompare/, /\brequire\(/]) assert.doesNotMatch(src, bad);
-    // 能被解析成模块
+    // 能被解析为模块
     assert.doesNotThrow(() => new Function(src.replace(/export default /, '')), src.slice(0, 200));
   }
   assert.equal(typeof installRules, 'function');
 });
 
-/** 备战解释器用的假 ctx（原版 META §2.4 的一部分）。 */
+/** 备战解释器使用的模拟 ctx（原版 META §2.4 的一部分）。 */
 function fakeCtx(over = {}) {
   const log = [];
   const counters = {};
@@ -227,24 +227,24 @@ test('积木编辑：挪动作（同一层前后、进出「如果」块）、�
   rules = E.putStep(rules, { rule: id, parent: [], index: 2 }, E.makeStep('if'));
   const ts = () => rules[0].do.map((s) => s.t);
   assert.deepEqual(ts(), ['heal', 'sp', 'if']);
-  // 同一层从前往后：拿掉以后位置往前挪
+  // 同一层从前向后移动：移除后位置前移
   rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [], index: 2 });
   assert.deepEqual(ts(), ['sp', 'heal', 'if']);
-  // 放进“如果”块（它在后面，拿掉前面的以后它的位置变了）
+  // 放入“如果”块（它在后面，移除前面的动作后其位置会变化）
   rules = E.moveStep(rules, { rule: id, path: [0] }, { rule: id, parent: [2], index: 0 });
   assert.deepEqual(ts(), ['heal', 'if']);
   assert.deepEqual(rules[0].do[1].do.map((s) => s.t), ['sp']);
-  // “如果”块不能放进它自己
+  // “如果”块不能放入自身
   assert.equal(E.moveStep(rules, { rule: id, path: [1] }, { rule: id, parent: [1], index: 0 }), rules);
-  // 条件：加到开头，再挪进“如果”块（换掉它原来的条件）
+  // 条件：加到开头，再移入“如果”块（替换其原有条件）
   rules = E.putCond(rules, { rule: id, path: null }, { t: 'chance', p: 0.3 });
   rules = E.moveCond(rules, { rule: id, path: null, i: 0 }, { rule: id, path: [1] });
   assert.equal(rules[0].if.length, 0);
   assert.equal(rules[0].do[1].cond.p, 0.3);
-  // 拿掉“如果”块的条件：块拆掉，里面的动作留在原地
+  // 移除“如果”块的条件：块被拆开，其中的动作留在原位
   rules = E.removeCond(rules, { rule: id, path: [1] });
   assert.deepEqual(ts(), ['heal', 'sp']);
-  // 套三层可以，四层不放
+  // 嵌套三层可以，四层不放
   let deep = E.makeStep('if');
   deep.do.push(E.makeStep('if'));
   deep.do[0].do.push(E.makeStep('if'));
@@ -252,9 +252,9 @@ test('积木编辑：挪动作（同一层前后、进出「如果」块）、�
   rules = E.putStep(rules, { rule: id, parent: [], index: 0 }, deep);
   assert.notEqual(rules, before);
   assert.equal(E.putStep(rules, { rule: id, parent: [0, 0, 0], index: 0 }, E.makeStep('if')), rules);
-  // 改完的结果规整以后不变（编辑器写出来的就是合法的）
+  // 修改后的结果经规整后不变（编辑器写出的就是合法的）
   assert.deepEqual(normalizeRules(rules), rules);
-  // 拖出来单独成一条：换触发时能留的对象留下
+  // 拖出后单独成一条：更换触发时保留可保留的对象
   rules = E.addRule(rules, E.makeRule(rules, { when: 'kill', at: { x: 10.4, y: -3 } }));
   assert.deepEqual(rules[1].at, { x: 10, y: 0 });
   rules = E.patchTrigger(rules, rules[1].id, { who: 'allies' });
@@ -269,7 +269,7 @@ test('导出：通用解释器接不住的触发（放上场时）报问题，�
   const out = lowerBondRules(rules, { bond: 'x', core: false });
   assert.equal(out.prep.length, 0);
   assert.match(out.problems.join(), /放上场时/);
-  // 特质里简单的那种走原版 DSL，可以
+  // 特质中的简单效果使用原版 DSL，可以导出
   const t = lowerTraitRules(normalizeRules([{ id: 'r1', when: { t: 'place', who: 'self' }, do: [{ t: 'funds', value: 2 }] }]), { char: 'c', shop: true });
   assert.deepEqual(t.problems, []);
   assert.equal(t.dsl.length, 1);
@@ -297,7 +297,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.equal(one('<售出时>进入下个休整期额外获得2资金').do[0].t, 'nextFunds');
   assert.deepEqual(one('<获得时>获得1件“短剑”').do[0], { t: 'item', item: 'item_x', count: { n: 1 } });
   assert.deepEqual(one('<刷新时>若为本回合首次主动刷新，使已激活的【测试盟约】层数+4（此干员在整备区也生效）').if, [{ t: 'first', per: 'round' }, { t: 'inBench' }]);
-  // 战斗：随层数的属性（几个盟约加在一起）、开技能时加层（每场上限）、首次、常驻属性
+  // 战斗：随层数变化的属性（多个盟约合计）、开启技能时加层（每场上限）、首次、常驻属性
   const attr = one('【测试盟约】【另一个】每叠加3层，本干员攻击力+1%');
   assert.deepEqual(attr.when, { t: 'always' });
   assert.deepEqual(attr.do[0].value, { n: 0, layer: { add: 0.01, every: 3, bond: ['testShip', 'otherShip'] } });
@@ -308,7 +308,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(one('<战斗中>开启技能时，使自身已激活的盟约层数+2（每场作战至多6层）').do[0].bond, ['ownActive']);
   assert.deepEqual(one('攻击力和生命值+20%').do.map((s) => [s.stat, s.value.n]), [['atkPct', 0.2], ['hpPct', 0.2]]);
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
-  // 认不出来的整行留下：找不到的盟约、半句认得的
+  // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
   assert.equal(parseLine('<战斗中>对每名敌人首次造成伤害时使目标陷入2秒寒冷', ctx), null);
   assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
@@ -325,10 +325,29 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', n: 3 }], 'item_c']);
   const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
   assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
-  // 几行：认出来的编号，认不出来的列出来
+  // 多行：识别出的编号，无法识别的列出
   const out = parseText('<获得时>获得1次免费刷新\n<战斗中>造成的伤害变为弱点伤害\n<售出时>获得1次免费刷新', ctx);
   assert.deepEqual(out.rules.map((r) => r.id), ['r1', 'r2']);
   assert.deepEqual(out.rest, ['<战斗中>造成的伤害变为弱点伤害']);
+});
+
+test('作者的写法：“3人：…”表示档位，“所有成员”“【本盟约】干员”表示本盟约的干员', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'bond', bondByName: () => null, thisBond: '拉特兰', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
+  const one = (line) => {
+    const got = parseLine(line, ctx);
+    assert.ok(got && got.length === 1, `认不出来：${line}`);
+    return got[0];
+  };
+  const r3 = one('3人：所有成员攻击力+20%');
+  assert.deepEqual([r3.tier, r3.when, r3.do[0].who, r3.do[0].stat, r3.do[0].value], [1, { t: 'always' }, 'members', 'atkPct', { n: 0.2 }]);
+  assert.equal(one('6 人时：【拉特兰】干员攻击力和生命值+10%').do.length, 2);
+  const start = one('6人：战斗开始时所有成员攻击力+20%');
+  assert.deepEqual([start.tier, start.when], [2, { t: 'battleStart' }]);
+  // 没有这一档、其他盟约的干员、特质中的“成员”：不识别
+  assert.equal(parseLine('4人：攻击力+20%', ctx), null);
+  assert.equal(parseLine('3人：【炎】干员攻击力+20%', ctx), null);
+  assert.equal(parseLine('3人：所有成员攻击力+20%', { attach: 'trait', bondByName: () => null }), null);
 });
 
 
@@ -408,16 +427,16 @@ test('散积木（还没接「当…时」）：单独存在 loose 里，不生�
   const empty = { id: 'r3', when: { t: 'none' }, if: [], do: [] };
   assert.equal(isLoose(loose), true);
   assert.deepEqual(normalizeRule(loose).when, { t: 'none' });
-  // 存的时候分开；id 两边不重复；空的不留
+  // 保存时分开；两边的 id 不重复；不保留空项
   const s = splitRules([real, loose, empty]);
   assert.deepEqual(s.rules.map((r) => r.id), ['r1']);
   assert.deepEqual(s.loose.map((r) => [r.id, r.at]), [['r1x', { x: 5, y: 9 }]]);
   assert.deepEqual(splitRules([real]), { rules: [s.rules[0]] });
-  // 检查：只是提示，不算问题；说明里没有触发
+  // 检查：只是提示，不算问题；说明中没有触发
   const c = checkRule(normalizeRule(loose), { attach: 'band' });
   assert.deepEqual(c.problems, []);
   assert.match(c.warnings[0], /尚未接上“当…时”/);
-  // 四个挂载点都分开存
+  // 四个挂载点都分开保存
   assert.deepEqual(normalizeBandAddon({ band: 'b', rules: [loose] }).rules, []);
   assert.equal(normalizeBandAddon({ band: 'b', rules: [loose] }).loose.length, 1);
   assert.equal(normalizeTrait({ charId: 'c', rules: [real, loose] }).loose.length, 1);
@@ -425,7 +444,7 @@ test('散积木（还没接「当…时」）：单独存在 loose 里，不生�
   const a = normalizeAddon({ bond: 'testShip', rules: [], loose: [loose] });
   assert.equal(a.loose.length, 1);
   assert.equal(addonUsed(a), true, '只有散积木也留着这条，不丢');
-  // 只有散积木的策略也留着；全删了才去掉
+  // 只有散积木的策略也保留；全部删除后才移除
   let p = setBandAddon({ bandAddons: [] }, 'b', { rules: [], loose: [loose] });
   assert.equal(p.bandAddons.length, 1);
   p = setBandAddon(p, 'b', { rules: [], loose: [] });

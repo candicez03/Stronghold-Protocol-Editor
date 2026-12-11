@@ -1,4 +1,4 @@
-// 新建向导和待办清单：先问作者想做什么，拆成计划让作者确认，开始后建好草稿，再按待办一步步细调。
+// 新建向导和待办清单：先询问作者想做什么，拆分为计划供作者确认，开始后建好草稿，再按待办逐项细调。
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -106,7 +106,7 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
   </div>`;
 }
 
-/** 一个干员名单：可以去掉，也可以从下拉框加。 */
+/** 一个干员名单：可以移除，也可以从下拉框添加。 */
 function OperatorChips({ ids, all, onChange, label }) {
   const name = (c) => all.find((o) => o.charId === c)?.name ?? c;
   const rest = all.filter((o) => !ids.includes(o.charId));

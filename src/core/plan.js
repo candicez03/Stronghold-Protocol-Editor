@@ -1,16 +1,16 @@
-// 新建向导：作者先用自己的话说想做什么，编辑器拆成一份计划（可以改、可以勾掉），
-// 点“开始”后建好盟约、召唤物这些草稿，再留下一张待办清单，一步步带着作者细调。
+// 新建向导：作者先用自己的话描述想做什么，编辑器拆分为一份计划（可以修改、可以取消勾选），
+// 点击“开始”后建好盟约、召唤物等草稿，并生成待办清单，引导作者逐项细调。
 //
-//   计划项（draft）  { id, kind, on, ...字段 }    只在向导里存在，开始后变成草稿和待办
-//   待办（todo）     { id, kind, ref, title, detail, target, done }   存在工程的 plan.todos 里
+//   计划项（draft）  { id, kind, on, ...字段 }    只存在于向导中，开始后转为草稿和待办
+//   待办（todo）     { id, kind, ref, title, detail, target, done }   保存在工程的 plan.todos 中
 //
-// 认法只靠规则（盟约名、势力名、干员名、“N人：”这类写法和几个关键词），认不准的地方作者在预览里改。
+// 识别只依靠规则（盟约名、势力名、干员名、“N人：”这类写法和几个关键词），识别不准的地方由作者在预览中修改。
 
 import { FACTIONS } from './bonds.js';
 
 export const PLAN_LIMITS = Object.freeze({ text: 4000, items: 24, todos: 64 });
 
-/** 向导里可以直接勾选的常见目标（没写描述也能用）。 */
+/** 向导中可以直接勾选的常见目标（未填写描述时也可使用）。 */
 export const PLAN_GOALS = Object.freeze([
   { id: 'newBond', label: '新建盟约' },
   { id: 'addon', label: '修改官方盟约的效果' },
@@ -29,7 +29,7 @@ const SUMMON_TAIL = '(?:机|炮|塔|台|兽|偶|装置|无人机|机器人|傀�
 const COUNT = '(?:一|两|二|三|四|五|几|\\d+)?(?:台|个|架|只|座|名|具|辆)?';
 
 /**
- * 计划里认得的名字：这一期的官方盟约、策略、商店和自选干员。
+ * 计划中可识别的名字：该版本的官方盟约、策略、商店和自选干员。
  * @typedef {{ bonds: { id: string, name: string, thresholds: number[] }[], bands: { id: string, name: string }[],
  *   shop: { charId: string, name: string, faction: string | null }[], diy: { charId: string, name: string, factions: string[] }[] }} PlanCtx
  */
@@ -46,7 +46,7 @@ export function tierLines(text) {
   return out;
 }
 
-/** 描述里提到的盟约名：“加个拉特兰盟约”“新建“冰雪”盟约”“拉特兰盟约”。 */
+/** 描述中提到的盟约名：“加个拉特兰盟约”“新建“冰雪”盟约”“拉特兰盟约”。 */
 function bondNamesIn(text) {
   const names = [];
   const add = (n) => {
@@ -62,7 +62,7 @@ function bondNamesIn(text) {
   return names.filter((n) => !/^(?:官方|新|这个|那个|一个)$/.test(n));
 }
 
-/** 描述里提到的召唤物名字。 */
+/** 描述中提到的召唤物名字。 */
 function summonNamesIn(text) {
   const names = [];
   const re = new RegExp(`${SUMMON_VERBS}(?:出)?${COUNT}[“"]?([\\u4e00-\\u9fffA-Za-z0-9]{1,10}?${SUMMON_TAIL})[”"]?`, 'g');
@@ -76,7 +76,7 @@ let seq = 0;
 const itemId = () => `i${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /**
- * 一条空的计划项（向导里“添加一项”用）。
+ * 一条空的计划项（供向导中的“添加一项”使用）。
  * @param {string} kind @param {PlanCtx} ctx
  */
 export function blankItem(kind, ctx) {
@@ -102,22 +102,22 @@ export function draftPlan(text, goals, ctx) {
   const tiers = tierLines(t);
   const intent = tiers.map((x) => `${x.n}人：${x.text}`).join('\n');
   const thresholds = [...new Set(tiers.map((x) => x.n))].sort((a, b) => a - b);
-  // 官方盟约名本身可能以“盟约”结尾（描述里的“测试盟约”只抓到“测试”），两种写法都认
+  // 官方盟约名本身可能以“盟约”结尾（描述中的“测试盟约”只截取到“测试”），两种写法都识别
   const officialByName = new Map(ctx.bonds.flatMap((b) => [[b.name, b], [b.name.replace(/盟约$/, ''), b]]).filter(([n]) => n.length >= 2));
   const factionByName = new Map(Object.entries(FACTIONS).map(([id, name]) => [name, id]));
-  // “改一下测试盟约”这类会多带几个字：以官方盟约名或势力名结尾的，就当是它
+  // “改一下测试盟约”这类写法会多带几个字：以官方盟约名或势力名结尾时，视为该名字
   const known = [...officialByName.keys(), ...factionByName.keys()].sort((x, y) => y.length - x.length);
   const canonical = (n) => {
     const k = known.find((x) => x.length >= 2 && n.endsWith(x)) ?? n;
     return officialByName.get(k)?.name ?? k;
   };
   const bondNames = [...new Set(bondNamesIn(t).map(canonical))];
-  // 只写了“拉特兰”没写“盟约”时，看看是不是官方盟约或者势力
+  // 只写了“拉特兰”、没有写“盟约”时，检查是否为官方盟约或势力
   if (!bondNames.length) {
     for (const b of ctx.bonds) if (b.name.length >= 2 && t.includes(b.name)) bondNames.push(b.name);
     if (!bondNames.length && (wanted.has('newBond') || tiers.length)) for (const [name] of factionByName) if (t.includes(name)) bondNames.push(name);
   }
-  // 干员名：两个字以上，不和盟约名、势力名重
+  // 干员名：两个字以上，且不与盟约名、势力名重复
   const opNames = new Set([...ctx.shop.map((o) => o.name), ...ctx.diy.map((o) => o.name)]);
   const mentioned = [...opNames].filter((n) => n && n.length >= 2 && t.includes(n) && !bondNames.includes(n) && !factionByName.has(n));
   const shopIds = (names) => ctx.shop.filter((o) => names.includes(o.name)).map((o) => o.charId);
@@ -125,7 +125,7 @@ export function draftPlan(text, goals, ctx) {
   const modify = /修改|改一下|改改|调整|重做|换成|加强|削弱|改/.test(t);
 
   const bondItems = [];
-  // 各档效果只交给第一个盟约（同时提到几个盟约时，作者在预览里挪）
+  // 各档效果只交给第一个盟约（同时提到多个盟约时，由作者在预览中调整）
   const takeIntent = () => (bondItems.length ? '' : intent);
   for (const name of bondNames.slice(0, 3)) {
     const official = officialByName.get(name);
@@ -195,7 +195,7 @@ export function draftPlan(text, goals, ctx) {
   return { items: items.slice(0, PLAN_LIMITS.items), notes };
 }
 
-/** 计划项整理成规整的形状（向导里改过的字段都从这里过）。 */
+/** 把计划项整理为规整的形式（向导中修改过的字段都经过此处）。 */
 export function normalizeItem(x) {
   if (!x || !KINDS.has(x.kind)) return null;
   const str = (v, max) => String(v ?? '').slice(0, max);
@@ -233,7 +233,7 @@ function todo(kind, ref, title, detail, target) {
 }
 
 /**
- * 按勾上的计划项建草稿，生成待办清单。只建作者确认过的东西，建出来的都是普通的改动，可以随时改或删。
+ * 按勾选的计划项建立草稿，生成待办清单。只建立作者确认过的内容，建出的都是普通改动，可以随时修改或删除。
  * @param {any} project
  * @param {any[]} rawItems
  * @param {PlanCtx} ctx
@@ -281,8 +281,8 @@ export function applyPlan(project, rawItems, ctx, ops) {
         'bond.effects',
         key,
         `编辑“${x.name}”各档的效果`,
-        `${x.intent.trim() ? '描述中的各档效果已填入“用自己的话写效果”，可以交给 AI 翻译，也可以直接用积木拼。' : '用积木拼出每一档的效果，或者在“用自己的话写效果”中描述后交给 AI 翻译。'}${spawnHint}`,
-        target(x.intent.trim() ? 'ai' : 'effects'),
+        `${x.intent.trim() ? '描述中的各档效果显示在积木画布上方。点击“读入规划时写的效果”按规则读成积木，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以在“用自己的话写效果”中描述后交给 AI 翻译。'}${spawnHint}`,
+        target('effects'),
       ),
       todo('bond.icon', key, `给“${x.name}”设置图标`, '可以借用官方图标，也可以上传透明背景的 PNG。', target('basic')),
     );
@@ -301,7 +301,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
   for (const x of items.filter((i) => i.kind === 'addon')) {
     if (!ctx.bonds.some((b) => b.id === x.bond)) continue;
     todos.push({
-      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果已记下，在该页点击“读入规划时写的效果”即可读成积木或交给 AI。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
+      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果显示在积木画布上方。点击“读入规划时写的效果”按规则读成积木，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
       text: x.intent,
     });
   }
@@ -332,7 +332,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
 }
 
 /**
- * 待办的完成情况：作者手动勾的，或者编辑器看得出已经做了的。
+ * 待办的完成情况：作者手动勾选的，或编辑器能判断已完成的。
  * @param {any} project
  * @param {{ rosterUsed: (r: any) => boolean, addonUsed: (a: any) => boolean }} helpers
  */

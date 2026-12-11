@@ -1,7 +1,7 @@
-// 原版的美术和音频：看缺不缺、单独下载（运行原版自己的 tools/setup.mjs），结果记下来。
+// 原版的美术和音频：检查是否缺失、单独下载（运行原版自身的 tools/setup.mjs），并记录结果。
 //
-// 原版的素材来自社区整理的官方客户端资源。来源里本来就没有的文件（个别干员的背面模型、部分音效等），
-// 原版每次准备都会再试一次，永远补不回来；这里把上次的结果告诉用户，不再每次启动游戏都自动重试。
+// 原版的素材来自社区整理的官方客户端资源。来源中本就不存在的文件（个别干员的背面模型、部分音效等），
+// 原版每次准备时都会重试，但永远无法补全；此处把上次的结果告知用户，不在每次启动游戏时自动重试。
 import fs from 'node:fs';
 import path from 'node:path';
 import { readLines, spawnScript, stopTree } from './proc.js';
@@ -14,7 +14,7 @@ const PROGRESS_RE = /^\[(\w+)\]\s+(\d+)\/(\d+)\s+ok=(\d+)\s+skip=(\d+)\s+miss=(\
 const PHASE_LABEL = { files: '图片和音频', spine: '动画模型', fonts: '字体' };
 
 /**
- * 原版目录里素材的情况。
+ * 原版目录中素材的情况。
  * @param {string} root
  */
 export function assetStatus(root) {
@@ -28,7 +28,7 @@ export function assetStatus(root) {
   return { hasAssets, report: readReport(root) };
 }
 
-/** 原版上次下载素材留下的报告（.cache/assets-report.json）：缺哪些、哪些是必需的、哪些是网络错误。 */
+/** 原版上次下载素材时生成的报告（.cache/assets-report.json）：缺少哪些、哪些是必需的、哪些是网络错误。 */
 export function readReport(root) {
   const file = path.join(root, '.cache', 'assets-report.json');
   try {
@@ -46,7 +46,7 @@ export function readReport(root) {
 }
 
 /**
- * 从一行输出里读进度。
+ * 从一行输出中读取进度。
  * @param {string} line
  */
 export function parseProgress(line) {
@@ -96,9 +96,9 @@ export class AssetTask {
   }
 
   /**
-   * 开始下载（马上返回）。
+   * 开始下载（立即返回）。
    * @param {string} root 原版目录
-   * @param {{ mirror?: boolean }} [o] mirror：GitHub 下载走国内加速（原版自己的镜像选项）
+   * @param {{ mirror?: boolean }} [o] mirror：GitHub 下载使用国内加速（原版自身的镜像选项）
    */
   start(root, { mirror = false } = {}) {
     if (this.busy) return this.info();
@@ -150,7 +150,7 @@ export class AssetTask {
     return this.info();
   }
 
-  /** 取消。已经下载的文件留着，下次只补缺的。 */
+  /** 取消。已下载的文件保留，下次只补全缺少的部分。 */
   async cancel() {
     const child = this.child;
     if (!child) return this.info();

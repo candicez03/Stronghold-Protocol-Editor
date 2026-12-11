@@ -1,20 +1,20 @@
-// 战斗里的通用解释器：没法走原版 DSL、也不是编辑器测过的那几段（script.js）的积木，在这里按规则执行。
+// 战斗中的通用解释器：无法通过原版 DSL 实现、也不属于编辑器已测试的几段固定逻辑（script.js）的积木，在此按规则执行。
 //
-// installRules 本身就是生成的沙箱脚本里的一段：script.js 用 installRules.toString() 原样放进 sim/index.js，
-// 所以这个函数只能用参数和它里面定义的东西，不能引用模块里的其他名字；也要遵守原版沙箱的检查
-// （不用 Math.random、Date、globalThis、eval，随机数用 battle.rng）。测试里直接调用它。
+// installRules 本身是生成的沙箱脚本的一部分：script.js 用 installRules.toString() 原样放入 sim/index.js，
+// 因此该函数只能使用参数和函数内部定义的内容，不能引用模块中的其他名字；同时需要遵守原版沙箱的检查
+// （不使用 Math.random、Date、globalThis、eval，随机数使用 battle.rng）。测试中直接调用该函数。
 //
 // RULES.generic：[{ id, owner, when, if, act, limit, tier }]（lower.js 的 battle 部分）
 //   owner：{ kind: 'bond', bond, tier, core } | { kind: 'trait', char } | { kind: 'band', band }
-// 原版每个插件每场战斗有 8000 次执行预算：只给用到的触发注册钩子，每种钩子一个。
+// 原版每个插件每场战斗有 8000 次执行预算：只为用到的触发注册钩子，每种钩子一个。
 
 /**
  * @param {any} battle 原版的 Battle
  * @param {{ generic: any[] }} RULES
  * @param {{ spawn?: (ps: any, act: any, rule: any) => ({ opts?: any } | null), onSummon?: (ps: any, act: any, unit: any, extra: any, rule: any) => void,
  *   refill?: (unit: any, n: number) => boolean }} [hooks]
- *   spawn：放召唤物前要交给引擎的东西（kit：技能、攻击倍率）；onSummon：放到场上后（接技能的开启条件、随层数成长）；
- *   refill：给召唤物补弹药时先交给 script.js（召唤物的弹药条），返回 true 就不再按干员的办法补
+ *   spawn：放置召唤物前交给引擎的内容（kit：技能、攻击倍率）；onSummon：放到场上后（接入技能的开启条件、随层数成长）；
+ *   refill：为召唤物补充弹药时先交给 script.js（召唤物的弹药条），返回 true 时不再按干员的方式补充
  */
 export function installRules(battle, RULES, hooks) {
   const rules = (RULES && RULES.generic) || [];
@@ -88,7 +88,7 @@ export function installRules(battle, RULES, hooks) {
     if (Array.isArray(u.buffs) && u.buffs.some((b) => b && b.key === st)) return true;
     return !!(u.s && u.s.flags && u.s.flags[st]);
   }
-  /** 一名单位符不符合“对象”（触发者、条件里的谁）。 */
+  /** 判断一个单位是否符合“对象”（触发者、条件中的对象）。 */
   function matches(u, who, ctx) {
     const { ps, owner, rule } = ctx;
     if (!u) return false;
@@ -112,7 +112,7 @@ export function installRules(battle, RULES, hooks) {
   function cheb(a, b) {
     return Math.max(Math.abs(a.tileR - b.tileR), Math.abs(a.tileC - b.tileC));
   }
-  /** 动作作用在谁身上。 */
+  /** 动作的作用对象。 */
   function targets(who, ctx, token) {
     const { ps, owner, subject } = ctx;
     const ops = () => ownOps(ps);
@@ -183,7 +183,7 @@ export function installRules(battle, RULES, hooks) {
     const elite = unit ? isElite(unit) : ctx.subject ? isElite(ctx.subject) : false;
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
-      // 几个盟约时只算已激活的，层数加在一起（和官方“【A】【B】每叠加3层”一样）
+      // 多个盟约时只计已激活的盟约，层数合计（与官方“【A】【B】每叠加3层”相同）
       const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
       let sum = 0;
       for (const b0 of list) {
@@ -293,7 +293,7 @@ export function installRules(battle, RULES, hooks) {
         return;
       }
       case 'ammo': {
-        // 只在开技能时有用：这次的弹药量按比例增加（向下取整）
+        // 只在开启技能时有效：本次的弹药量按比例增加（向下取整）
         const skill = ctx.skill;
         if (!skill || skill.kind !== 'ammo' || !(skill.ammoLeft > 0)) return;
         const n = Math.floor(skill.ammoLeft * (1 + value(a.value, ctx)) + 1e-9);
@@ -325,7 +325,7 @@ export function installRules(battle, RULES, hooks) {
         const at = subject && a.place === 'around' ? subject : null;
         let left = a.count;
         const R = battle.rect;
-        // 最左边：地图外侧（玩家棋盘最左格再往左、不挡敌人路的格子），不占部署格；敌人打不到它
+        // 最左侧：地图外侧（玩家棋盘最左格再向左、不阻挡敌人路线的格子），不占部署格；敌人无法攻击
         const edge = a.place === 'left';
         const tiles = edge ? edgeTiles(battle, ps) : [];
         if (!edge) for (let r = R.r0; r <= R.r1; r++) {
@@ -359,8 +359,8 @@ export function installRules(battle, RULES, hooks) {
         return;
       }
       case 'battleLayers': {
-        // 几个盟约各加一份；上限按每个盟约分别算
-        // 'ownActive'：触发者自己的已激活盟约
+        // 多个盟约各加一份；上限按每个盟约分别计算
+        // 'ownActive'：触发者自身已激活的盟约
         const list = [];
         for (const b0 of Array.isArray(a.bond) ? a.bond : [a.bond]) {
           if (b0 === 'ownActive') { for (const x of bondsOf(subject)) if (list.indexOf(x) < 0) list.push(x); }
@@ -387,7 +387,7 @@ export function installRules(battle, RULES, hooks) {
       default:
     }
   }
-  /** 一条规则对这名玩家生效吗（盟约档位、策略）。 */
+  /** 判断一条规则是否对该玩家生效（盟约档位、策略）。 */
   function ownerOn(rule, ps) {
     const o = rule.owner;
     if (o.kind === 'bond') return tierOf(ps, o.bond) >= (o.tier || 1);
@@ -409,7 +409,7 @@ export function installRules(battle, RULES, hooks) {
     }
     act(rule.act, ctx);
   }
-  /** 有触发者的事件：每名玩家、每条规则看触发者合不合。 */
+  /** 有触发者的事件：对每名玩家、每条规则检查触发者是否符合。 */
   function fire(list, subject, extra) {
     if (!subject) return;
     const ps = playerOf(subject.side === 'ally' ? subject.ownerId : extra && extra.ownerId);
@@ -419,7 +419,7 @@ export function installRules(battle, RULES, hooks) {
         const ctx = { ps, owner: rule.owner, rule, subject, ...extra };
         if (matches(subject, rule.when.who || 'members', ctx)) run(rule, ctx);
       } else {
-        // 触发者是敌人（陷入状态、元素爆发）：每名玩家都看一遍
+        // 触发者为敌人（陷入状态、元素爆发）：对每名玩家都检查一遍
         for (const p of battle.players) {
           const ctx = { ps: p, owner: rule.owner, rule, subject: (extra && extra.ally) || null, target: subject, ...extra };
           run(rule, ctx);
@@ -444,7 +444,7 @@ export function installRules(battle, RULES, hooks) {
   if (by.always || by.deploy) {
     battle.on('deploy', ({ unit, initial }) => {
       if (!unit || unit.side !== 'ally') return;
-      // 常驻：后来上场（再部署、召唤物）的也要拿到
+      // 常驻：之后上场的单位（再部署、召唤物）也要获得
       if (!initial && by.always) {
         const ps = playerOf(unit.ownerId);
         if (ps) for (const rule of by.always) if (rule.act.who && matches(unit, rule.act.who, { ps, owner: rule.owner, rule })) run(rule, { ps, owner: rule.owner, rule, subject: unit });
@@ -475,7 +475,7 @@ export function installRules(battle, RULES, hooks) {
   }
   if (by.skillStart) battle.on('skillStart', ({ unit, skill }) => fire(by.skillStart, unit, { skill }), { priority: -20 });
   battle.on('skillEnd', ({ unit, skill }) => {
-    // “直到这名干员的技能结束”的增益一起去掉
+    // “直到该干员的技能结束”的增益一并移除
     for (let i = skillBuffs.length - 1; i >= 0; i--) {
       const s = skillBuffs[i];
       if (!s.death && s.owner === unit) {
@@ -508,13 +508,13 @@ export function installRules(battle, RULES, hooks) {
 }
 
 /**
- * 召唤物“出现在最左边”的格子：地图的最左侧，像在地图外面一样。
- * 每一行从玩家自己棋盘的最左格（镜像的玩家是最右格）再往外找第一个不是敌人道路的格子（禁区、终点外面），
- * 不占部署格、不挡敌人的路，攻击范围从这里往前覆盖整行；从中间的行往外排。
- * 每项是 [行, 列, 离中间几行, 是否在地图外]。外面没有格子（比如两名玩家合用的战场，外面是别人的棋盘）时，
- * 后面接上自己棋盘里每行最靠边、能站的格子。
- * 原版的 spawnToken 只要求格子在战场范围内、没有人站，不看能不能部署。
- * 和 installRules 一样会原样放进生成的沙箱脚本，只能用参数。
+ * 召唤物“出现在最左侧”的格子：地图最左侧，相当于在地图外。
+ * 每一行从玩家自身棋盘的最左格（镜像的玩家为最右格）向外查找第一个不属于敌人道路的格子（禁区、终点外侧），
+ * 不占部署格、不阻挡敌人路线，攻击范围从此处向前覆盖整行；从中间的行向外排列。
+ * 每项为 [行, 列, 距中间的行数, 是否在地图外]。外侧没有格子时（例如两名玩家共用的战场，外侧是对方的棋盘），
+ * 后面接上自身棋盘中每行最靠边、可站立的格子。
+ * 原版的 spawnToken 只要求格子在战场范围内且无人站立，不检查能否部署。
+ * 与 installRules 相同，会原样放入生成的沙箱脚本，只能使用参数。
  */
 export function edgeTiles(battle, ps) {
   const R = battle.rect;

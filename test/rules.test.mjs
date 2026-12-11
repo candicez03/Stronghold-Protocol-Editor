@@ -585,6 +585,25 @@ test('触发者：每种触发只能选对得上的一方；规整时选错的�
   assert.equal(normalizeRule({ when: { t: 'hitDealt', who: 'enemies' }, do: [{ t: 'dp', value: 1 }] }).when.who, 'members');
 });
 
+test('获得：随机装备、几枚指定的装备、从几名干员中随机、当前人数最多盟约的干员；奇数回合；括号里的“；”不分句', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const chess = { 斯卡蒂: 'sk', 幽灵鲨: 'gs', 深巡: 'ds' };
+  const ctx = { attach: 'trait', bondByName: () => null, itemByName: (n) => (n === '盟约之币' ? 'coin' : null), chessByName: (n) => chess[n] ?? null };
+  const names = { item: (id) => id, chess: (id) => Object.keys(chess).find((k) => chess[k] === id) ?? id };
+  const read = (line) => {
+    const r = parseLine(line, ctx);
+    assert.ok(r, line);
+    return r.map((x) => ruleText(x, names));
+  };
+  assert.deepEqual(read('<进入休整期时>若当前为奇数回合，获得2件随机装备'), ['进入休整期时，当前为奇数回合时，获得2件随机装备（不高于调度中心等级）']);
+  assert.deepEqual(read('<获得时>获得两枚“盟约之币”'), ['获得本干员时，获得2件“coin”']);
+  assert.deepEqual(read('<进入休整期时>若同一行有3名干员，获得1个斯卡蒂、幽灵鲨或深巡，重复2次'), ['进入休整期时，同一行至少有3名干员时，获得2名干员：从斯卡蒂、幽灵鲨、深巡中随机']);
+  assert.deepEqual(read('<进入休整期时>随机获得1名当前人数最多盟约的干员'), ['进入休整期时，获得1名当前人数最多盟约的干员（不高于调度中心等级）']);
+  assert.deepEqual(read('<售出时>随机获得一名当前人数最多盟约的干员（不高于当前调度中心等级；无法获得自身）'), ['售出本干员时，获得1名当前人数最多盟约的干员（不高于调度中心等级，不会是本干员）']);
+  // 找不到的干员：整句不识别
+  assert.equal(parseLine('<进入休整期时>获得1个斯卡蒂、没有或深巡', ctx), null);
+});
+
 test('加层数：战斗中加给层数最多的盟约和这些干员各自的盟约；核心盟约的层数；自身及周围四格的干员', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const ids = { 阿戈尔: 'agl', 炎: 'yan' };

@@ -8,7 +8,7 @@
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（仅供编辑界面使用）
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -54,12 +54,12 @@ function param(def, v) {
     case 'status': return STATUSES[v] ? v : def.def;
     case 'dmg': return DAMAGE[v] ? v : def.def;
     case 'enum': return def.options[v] ? v : def.def;
-    case 'bond': {
-      if (!def.many) return String(v ?? def.def ?? '');
+    case 'bond': case 'chess': {
+      if (!def.many) return String(v ?? def.def ?? '').slice(0, 200);
       const list = Array.isArray(v) ? v : v ? [v] : def.def ? [def.def] : [];
-      return [...new Set(list.map(String).filter(Boolean))].slice(0, 4);
+      return [...new Set(list.map(String).filter(Boolean))].slice(0, def.type === 'chess' ? 6 : 4);
     }
-    case 'item': case 'chess': case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
+    case 'item': case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
     default: return v;
   }
 }
@@ -71,7 +71,7 @@ function params(defs, src, side) {
   const out = {};
   for (const [k, def] of Object.entries(defs ?? {})) out[k] = param(def, src?.[k]);
   for (const [k, def] of Object.entries(defs ?? {})) {
-    if (def.when && !Object.entries(def.when).every(([wk, wv]) => out[wk] === wv)) delete out[k];
+    if (!whenOk(def, out)) delete out[k];
     else if (def.side && side && side !== 'both' && def.side !== side) delete out[k];
   }
   return out;
@@ -250,7 +250,7 @@ function fill(text, p, names, defs = {}) {
       // 对象为召唤物时写出具体种类
       case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
       case 'status': return STATUSES[v] ?? v;
-      case 'bond': return Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names);
+      case 'bond': return defs[k]?.extra?.[v] ?? (Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names));
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
       case 'p': return pctText(v);
       case 'token': return `“${names.token(v) || '（未选择召唤物）'}”`;
@@ -315,9 +315,14 @@ export function actionText(a, names = defaultNames) {
     case 'item': return a.source === 'random'
       ? `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`
       : `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
-    case 'chess': return a.source === 'random'
-      ? `获得1名${a.bond ? bondName(a.bond, N) : ''}干员（${ACTIONS.chess.params.tier.options[a.tier]}）`
-      : `获得1名${N.chess(a.chess) || '（未选择干员）'}`;
+    case 'chess': {
+      const n = valueText(a.count ?? 1, { names: N });
+      if (a.source === 'list') return `获得${n}名干员：从${(a.pool ?? []).map((c) => N.chess(c) || c).join('、') || '（未选择干员）'}中随机`;
+      if (a.source !== 'random') return `获得${n}名${N.chess(a.chess) || '（未选择干员）'}`;
+      const p = ACTIONS.chess.params;
+      const bond = a.bond === 'most' ? '当前人数最多盟约的' : a.bond ? bondName(a.bond, N) : '';
+      return `获得${n}名${bond}干员（${p.tier.options[a.tier]}${a.notSelf === 'yes' ? '，不会是本干员' : ''}）`;
+    }
     case 'official': return a.text || '官方效果';
     default: {
       const def = ACTIONS[a.t];
@@ -413,7 +418,12 @@ export function checkRule(rule, ctx) {
     }
     if (a.t === 'item' && a.source === 'pick' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
     if (a.t === 'chess' && a.source === 'pick' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
+    if (a.t === 'chess' && a.source === 'list') {
+      if (!a.pool?.length) problems.push('尚未选择干员。');
+      for (const c of a.pool ?? []) if (ctx.chess && !ctx.chess(c)) problems.push(`这一期没有干员“${c}”。`);
+    }
     for (const b of [a.bond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
+      if (b && def.params?.bond?.extra?.[b]) continue;
       if (b && b !== 'this' && b !== 'ownActive' && b !== 'core' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');

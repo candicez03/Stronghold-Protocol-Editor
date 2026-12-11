@@ -26,6 +26,7 @@ export const PREP_CONDITIONS = {
     const r = x.ctx.round;
     if (c.mode === 'from') return r >= c.n;
     if (c.mode === 'every') return r >= c.from && (r - c.from) % c.n === 0;
+    if (c.mode === 'odd' || c.mode === 'even') return r % 2 === (c.mode === 'odd' ? 1 : 0);
     return r === c.n;
   },
   chance(c, x) {

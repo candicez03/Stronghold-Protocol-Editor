@@ -490,6 +490,29 @@ test('备战解释器：动作调用原版接口（资金、暂存资金、收�
     assert.equal(ie.income, 0);
   }));
 
+test('备战解释器：获得干员（指定的按普通版发放、从几名中随机、当前人数最多盟约的、不会是本干员、数量）；奇数和偶数回合', () =>
+  bothPrep(({ handler }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const chess = { kj_a: { charId: 'c1', tier: 3 }, c2n: { charId: 'c2', isGolden: false }, c2e: { charId: 'c2', isGolden: true }, x3: { charId: 'c3' } };
+    const on = (id, a, cond) => ({ id, when: { t: 'gain', who: 'self' }, if: cond ? [cond] : [], do: [a] });
+    const h = handler({
+      prep: flatRules(
+        trait,
+        on('pick', { t: 'chess', chess: 'c2' }),
+        on('list', { t: 'chess', source: 'list', pool: ['c3', 'c2'], count: { n: 2 } }),
+        on('most', { t: 'chess', source: 'random', bond: 'most', tier: 'shop' }),
+        on('ns', { t: 'chess', source: 'random', bond: 'kj', tier: 'any', notSelf: 'yes' }),
+        on('odd', { t: 'funds', value: { n: 1 } }, { t: 'round', mode: 'odd' }),
+        on('even', { t: 'funds', value: { n: 2 } }, { t: 'round', mode: 'even' }),
+      ),
+    });
+    const ctx = fakePrep(prepPlayer({ round: 3, bonds: { yan: { active: true, tier: 1, count: 2 }, kj: { active: true, tier: 1, count: 4 } } }), chess);
+    h.onGain(ctx, { piece: { uid: 1, id: 'kj_a' } });
+    assert.deepEqual(ctx.log, [
+      ['chess', 'c2n'], ['chess', 'x3'], ['chess', 'x3'], ['chess', 'chess:kj:3:'], ['funds', 1],
+    ], '指定的干员发普通版；人数最多的是【谢拉格】（4 名）；本干员是【谢拉格】干员时“不会是本干员”的那条没有发放');
+  }));
+
 test('备战解释器：每花费N资金、每叠加N层、首次达到N层、每回合次数、特质在整备区也有效', () =>
   bothPrep(({ handler }) => {
     const h = handler({

@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -26,7 +26,7 @@ const ATTACH_TIERED = new Set(['bond', 'addon']);
 /** 参数不在积木句子中时，前面显示的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
-  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约',
+  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约', notSelf: '',
 };
 
 /** 积木上的句子与词表不同的情况（词表的句子用于白话，积木上需要留出输入框的位置）。 */
@@ -285,19 +285,16 @@ function Field({ def, k, obj, ctx, onPatch }) {
       return html`<${Select} value=${v} label=${labelOf(obj, k)} options=${Object.entries(def.options).filter(([key, o]) => fits(key, o)).map(([key, o]) => [key, optionLabel(o)])} onChange=${set} />`;
     }
     case 'bond': {
-      if (!def.many) return html`<${Select} value=${v} label="盟约" options=${bondOptions(ctx)} onChange=${set} />`;
-      const list = Array.isArray(v) ? v : [];
-      const name = (id) => bondOptions(ctx).find(([b]) => b === id)?.[1] ?? id;
-      return html`<span class="bk-chips">
-        ${list.map((id) => html`<span class="bk-chip">${name(id)}<button aria-label=${`去掉${name(id)}`} onClick=${() => set(list.filter((x) => x !== id))}>×</button></span>`)}
-        ${list.length < 4 && html`<select class="bk-sel" aria-label="加一个盟约" value="" onChange=${(ev) => { const id = ev.currentTarget.value; if (id) set([...list, id]); }}>
-          <option value="">＋盟约</option>
-          ${bondOptions(ctx).filter(([b]) => !list.includes(b)).map(([b, n]) => html`<option value=${b}>${n}</option>`)}
-        </select>`}
-      </span>`;
+      const options = [...bondOptions(ctx), ...Object.entries(def.extra ?? {})];
+      if (!def.many) return html`<${Select} value=${v} label="盟约" options=${options} onChange=${set} />`;
+      return html`<${ChipList} value=${v} options=${options} max=${4} noun="盟约" onChange=${set} />`;
     }
     case 'item': return html`<${Select} value=${v} label="装备" options=${(ctx.items ?? []).map((i) => [i.id, `${i.tier ?? '?'}阶 · ${i.name}`])} onChange=${set} />`;
-    case 'chess': return html`<${Select} value=${v} label="干员" options=${(ctx.chess ?? []).map((c) => [c.id, c.name])} onChange=${set} />`;
+    case 'chess': {
+      const options = (ctx.chess ?? []).map((c) => [c.id, c.name]);
+      if (!def.many) return html`<${Select} value=${v} label="干员" options=${options} onChange=${set} />`;
+      return html`<${ChipList} value=${v} options=${options} max=${6} noun="干员" onChange=${set} />`;
+    }
     case 'token': return html`<${TokenPick} value=${v} ctx=${ctx} onChange=${set} />`;
     case 'text': return html`<${TextField} value=${v} onChange=${set} />`;
     default: return null;
@@ -330,6 +327,19 @@ function TokenPick({ value, ctx, onChange }) {
 }
 
 /** 积木上的句子：{参数} 处替换为输入框，句子中没有的参数放在后面。 */
+/** 可以选几个的参数（盟约、干员）：已选的显示为标签，点 × 去掉，下拉框再加一个。 */
+function ChipList({ value, options, max, noun, onChange }) {
+  const list = Array.isArray(value) ? value : [];
+  const name = (id) => options.find(([x]) => x === id)?.[1] ?? id;
+  return html`<span class="bk-chips">
+    ${list.map((id) => html`<span class="bk-chip">${name(id)}<button aria-label=${`去掉${name(id)}`} onClick=${() => onChange(list.filter((x) => x !== id))}>×</button></span>`)}
+    ${list.length < max && html`<select class="bk-sel" aria-label=${`加一个${noun}`} value="" onChange=${(ev) => { const id = ev.currentTarget.value; if (id) onChange([...list, id]); }}>
+      <option value="">＋${noun}</option>
+      ${options.filter(([x]) => !list.includes(x)).map(([x, n]) => html`<option value=${x}>${n}</option>`)}
+    </select>`}
+  </span>`;
+}
+
 function Sentence({ text, defs, obj, ctx, onPatch }) {
   const used = new Set();
   const parts = text.split(/(\{\w+\})/).filter(Boolean).map((p) => {
@@ -340,7 +350,7 @@ function Sentence({ text, defs, obj, ctx, onPatch }) {
     used.add(m[1]);
     return html`<${Field} def=${def} k=${m[1]} obj=${obj} ctx=${ctx} onPatch=${onPatch} />`;
   });
-  const visible = (def) => (!def.when || Object.entries(def.when).every(([wk, wv]) => obj[wk] === wv)) && (!def.side || !ctx.side || ctx.side === 'both' || def.side === ctx.side);
+  const visible = (def) => whenOk(def, obj) && (!def.side || !ctx.side || ctx.side === 'both' || def.side === ctx.side);
   const extra = Object.entries(defs).filter(([k, def]) => !used.has(k) && visible(def));
   return html`${parts}${extra.length > 0 && html`<span class="bk-extra">
     ${extra.map(([k, def]) => html`<span class="bk-extra-item" title=${def.hint ?? ''}>${EXTRA_LABEL[k] ? html`<span class="bk-word small">${EXTRA_LABEL[k]}</span>` : ''}<${Field} def=${def} k=${k} obj=${obj} ctx=${ctx} onPatch=${onPatch} /></span>`)}
@@ -697,7 +707,7 @@ export function BlockEditor(props) {
     return (n) => m.get(n) ?? null;
   };
   const parseCtx = {
-    attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items),
+    attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items), chessByName: byName(props.chess),
     tierOf: (n) => (thresholds.indexOf(n) >= 0 ? thresholds.indexOf(n) + 1 : null),
   };
   const aiInput = {

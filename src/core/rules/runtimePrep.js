@@ -48,6 +48,42 @@ export function prepHandler(RULES) {
     const r = ctx.data && ctx.data.bonds ? ctx.data.bonds[id] : null;
     return !!(r && r.isCore);
   }
+  /** 积木里的干员存的是 charId；原版的 grantChess 要棋子记录 id（普通版）。已是棋子记录 id 的原样返回。 */
+  function chessIdOf(ctx, id) {
+    const all = (ctx.data && ctx.data.chess) || {};
+    if (all[id]) return id;
+    for (const cid in all) if (all[cid].charId === id && !all[cid].isGolden) return cid;
+    return id;
+  }
+  /**
+   * 随机获得一名干员（“获得干员”积木的随机干员）。盟约为 'most' 时取当前人数最多的盟约，人数相同的随机排序，依次尝试；
+   * notSelf 时不会是本干员（精锐和普通算同一名）。
+   */
+  function rollChess(a, x) {
+    const ctx = x.ctx;
+    const opts = {};
+    if (a.tier === 'shop') opts.maxTier = ctx.shopLevel();
+    if (a.tier === 'same' && x.piece) opts.tier = rec(ctx, x.piece).tier;
+    if (a.notSelf === 'yes' && x.piece) {
+      const self = String(x.piece.id).replace(/_[ab]$/, '');
+      opts.filter = (id) => String(id).replace(/_[ab]$/, '') !== self;
+    }
+    let list = [a.bond ? bondOf(a.bond, x.rule) : null];
+    if (a.bond === 'most') {
+      let best = [];
+      let top = 0;
+      for (const b of ctx.bonds()) {
+        const n = Number(ctx.bondCount(b.bondId)) || 0;
+        if (n > top) (top = n), (best = [b.bondId]);
+        else if (n === top && n > 0) best.push(b.bondId);
+      }
+      list = best.length > 1 ? ctx.rng.shuffle(best.slice()) : best;
+    }
+    for (const bond of list) {
+      const id = ctx.rollChess(bond ? Object.assign({ bond }, opts) : opts);
+      if (id && ctx.grantChess(id)) return;
+    }
+  }
   /** 棋子的售出价格（效果改过的价格优先）。 */
   function sellOf(ctx, piece) {
     if (!piece) return 0;
@@ -165,7 +201,7 @@ export function prepHandler(RULES) {
 
   /** 处理器使用的接口 */
   const k = {
-    H, PREFIX, rec, charOf, bondsOfPiece, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
+    H, PREFIX, rec, charOf, bondsOfPiece, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
   };
 
   // ---- 注册钩子：只注册用到的 ----

@@ -77,11 +77,13 @@ export function prepHandler(RULES) {
     const elite = isElite(ctx, x.piece);
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
-      const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      // 'core'：已激活的核心盟约的层数合计
+      const raw = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      const list = raw[0] === 'core' ? activeBonds(ctx).filter((b) => isCore(ctx, b)) : raw;
       let sum = 0;
       for (const b0 of list) {
         const bond = bondOf(b0, rule);
-        if (!bond || (list.length > 1 && !bondInfo(ctx, bond).active)) continue;
+        if (!bond || ((list.length > 1 || raw[0] === 'core') && !bondInfo(ctx, bond).active)) continue;
         sum += Number(ctx.layers(bond)) || 0;
       }
       n += v.layer.add * Math.floor(sum / (v.layer.every || 1));

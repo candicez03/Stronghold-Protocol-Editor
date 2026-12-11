@@ -66,15 +66,16 @@ export function skill(o = {}) {
 }
 
 /**
- * 假战斗。players：[{ playerId, bonds: { id: { active, tier, layers } }, bandId }]。
+ * 假战斗。players：[{ playerId, bonds: { id: { active, tier, layers } }, bandId }]。core：核心盟约的 id。
  * emit(事件, 数据) 依次调用原版钩子；tick(秒) 推进时间并执行到期的“每隔几秒”。
  */
-export function fakeBattle({ players, units = [], enemies = [], rng = () => 0 } = {}) {
+export function fakeBattle({ players, units = [], enemies = [], rng = () => 0, core = [] } = {}) {
   const on = {};
   const timers = [];
   const log = [];
   const b = {
     time: 0, finished: false, players, allyUnits: units, enemies, log,
+    data: { rawBond: (id) => ({ isCore: core.includes(id) }) },
     rect: { r0: 0, r1: 3, c0: 0, c1: 8 },
     grid: { canStand: (r, c) => !units.some((u) => u.alive && u.tileR === r && u.tileC === c), walkable: () => false },
     on(evt, fn) {

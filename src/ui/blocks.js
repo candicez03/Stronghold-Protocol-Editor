@@ -340,7 +340,7 @@ function Sentence({ text, defs, obj, ctx, onPatch }) {
     used.add(m[1]);
     return html`<${Field} def=${def} k=${m[1]} obj=${obj} ctx=${ctx} onPatch=${onPatch} />`;
   });
-  const visible = (def) => !def.when || Object.entries(def.when).every(([wk, wv]) => obj[wk] === wv);
+  const visible = (def) => (!def.when || Object.entries(def.when).every(([wk, wv]) => obj[wk] === wv)) && (!def.side || !ctx.side || ctx.side === 'both' || def.side === ctx.side);
   const extra = Object.entries(defs).filter(([k, def]) => !used.has(k) && visible(def));
   return html`${parts}${extra.length > 0 && html`<span class="bk-extra">
     ${extra.map(([k, def]) => html`<span class="bk-extra-item" title=${def.hint ?? ''}>${EXTRA_LABEL[k] ? html`<span class="bk-word small">${EXTRA_LABEL[k]}</span>` : ''}<${Field} def=${def} k=${k} obj=${obj} ctx=${ctx} onPatch=${onPatch} /></span>`)}

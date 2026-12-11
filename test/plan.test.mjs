@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tierLines, draftPlan, normalizeItem, applyPlan, todoStatus, blankItem } from '../src/core/plan.js';
+import { tierLines, draftPlan, normalizeItem, applyPlan, todoStatus, blankItem, normalizeSwitches, planPools, switchInPlan } from '../src/core/plan.js';
 import { createEditor } from '../src/server/app.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
@@ -158,6 +158,73 @@ test('新建向导接口：新工程先问想做什么，开始后有待办', as
     await call('POST', 'plan/ask');
     r = await call('POST', 'plan/skip');
     assert.equal(r.body.state.project.plan, null);
+  } finally {
+    await editor.close();
+  }
+});
+
+test('计划中的商店 ⇄ 自选：换边只改预览，各项名单同步移到另一行，换回原来的一边时不再记录', () => {
+  assert.deepEqual(normalizeSwitches({ char_a: 'diy', char_c: 'shop', 'bad id': 'diy', char_b: 'up' }), { char_a: 'diy', char_c: 'shop' });
+  assert.deepEqual(normalizeSwitches(['char_a']), {});
+  const pools = planPools(CTX.shop, CTX.diy, { char_a: 'diy', char_c: 'shop' });
+  assert.deepEqual(pools.shop.map((o) => [o.charId, o.faction]), [['char_b', 'yan'], ['char_c', 'laterano']]);
+  assert.deepEqual(pools.diy.map((o) => [o.charId, o.factions]), [['char_d', ['laterano', 'rhodes']], ['char_a', ['laterano']]]);
+  const draft = {
+    items: [
+      { id: 'n', kind: 'newBond', members: ['char_a', 'char_b'], diyMembers: ['char_c'] },
+      { id: 'j', kind: 'join', members: ['char_a'], diyMembers: [] },
+      { id: 's', kind: 'summon', name: '机' },
+    ],
+  };
+  let next = switchInPlan(draft, 'char_a', 'diy', 'shop');
+  assert.deepEqual(next.switches, { char_a: 'diy' });
+  assert.deepEqual(next.items.map((x) => [x.members, x.diyMembers]), [[['char_b'], ['char_c', 'char_a']], [[], ['char_a']], [undefined, undefined]]);
+  assert.equal(next.items[2], draft.items[2], '没有名单的项不变');
+  next = switchInPlan(next, 'char_a', 'shop', 'shop');
+  assert.deepEqual(next.switches, {}, '换回原来的一边');
+  assert.deepEqual(next.items[0].members, ['char_b', 'char_a']);
+});
+
+test('新建向导接口：计划中换边的干员在开始时整个工程同步换边，盟约按换边后的名单建好', async () => {
+  // “丙”平时是自选干员，这一期的商店棋子中也有，可以换进商店
+  const g = path.join(tmp, 'game-switch');
+  fs.cpSync(FIXTURE, g, { recursive: true });
+  // 每个棋子带上练度（新棋子的练度参照该版本同阶的干员）
+  const status = (golden) => (golden ? { phase: 1, level: 50, skillLevel: 7, equipLevel: 0 } : { phase: 1, level: 1, skillLevel: 4, equipLevel: 0 });
+  for (const rel of ['data/chess.json', 'data/versions/demo-b/chess.json']) {
+    const file = path.join(g, rel);
+    const chess = JSON.parse(fs.readFileSync(file, 'utf8'));
+    for (const rec of Object.values(chess)) rec.status = status(rec.isGolden);
+    if (rel === 'data/chess.json') {
+      chess.chess_c_1 = { chessId: 'chess_c_1', name: '丙', isGolden: false, bonds: ['testShip'], charId: 'char_c', nationId: 'laterano', tier: 1, isDiy: false, upgradeChessId: 'chess_c_2', status: status(false) };
+      chess.chess_c_2 = { ...chess.chess_c_1, chessId: 'chess_c_2', isGolden: true, upgradeChessId: null, status: status(true) };
+    }
+    fs.writeFileSync(file, JSON.stringify(chess, null, 1));
+  }
+  const editor = await createEditor({ dataDir: path.join(tmp, 'data-switch'), gameDir: g, port: 0 });
+  const call = async (method, route, body) => {
+    const res = await fetch(`http://127.0.0.1:${editor.port}/api/${route}`, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, body: await res.json() };
+  };
+  try {
+    await call('POST', 'projects', { name: '换边' });
+    const view = (await call('GET', 'plan')).body;
+    assert.equal(view.diy.find((o) => o.charId === 'char_c').canShop, true);
+    assert.equal(view.shop.find((o) => o.charId === 'char_a').canDiy, false);
+    // 名单里“丙”还在自选一行：开始时也按换边移到商店一行
+    const item = { ...blankItem('newBond', CTX), name: '换边盟约', members: ['char_a'], diyMembers: ['char_c', 'char_d'] };
+    // 换不过去的干员：整个开始失败，工程不变
+    let r = await call('POST', 'plan/start', { items: [item], text: '', switches: { char_a: 'diy' } });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /甲/);
+    assert.equal((await call('GET', 'list?kind=bond')).body.rows.some((x) => x.name === '换边盟约'), false);
+    r = await call('POST', 'plan/start', { items: [item], text: '', switches: { char_c: 'shop' } });
+    assert.equal(r.status, 200);
+    const roster = (await call('GET', 'roster')).body;
+    assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_c', true]]);
+    const row = (await call('GET', 'list?kind=bond')).body.rows.find((x) => x.name === '换边盟约');
+    const bond = (await call('GET', `newbond?key=${row.id.slice(4)}`)).body.bond;
+    assert.deepEqual([bond.members, bond.diyMembers], [['char_a', 'char_c'], ['char_d']]);
   } finally {
     await editor.close();
   }

@@ -23,7 +23,7 @@ import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
   THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
-import { draftPlan, applyPlan, todoStatus, normalizeItem, blankItem, PLAN_GOALS, PLAN_LIMITS } from '../core/plan.js';
+import { draftPlan, applyPlan, todoStatus, normalizeItem, blankItem, PLAN_GOALS, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
@@ -408,6 +408,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function planView(project) {
     const ctx = planCtx(project);
     const o = bondOptions(project);
+    const reach = rosterReach(project);
     return {
       stage: project.plan?.stage ?? null,
       text: project.plan?.text ?? '',
@@ -417,8 +418,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 预览中显示名字、供挑选
       bonds: ctx.bonds,
       bands: ctx.bands,
-      shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction })),
-      diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions })),
+      // canDiy / canShop：能否换到另一边，与换边接口的检查一致
+      shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction, canDiy: reach.canDiy(x.charId) })),
+      diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions, canShop: reach.canShop(x.charId) })),
       factions: o.factions.map((f) => ({ id: f.id, label: f.label, shop: f.shop.length, diy: f.diy.length })),
     };
   }
@@ -683,6 +685,32 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function traitCtx(project) {
     const { tableOf } = projectTables(project, install);
     return traitContext(project, tableOf, tableOf('backups'), install);
+  }
+
+  /**
+   * 一名干员在整个工程中换成商店干员或自选干员，所有盟约的名单同步更新。无法更换时抛出原因。
+   * @returns {{ project: any, moved: string[], name: string }} moved：同步更换了名单的盟约名
+   */
+  function switchSide(p, charId, to) {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要更换的干员或方向不正确。');
+    const official = rosterOfficial(p);
+    const reach = rosterReach(p);
+    const backups = install.table(p.gameVersion, 'backups');
+    const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name
+      ?? reach.sourceOf(charId)?.normal.name ?? reach.unitOf(charId)?.unit?.name ?? charId;
+    if (to === 'diy' && !reach.canDiy(charId)) {
+      throw new HttpError(400, `哪一期都没有“${name}”的完整资料（各练度的技能、模组），编辑器无法补全它的自选资料，只能留在商店中。`);
+    }
+    if (to === 'shop' && !reach.canShop(charId)) {
+      throw new HttpError(400, `哪一期都没有“${name}”的商店棋子和自选资料，编辑器无法获取它的数据，只能留在自选中。`);
+    }
+    const roster = setRoster(p, { [to]: { [charId]: true } }, official);
+    const { project, moved } = moveMemberSide(roster, charId, to);
+    // 切换后有问题（例如该版本的商店没有这一阶）时不切换
+    const bad = projectTables(project, install).roster.problems.find((x) => x.charId === charId);
+    if (bad) throw new HttpError(400, bad.message);
+    const names = moved.map((m) => (m.isNew ? (project.bonds.find((b) => b.key === m.bond)?.name || m.bond) : install.table(p.gameVersion, 'bonds')[m.bond]?.name ?? m.bond));
+    return { project, moved: names, name };
   }
 
   /** 一名干员能否换到另一边（商店 ⇄ 自选）：可以时为 null，不可以时为原因。与 /api/roster/switch 的检查一致。 */
@@ -1717,28 +1745,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     // 盟约成员拖到另一行：该干员在整个工程中换成商店干员或自选干员，所有盟约的名单同步更新
     'POST /api/roster/switch': (body) => {
       const p = requireProject();
-      const charId = String(body.charId ?? '');
       const to = body.to === 'diy' ? 'diy' : body.to === 'shop' ? 'shop' : null;
-      if (!to || !/^[A-Za-z0-9_-]{1,64}$/.test(charId)) throw new HttpError(400, '要更换的干员或方向不正确。');
-      const official = rosterOfficial(p);
-      const reach = rosterReach(p);
-      const backups = install.table(p.gameVersion, 'backups');
-      const name = backups.diy?.operators?.[charId]?.name ?? Object.values(install.table(p.gameVersion, 'chess')).find((r) => r.charId === charId)?.name
-        ?? reach.sourceOf(charId)?.normal.name ?? reach.unitOf(charId)?.unit?.name ?? charId;
-      if (to === 'diy' && !reach.canDiy(charId)) {
-        throw new HttpError(400, `哪一期都没有“${name}”的完整资料（各练度的技能、模组），编辑器无法补全它的自选资料，只能留在商店中。`);
-      }
-      if (to === 'shop' && !reach.canShop(charId)) {
-        throw new HttpError(400, `哪一期都没有“${name}”的商店棋子和自选资料，编辑器无法获取它的数据，只能留在自选中。`);
-      }
-      const roster = setRoster(p, { [to]: { [charId]: true } }, official);
-      const { project, moved } = moveMemberSide(roster, charId, to);
-      // 切换后有问题（例如该版本的商店没有这一阶）时不切换
-      const bad = projectTables(project, install).roster.problems.find((x) => x.charId === charId);
-      if (bad) throw new HttpError(400, bad.message);
+      if (!to) throw new HttpError(400, '要更换的干员或方向不正确。');
+      const { project, moved, name } = switchSide(p, String(body.charId ?? ''), to);
       store.save(project);
-      const names = moved.map((m) => (m.isNew ? (project.bonds.find((b) => b.key === m.bond)?.name || m.bond) : install.table(p.gameVersion, 'bonds')[m.bond]?.name ?? m.bond));
-      return { state: state(), moved: names, name };
+      return { state: state(), moved, name };
     },
     'GET /api/operator': (_body, url) => operatorView(requireProject(), String(url.searchParams.get('id'))),
     'POST /api/operator/update': (body) => {
@@ -1814,8 +1825,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/plan/start': (body) => {
       const p = requireProject();
-      const items = Array.isArray(body.items) ? body.items : [];
-      const { project, todos } = applyPlan(p, items, planCtx(p), { addBond, addSummon, setJoin });
+      let items = Array.isArray(body.items) ? body.items : [];
+      // 先在整个工程中换边（商店 ⇄ 自选），再按换边后的名单建草稿
+      let switched = p;
+      for (const [charId, to] of Object.entries(normalizeSwitches(body.switches))) {
+        switched = switchSide(switched, charId, to).project;
+        items = moveInItems(items, charId, to);
+      }
+      const { project, todos } = applyPlan(switched, items, planCtx(switched), { addBond, addSummon, setJoin });
       const old = p.plan?.todos ?? [];
       const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
       const plan = { stage: 'todo', text: [p.plan?.text, text].filter((x) => x && x.trim()).join('\n\n').slice(0, PLAN_LIMITS.text), todos: [...old, ...todos].slice(-PLAN_LIMITS.todos) };

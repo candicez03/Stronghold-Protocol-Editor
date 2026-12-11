@@ -227,6 +227,61 @@ export function normalizeItem(x) {
   return out;
 }
 
+// ---- 商店 ⇄ 自选 ----
+// 计划中的换边 switches = { charId: 'shop' | 'diy' }，只记与工程当前不同的干员。点击“开始”后才对整个工程生效
+// （与新盟约成员页的“↓ 自选”“↑ 商店”相同），向导中只改变预览。
+
+const CHAR_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** 规整换边记录：干员 id 合法、方向为 shop 或 diy，至多 64 名。 */
+export function normalizeSwitches(raw) {
+  const out = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+  for (const [c, to] of Object.entries(raw).slice(0, 64)) if (CHAR_ID.test(c) && (to === 'shop' || to === 'diy')) out[c] = to;
+  return out;
+}
+
+/**
+ * 换边后的商店和自选名单（向导中挑选成员用）。
+ * @param {{ charId: string, name: string, faction?: string|null }[]} shop 工程当前的商店干员
+ * @param {{ charId: string, name: string, factions?: string[] }[]} diy 工程当前的自选干员
+ * @param {Record<string, 'shop'|'diy'>} switches
+ */
+export function planPools(shop, diy, switches) {
+  return {
+    shop: [
+      ...shop.filter((o) => switches[o.charId] !== 'diy'),
+      ...diy.filter((o) => switches[o.charId] === 'shop').map((o) => ({ ...o, faction: o.factions?.[0] ?? null })),
+    ],
+    diy: [
+      ...diy.filter((o) => switches[o.charId] !== 'shop'),
+      ...shop.filter((o) => switches[o.charId] === 'diy').map((o) => ({ ...o, factions: o.faction ? [o.faction] : [] })),
+    ],
+  };
+}
+
+/**
+ * 一名干员换到另一边：记入 switches（换回原来的一边时删除记录），各计划项名单中的这名干员同步移到另一行。
+ * @param {{ items: any[], switches?: Record<string, 'shop'|'diy'> }} draft
+ * @param {string} charId @param {'shop'|'diy'} to @param {'shop'|'diy'} home 这名干员在工程中当前的一边
+ * @returns {{ items: any[], switches: Record<string, 'shop'|'diy'> }}
+ */
+export function switchInPlan(draft, charId, to, home) {
+  const switches = { ...(draft.switches ?? {}) };
+  if (to === home) delete switches[charId];
+  else switches[charId] = to;
+  return { items: moveInItems(draft.items, charId, to), switches };
+}
+
+/** 各计划项名单中的这名干员移到 to 这一行（商店 members / 自选 diyMembers）；没有名单的项不变。 */
+export function moveInItems(items, charId, to) {
+  const [from, into] = to === 'diy' ? ['members', 'diyMembers'] : ['diyMembers', 'members'];
+  return items.map((x) => {
+    if (!x || !Array.isArray(x[from]) || !x[from].includes(charId)) return x;
+    return { ...x, [from]: x[from].filter((c) => c !== charId), [into]: [...new Set([...(Array.isArray(x[into]) ? x[into] : []), charId])] };
+  });
+}
+
 /** 一条待办。 */
 function todo(kind, ref, title, detail, target) {
   return { id: `t${(seq++).toString(36)}${Date.now().toString(36).slice(-4)}`, kind, ref, title, detail, target, done: false };

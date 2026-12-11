@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { planPools, switchInPlan } from './core/plan.js';
 
 const html = htm.bind(h);
 
@@ -27,7 +28,7 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
   const [view, setView] = useState(null);
   const [text, setText] = useState('');
   const [goals, setGoals] = useState([]);
-  const [draft, setDraft] = useState(null); // { items, notes }
+  const [draft, setDraft] = useState(null); // { items, notes, switches }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -47,7 +48,7 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
   };
   const makeDraft = () => run(async () => setDraft(await api.planDraft(text, goals)));
   const start = () => run(async () => {
-    const out = await api.planStart(draft.items, text);
+    const out = await api.planStart(draft.items, text, draft.switches ?? {});
     onDone(out.state, out.view);
   });
   const skip = () => run(async () => onSkip((await api.planSkip()).state));
@@ -59,6 +60,19 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
     setDraft({ ...draft, items: [...draft.items, item] });
   });
   const picked = draft?.items.filter((x) => x.on).length ?? 0;
+  // 商店 ⇄ 自选：向导中只改变预览，开始后才在整个工程中换边
+  const switches = draft?.switches ?? {};
+  const pools = view && draft ? planPools(view.shop, view.diy, switches) : null;
+  const home = (c) => (view.shop.some((o) => o.charId === c) ? 'shop' : 'diy');
+  const switchOp = (c, to) => setDraft({ ...draft, ...switchInPlan(draft, c, to, home(c)) });
+  /** 能否换到另一边；不能时为原因 */
+  const blocked = (side, c) => {
+    const o = pools[side].find((x) => x.charId === c);
+    if (side === 'shop') return home(c) === 'diy' || o?.canDiy ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
+    return home(c) === 'shop' || o?.canShop ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
+  };
+  const opName = (c) => [...view.shop, ...view.diy].find((o) => o.charId === c)?.name ?? c;
+  const switched = Object.entries(switches);
 
   return html`<div class="modal-backdrop">
     <div class="modal plan-wizard" role="dialog" aria-modal="true" aria-label="新建向导">
@@ -80,10 +94,11 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
         ${view && draft &&
         html`${draft.notes.map((n) => html`<p class="warn-box small">${n}</p>`)}
           <p class="muted small">勾选的项目会在点击“开始”后建好草稿，并生成待办清单。这些草稿和手动建的一样，之后可以随时修改或删除。</p>
+          ${switched.length > 0 && html`<p class="small member-notice" role="status">换边：${switched.map(([c, to]) => `${opName(c)}换成${to === 'diy' ? '自选' : '商店'}干员`).join('，')}。点击“开始”后在整个工程中生效，其他盟约的名单同步更换。</p>`}
           <ol class="plan-items">
             ${draft.items.map((x) => html`<li key=${x.id} class=${x.on ? '' : 'off'}>
               <label class="plan-item-head"><input type="checkbox" checked=${x.on} onChange=${(e) => setItem(x.id, { on: e.currentTarget.checked })} /><strong>${KIND_LABEL[x.kind]}</strong></label>
-              ${x.on && html`<${ItemFields} x=${x} view=${view} items=${draft.items} set=${(patch) => setItem(x.id, patch)} replace=${(next) => replaceItem(x.id, next)} />`}
+              ${x.on && html`<${ItemFields} x=${x} view=${view} pools=${pools} swap=${{ onSwitch: switchOp, blocked }} items=${draft.items} set=${(patch) => setItem(x.id, patch)} replace=${(next) => replaceItem(x.id, next)} />`}
             </li>`)}
           </ol>
           ${draft.items.length === 0 && html`<p class="muted">计划为空，请在下方添加项目。</p>`}
@@ -106,12 +121,22 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
   </div>`;
 }
 
-/** 一个干员名单：可以移除，也可以从下拉框添加。 */
-function OperatorChips({ ids, all, onChange, label }) {
+/**
+ * 一个干员名单：可以移除，也可以从下拉框添加。
+ * side 和 swap（{ onSwitch, blocked }）：名字旁显示“↓ 自选”或“↑ 商店”，把这名干员换到另一边。
+ */
+function OperatorChips({ ids, all, onChange, label, side, swap }) {
   const name = (c) => all.find((o) => o.charId === c)?.name ?? c;
   const rest = all.filter((o) => !ids.includes(o.charId));
+  const swapButton = (c) => {
+    if (!side || !swap) return null;
+    const why = swap.blocked(side, c);
+    const to = side === 'shop' ? 'diy' : 'shop';
+    return html`<button class="ghost tiny" disabled=${!!why} title=${why ? `${why}。` : `换成${to === 'diy' ? '自选' : '商店'}干员（开始后整个工程同步更换）`}
+      aria-label=${`把${name(c)}换成${to === 'diy' ? '自选' : '商店'}干员`} onClick=${() => swap.onSwitch(c, to)}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>`;
+  };
   return html`<div class="chips plan-ops">
-    ${ids.map((c) => html`<span class="chip">${name(c)}<button class="ghost tiny" aria-label=${`去掉${name(c)}`} onClick=${() => onChange(ids.filter((x) => x !== c))}>✕</button></span>`)}
+    ${ids.map((c) => html`<span class="chip">${name(c)}${swapButton(c)}<button class="ghost tiny" aria-label=${`去掉${name(c)}`} onClick=${() => onChange(ids.filter((x) => x !== c))}>✕</button></span>`)}
     ${ids.length === 0 && html`<span class="muted small">无</span>`}
     ${rest.length > 0 && html`<select class="small" aria-label=${label} value="" onChange=${(e) => { const c = e.currentTarget.value; if (c) onChange([...ids, c]); }}>
       <option value="">＋ 添加</option>
@@ -120,7 +145,7 @@ function OperatorChips({ ids, all, onChange, label }) {
   </div>`;
 }
 
-function ItemFields({ x, view, items, set, replace }) {
+function ItemFields({ x, view, pools, swap, items, set, replace }) {
   const thresholdText = (v) => v.join('、');
   const parseThresholds = (s) => s.split(/[^\d]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 100);
   const bondSelect = (value, onChange, label = '盟约') => html`<select aria-label=${label} value=${value} onChange=${(e) => onChange(e.currentTarget.value)}>
@@ -130,8 +155,8 @@ function ItemFields({ x, view, items, set, replace }) {
     const fill = (faction) => {
       const f = view.factions.find((y) => y.id === faction);
       if (!f) return set({ faction: null });
-      const members = view.shop.filter((o) => o.faction === faction).map((o) => o.charId);
-      const diyMembers = view.diy.filter((o) => o.factions.includes(faction) && !members.includes(o.charId)).map((o) => o.charId);
+      const members = pools.shop.filter((o) => o.faction === faction).map((o) => o.charId);
+      const diyMembers = pools.diy.filter((o) => o.factions.includes(faction) && !members.includes(o.charId)).map((o) => o.charId);
       set({ faction, members, diyMembers });
     };
     return html`<div class="plan-fields">
@@ -140,11 +165,12 @@ function ItemFields({ x, view, items, set, replace }) {
       <label class="field small"><span>按势力加入成员</span>
         <select value=${x.faction ?? ''} onChange=${(e) => fill(e.currentTarget.value)}>
           <option value="">不按势力</option>
-          ${view.factions.filter((f) => f.label).map((f) => html`<option value=${f.id}>${f.label}（商店 ${f.shop}，自选 ${f.diy}）</option>`)}
+          ${view.factions.filter((f) => f.label).map((f) => html`<option value=${f.id}>${f.label}（商店 ${pools.shop.filter((o) => o.faction === f.id).length}，自选 ${pools.diy.filter((o) => o.factions.includes(f.id)).length}）</option>`)}
         </select>
       </label>
-      <div class="field small"><span>商店干员（${x.members.length}）</span><${OperatorChips} ids=${x.members} all=${view.shop} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
-      <div class="field small"><span>自选干员（${x.diyMembers.length}）</span><${OperatorChips} ids=${x.diyMembers} all=${view.diy} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
+      <div class="field small"><span>商店干员（${x.members.length}）</span><${OperatorChips} ids=${x.members} all=${pools.shop} side="shop" swap=${swap} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
+      <div class="field small"><span>自选干员（${x.diyMembers.length}）</span><${OperatorChips} ids=${x.diyMembers} all=${pools.diy} side="diy" swap=${swap} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
+      <p class="muted small">点击名字旁的“↓ 自选”“↑ 商店”，可以把干员换到另一边。一名干员不能同时出现在商店和自选中，开始后整个工程同步更换。</p>
       <label class="field small"><span>各档效果（用自己的话写，之后可以交给 AI 翻译）</span>
         <textarea rows="3" value=${x.intent} onInput=${(e) => set({ intent: e.currentTarget.value })} placeholder=${x.thresholds.map((n) => `${n}人：`).join('\n')}></textarea>
       </label>
@@ -161,8 +187,8 @@ function ItemFields({ x, view, items, set, replace }) {
   if (x.kind === 'join') {
     return html`<div class="plan-fields">
       <label class="field small"><span>官方盟约</span>${bondSelect(x.bond, (bond) => set({ bond }))}</label>
-      <div class="field small"><span>加入的商店干员</span><${OperatorChips} ids=${x.members} all=${view.shop} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
-      <div class="field small"><span>加入的自选干员</span><${OperatorChips} ids=${x.diyMembers} all=${view.diy} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
+      <div class="field small"><span>加入的商店干员</span><${OperatorChips} ids=${x.members} all=${pools.shop} side="shop" swap=${swap} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
+      <div class="field small"><span>加入的自选干员</span><${OperatorChips} ids=${x.diyMembers} all=${pools.diy} side="diy" swap=${swap} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
     </div>`;
   }
   if (x.kind === 'traits') {
@@ -175,7 +201,7 @@ function ItemFields({ x, view, items, set, replace }) {
           ${view.bonds.map((b) => html`<option value=${b.id}>${b.name}</option>`)}
         </select>
       </label>
-      <div class="field small"><span>提到的干员</span><${OperatorChips} ids=${x.operators} all=${[...view.shop, ...view.diy]} label="添加干员" onChange=${(operators) => set({ operators })} /></div>
+      <div class="field small"><span>提到的干员</span><${OperatorChips} ids=${x.operators} all=${[...pools.shop, ...pools.diy]} label="添加干员" onChange=${(operators) => set({ operators })} /></div>
     </div>`;
   }
   if (x.kind === 'summon') {

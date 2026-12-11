@@ -492,6 +492,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'atk', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', whoBond: ['bond_x_sp_editor_rules_b1'], stat: 'atkFlat', value: { n: 100 }, dur: 'battle' }] },
       { id: 'cold', tier: 1, when: { t: 'hitDealt', who: 'members' }, if: [{ t: 'chance', p: 1 }], do: [{ t: 'status', who: 'target', status: 'cold', sec: { n: 1 } }] },
       { id: 'dp', tier: 1, when: { t: 'kill', who: 'members' }, do: [{ t: 'dp', value: { n: 2 } }] },
+      // 授予特质：同一行最右边的干员（只有一名干员时就是它自己，原版里读站位）
+      { id: 'gr', tier: 1, when: { t: 'always' }, do: [{ t: 'buff', who: 'self', stat: 'resFlat', value: { n: 10 }, dur: 'battle' }], grant: { who: 'rowEnd' } },
       // 伤害结算之前（原版的 hit 钩子）：这次伤害提升 50%（加算）。放在第 2 档单独比较：敌人死得快，战斗提前结束，会影响第 1 档的费用对比
       { id: 'hit', tier: 2, when: { t: 'beforeHit', who: 'members' }, do: [{ t: 'hitScale', mode: 'add', value: { n: 0.5 } }] },
       { id: 'cash', tier: 1, when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 1 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
@@ -538,10 +540,12 @@ test('积木的战斗效果', run, async () => {
     const op = h.b.allyUnits.find((u) => u.kind === 'op');
     const atk = op.s.atk;
     const hp = op.s.maxHp;
+    const res = op.s.res;
     h.run(20);
-    out[tier] = { atk, hp, cold, slow, mul, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
+    out[tier] = { atk, hp, res, cold, slow, mul, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
   }
   assert.equal(Math.round(out[1].atk - out[0].atk), 100, '攻击力 +100：' + JSON.stringify(out));
+  assert.equal(Math.round(out[1].res - out[0].res), 10, '授予同一行最右边的干员：法术抗性 +10：' + JSON.stringify(out));
   assert.ok(out[1].cold > 0 && out[0].cold === 0, '造成伤害时寒冷：' + JSON.stringify(out));
   assert.ok(out[1].kills > 0, JSON.stringify(out));
   assert.ok(out[0].mul > 0 && out[1].mul === out[0].mul && Math.abs(out[2].mul / out[0].mul - 1.5) < 1e-6, '第 2 档：即将造成伤害时，这次伤害提升 50%：' + JSON.stringify(out));

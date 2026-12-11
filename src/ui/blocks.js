@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX, GRANT } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -262,9 +262,10 @@ function bondOptions(ctx) {
   return out;
 }
 
-/** 对象的选项；trigger 为触发的键时只列出该触发能选的触发者。 */
-function whoOptions(ctx, { trigger } = {}) {
+/** 对象的选项；trigger 为触发的键时只列出该触发能选的触发者，choices 为限定的几个对象（授予特质）。 */
+function whoOptions(ctx, { trigger, choices } = {}) {
   if (trigger) return subjectWho(trigger).map((k) => [k, WHO[k].label]);
+  if (choices) return choices.map((k) => [k, WHO[k].label]);
   return Object.entries(WHO)
     .filter(([, w]) => w.side === 'both' || ctx.side === 'both' || w.side === ctx.side)
     .map(([k, w]) => [k, w.label]);
@@ -280,7 +281,7 @@ function Field({ def, k, obj, ctx, onPatch }) {
     case 'pct': return html`<${NumberField} value=${v} pct=${true} min=${def.min} max=${def.max} label=${labelOf(obj, k)} onChange=${set} />`;
     case 'value': return html`<${ValueField} value=${v} pct=${isPct(obj, k)} ctx=${ctx} label=${labelOf(obj, k)} onChange=${set} />`;
     case 'who': {
-      const pick = html`<${Select} value=${v} options=${whoOptions(ctx, { trigger: def.trigger })} label="对谁" onChange=${set} />`;
+      const pick = html`<${Select} value=${v} options=${whoOptions(ctx, def)} label="对谁" onChange=${set} />`;
       if (v === 'summons' && !def.trigger) return html`${pick}<${TokenPick} value=${obj.token ?? ''} ctx=${ctx} onChange=${(token) => onPatch({ token })} />`;
       // 战斗中可以只算某几个盟约的干员
       if (WHO[v]?.byBond && ctx.side !== 'prep') {
@@ -470,6 +471,8 @@ function IfBlock({ rule, path, step, ops, ctx }) {
   </div>`;
 }
 
+const GRANT_DEFS = { who: { type: 'who', choices: GRANT.who } };
+
 function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   if (isLoose(rule)) return html`<${LooseStack} rule=${rule} pos=${pos} ops=${ops} ctx=${ctx} selected=${selected} onSelect=${onSelect} check=${check} />`;
   const tdef = TRIGGERS[rule.when.t];
@@ -488,6 +491,10 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
       <${Sentence} text=${hatText} defs=${whenDefs} obj=${rule.when} ctx=${ctx} onPatch=${(p) => ops.patchTrigger(rule.id, p)} />
       <button class="bk-x" aria-label="删除整条效果" onClick=${() => ops.removeRule(rule.id)}>×</button>
     </div>
+    ${rule.grant && html`<div class="bk-grant" title="被授予的干员作为这条效果里的“本干员”，以原本的主人为准选出，随站位变化">
+      <${Sentence} text=${GRANT.text} defs=${GRANT_DEFS} obj=${rule.grant} ctx=${ctx} onPatch=${(p) => ops.patchRule(rule.id, { grant: { ...rule.grant, ...p } })} />
+      <button class="bk-x" aria-label="不再授予其他干员" onClick=${() => ops.patchRule(rule.id, { grant: undefined })}>×</button>
+    </div>`}
     <div class=${`bk-conds${rule.if.length ? '' : ' empty'}`} ...${dropProps(isCondDrag, (d) => ops.dropCond(d, { rule: rule.id, path: null }))}>
       ${rule.if.length > 0 && html`<span class="bk-word">如果</span>`}
       ${rule.if.map((c, i) => html`${i > 0 && html`<span class="bk-word">且</span>`}<${CondBlock} cond=${c} at=${{ rule: rule.id, path: null, i }} ops=${ops} ctx=${ctx} />`)}
@@ -505,6 +512,8 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
             onChange=${(ev) => { const lim = { ...(rule.limit ?? {}), [k]: Math.max(0, Number(ev.currentTarget.value) || 0) }; if (!lim[k]) delete lim[k]; ops.patchRule(rule.id, { limit: Object.keys(lim).length ? lim : undefined }); }} />
           <span class="muted small">0 表示不限</span></label>`)}
       </details>
+      ${tdef.side === 'battle' && !rule.grant && html`<button class="bk-link" title="把这条效果交给其他干员，由他们作为效果里的“本干员”（例如“使身前一格干员获得特质”）"
+        onClick=${() => ops.patchRule(rule.id, { grant: { who: GRANT.def } })}>授予其他干员</button>`}
     </div>
   </div>`;
 }

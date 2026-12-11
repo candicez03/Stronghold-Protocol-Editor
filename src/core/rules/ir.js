@@ -7,8 +7,9 @@
 //   Step = 动作 { t, ...参数 }（ACTIONS 的键），或“如果”块 { t: 'if', cond: Cond, do: Step[] }（可以多层嵌套）
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（仅供编辑界面使用）
+//   grant：{ who, whoBond? } 把这条效果授予其他干员（vocab.js 的 GRANT），他们作为效果里的“本干员”；只用于战斗中的效果
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX, GRANT } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -163,6 +164,7 @@ export function normalizeRule(r, i = 0) {
   // 每 N 次：1 次等于不限，不写
   if (Number(r.limit?.every) > 1) lim.every = Math.min(999, Math.trunc(Number(r.limit.every)));
   if (Object.keys(lim).length) out.limit = lim;
+  if (r.grant && tdef.side === 'battle') out.grant = whoExtras({ who: GRANT.who.includes(r.grant.who) ? r.grant.who : GRANT.def }, r.grant, 'battle');
   if (r.at && Number.isFinite(Number(r.at.x)) && Number.isFinite(Number(r.at.y))) out.at = { x: Math.round(Number(r.at.x)), y: Math.round(Number(r.at.y)) };
   if (r.official) out.official = String(r.official).slice(0, 120);
   return out;
@@ -207,7 +209,7 @@ export function flatten(rule) {
   const walk = (steps, conds) => {
     for (const s of steps) {
       if (s.t === 'if') walk(s.do, [...conds, s.cond]);
-      else out.push({ when: rule.when, if: conds, act: s, limit: rule.limit, tier: rule.tier, id: rule.id });
+      else out.push({ when: rule.when, if: conds, act: s, limit: rule.limit, tier: rule.tier, id: rule.id, ...(rule.grant ? { grant: rule.grant } : {}) });
     }
   };
   walk(rule.do, rule.if);
@@ -391,7 +393,13 @@ export function ruleText(rule, names = defaultNames) {
   const cond = conds.length ? `${conds.join('且')}时，` : '';
   const body = steps.join('；') || '（尚无动作）';
   if (bench) lim.push('在整备区里也有效');
-  return `${head && head !== '一直' ? `${head}，` : ''}${cond}${body}${lim.length ? `（${lim.join('，')}）` : ''}`;
+  const text = `${head && head !== '一直' ? `${head}，` : ''}${cond}${body}${lim.length ? `（${lim.join('，')}）` : ''}`;
+  return rule.grant ? `${grantText(rule.grant, N)}“${text}”` : text;
+}
+
+/** 授予特质的白话：“使身前一格的干员获得这条特质”。 */
+export function grantText(grant, names = defaultNames) {
+  return GRANT.text.replace('{who}', whoText(grant, { ...defaultNames, ...names }));
 }
 
 // ---- 检查 -----------------------------------------------------------------------------------------------------
@@ -422,8 +430,8 @@ export function checkRule(rule, ctx) {
     if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
     optionSides(def, c, side, problems);
   }
-  // 触发者和条件的对象按盟约筛选
-  for (const b of [rule.when.whoBond, ...[...rule.if, ...flat.flatMap((f) => f.if)].map((c) => c.whoBond)].flat()) {
+  // 触发者、条件的对象和授予特质的对象按盟约筛选
+  for (const b of [rule.when.whoBond, rule.grant?.whoBond, ...[...rule.if, ...flat.flatMap((f) => f.if)].map((c) => c.whoBond)].flat()) {
     if (b && b !== 'this' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
   }
   for (const f of flat) {

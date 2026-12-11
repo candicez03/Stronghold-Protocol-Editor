@@ -1442,6 +1442,9 @@ body.pd-dragging * {
 .blk-hat.battle { background: var(--bk-battle); }
 .blk-hat.prep { background: var(--bk-prep); }
 .blk-hat .bk-when { font-weight: 700; }
+/* 授予特质：接在“当…时”下面的一条细带 */
+.bk-grant { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 2px 0 0 10px; padding: 3px 8px; font-size: 13px;
+  background: var(--bk-battle-soft); border: 1px dashed var(--bk-battle); border-radius: 6px; color: var(--text); width: fit-content; }
 .blk-act { margin-left: 10px; }
 .blk-act, .blk-ifp { color: var(--text); }
 .blk-act.battle { background: var(--bk-battle-soft); border-color: var(--bk-battle); }

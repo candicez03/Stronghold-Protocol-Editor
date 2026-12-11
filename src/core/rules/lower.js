@@ -41,7 +41,8 @@ export function lowerBondRules(rules, owner) {
     // “每消耗1发弹药：填充 + 回复技力”是两步：同一个召唤物的两步合并为一个早期效果
     const merged = [];
     flats.forEach((f, i) => {
-      const e = flatToBondEffect(f);
+      // 授予其他干员的效果只能由通用解释器运行
+      const e = f.grant ? null : flatToBondEffect(f);
       if (e && e.kind === 'ammoSummon') {
         const prev = merged.find((m) => m.e && m.e.kind === 'ammoSummon' && m.e.summon === e.summon && m.f.when.t === f.when.t && ((m.e.ammo === 0) !== (e.ammo === 0)));
         if (prev) {
@@ -79,12 +80,12 @@ export function lowerTraitRules(rules, owner) {
   const problems = [];
   for (const rule of rules) {
     if (rule.official) continue;
-    const off = owner.shop ? ruleToTraitEffect(rule) : null;
+    const off = owner.shop && !rule.grant ? ruleToTraitEffect(rule) : null;
     if (off) {
       official.push({ ...off, id: rule.id });
       continue;
     }
-    const d = traitDsl(rule);
+    const d = rule.grant ? null : traitDsl(rule);
     if (d) {
       dsl.push({ ...d, id: rule.id });
       continue;
@@ -130,6 +131,7 @@ function generic(f, owner, i, problems) {
   }
   const rule = { id: flatId(f, i), owner, when: f.when, if: f.if, act: f.act };
   if (f.limit) rule.limit = f.limit;
+  if (f.grant) rule.grant = f.grant;
   return { side, rule };
 }
 

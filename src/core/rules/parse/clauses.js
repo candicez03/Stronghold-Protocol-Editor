@@ -146,7 +146,7 @@ export const OPENERS = [
     },
   },
   {
-    re: new RegExp(`^(?:攻击范围内每有一名敌人|每当范围内(?:1|一)名敌人)(?:进入|陷入)?${STATUSES2}(?:时)?，?`),
+    re: new RegExp(`^(?:攻击范围内每有一名敌人|(?:每当)?范围内(?:1|一)名敌人)(?:进入|陷入)?${STATUSES2}(?:时)?，?`),
     apply: (m, st) => (st.event = { t: 'enemyStatus', who: 'enemiesInRange', status: statusesOf(m[1], m[2]) }),
   },
   {

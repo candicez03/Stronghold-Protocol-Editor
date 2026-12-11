@@ -247,34 +247,30 @@ export function installRules(battle, RULES, hooks) {
     if (f) f(rule.act, ctx, k);
   }
   /**
-   * 有触发者的事件：我方触发者检查是否符合规则的对象。
-   * 敌人触发者（被击倒、陷入状态、元素爆发）对每名玩家都检查一遍：对象有 anchor 时，触发者改为相关的本方单位；
-   * 否则用 match 判断，触发者为引起事件的我方单位。敌人本身作为目标（ctx.target）。
+   * 有触发者的事件。我方触发者只对其主人检查，敌人触发者对每名玩家都检查一遍：
+   *   对象有 anchor 时（“攻击范围内的敌人”“范围内的敌人和干员”），触发者改为相关的本方单位，引起事件的单位作为目标（ctx.target）；
+   *   否则用 match 判断：我方触发者就是它本身；敌人触发者作为目标，触发者为引起事件的我方单位。
    */
   function fire(list, subject, extra) {
     if (!subject) return;
-    if (subject.side === 'ally') {
-      const ps = playerOf(subject.ownerId);
-      if (!ps) return;
-      for (const rule of list) {
-        const ctx = { ps, owner: rule.owner, rule, subject, ...extra };
-        if (matches(subject, rule.when.who || 'members', ctx)) run(rule, ctx);
-      }
-      return;
-    }
+    const own = subject.side === 'ally' ? playerOf(subject.ownerId) : null;
+    if (subject.side === 'ally' && !own) return;
     for (const rule of list) {
-      const w = H.who[rule.when.who || 'enemies'];
+      const w = H.who[rule.when.who || (own ? 'members' : 'enemies')];
       if (!w) continue;
-      for (const p of battle.players) {
-        const ctx = { ps: p, owner: rule.owner, rule, ...extra, subject: null, target: subject };
+      for (const p of own ? [own] : battle.players) {
+        const ctx = { ps: p, owner: rule.owner, rule, subject, ...extra };
         if (w.anchor) {
+          ctx.target = subject;
           ctx.subject = w.anchor(subject, ctx, k);
           if (!ctx.subject) continue;
-        } else if (w.match && w.match(subject, ctx, k)) {
+        } else if (!w.match || !w.match(subject, ctx, k)) continue;
+        else if (!own) {
           // 引起事件的我方单位属于这名玩家时才作为触发者
           const a = extra && extra.ally;
+          ctx.target = subject;
           ctx.subject = a && mine(a, ctx) ? a : null;
-        } else continue;
+        }
         run(rule, ctx);
       }
     }
@@ -300,13 +296,13 @@ export function installRules(battle, RULES, hooks) {
   // 增益的移除：每场都需要，不论有没有对应的触发
   const life = { skillEnd: (d) => dropTimed(d.unit, false), death: (d) => dropTimed(d.unit, true) };
   const events = { skillEnd: [], death: [] };
-  for (const t of used) if (H.trig[t].event) (events[H.trig[t].event] || (events[H.trig[t].event] = [])).push(t);
-  function dispatch(t, d) {
+  for (const t of used) for (const ev of [].concat(H.trig[t].event || [])) (events[ev] || (events[ev] = [])).push(t);
+  function dispatch(t, d, ev) {
     const T = H.trig[t];
     if (T.handle) return T.handle(by[t], d, k);
-    const p = T.pick(d, k);
+    const p = T.pick(d, k, ev);
     if (!p) return;
-    const list = T.accept ? by[t].filter((r) => T.accept(r, d, k)) : by[t];
+    const list = T.accept ? by[t].filter((r) => T.accept(r, d, k, ev)) : by[t];
     if (list.length) fire(list, p.subject, p.extra);
   }
   for (const ev of Object.keys(events)) {
@@ -315,7 +311,7 @@ export function installRules(battle, RULES, hooks) {
     battle.on(ev, (d) => {
       const data = d || {};
       if (life[ev]) life[ev](data);
-      for (const t of list) dispatch(t, data);
+      for (const t of list) dispatch(t, data, ev);
     }, withOpts ? H.trig[withOpts].opts : undefined);
   }
 }

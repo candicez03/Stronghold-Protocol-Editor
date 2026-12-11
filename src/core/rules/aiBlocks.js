@@ -1,6 +1,6 @@
 // AI 兜底：规则解析无法识别的说明行，交给 AI 翻译为积木（规则 IR）。
 // 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
-import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide } from './vocab.js';
+import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide, MANY_MAX } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });
@@ -12,7 +12,7 @@ function paramDoc(name, d) {
   const range = d.min != null ? `，${d.min}–${d.max}` : '';
   const when = d.when ? `，只在 ${Object.entries(d.when).map(([k, v]) => `${k}=${[v].flat().join('/')}`).join('、')} 时写` : '';
   const extra = d.extra ? `，也可以写 ${keyList(d.extra)}` : '';
-  const many = `${d.many ? `，可以写数组（最多 ${d.type === 'chess' ? 6 : 4} 个）` : ''}${extra}${SIDE_NOTE[d.side] ?? ''}`;
+  const many = `${d.many ? `，可以写数组（最多 ${MANY_MAX[d.type]} 个${d.type === 'status' ? '，表示其中任意一种' : ''}）` : ''}${d.pct ? '，0.15 表示 15%' : ''}${extra}${SIDE_NOTE[d.side] ?? ''}`;
   const type = {
     int: '整数', num: '数', pct: '比例（0.15 表示 15%）', sec: '秒', value: '数值（见“数值”）', bond: '盟约 id（`this` 是本盟约）',
     item: '装备 id', chess: '干员 id', token: '召唤物 key', who: '对象', stat: '属性', status: '状态', dmg: '伤害类型', text: '文字',

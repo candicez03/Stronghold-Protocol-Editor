@@ -52,9 +52,12 @@ export function op(o = {}) {
   return u;
 }
 
-/** 敌人。 */
+/** 敌人。tags：种类（原版敌人数据的 tags）；statuses：身上已有的状态。 */
 export function enemy(o = {}) {
-  return { id: o.id ?? `e${++seq}`, side: 'enemy', kind: 'enemy', alive: true, removed: false, hidden: false, x: o.x ?? 5, y: o.y ?? 0, hp: 100, maxHp: 100, buffs: [], s: { flags: {} } };
+  return {
+    id: o.id ?? `e${++seq}`, side: 'enemy', kind: 'enemy', alive: true, removed: false, hidden: false, x: o.x ?? 5, y: o.y ?? 0, hp: 100, maxHp: 100,
+    buffs: (o.statuses ?? []).map((key) => ({ key })), s: { flags: {} }, def: { tags: o.tags ?? [] },
+  };
 }
 
 /** 弹药型或普通技能：记录获得的技力和补充的弹药。 */

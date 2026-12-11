@@ -98,7 +98,7 @@ function sentence(s0, head, ctx) {
   s = s.replace(BENCH_TAIL, () => ((notes.bench = true), ''));
 
   // ---- 句首：条件、“每有…”、战斗中的时机（可以连续几个） ----
-  const st = { conds: [...head.conds], per: null, event: null, limit: null };
+  const st = { conds: [...head.conds], per: null, layer: null, event: null, limit: null };
   for (let again = true; again; ) {
     again = false;
     for (const o of OPENERS) {
@@ -129,12 +129,15 @@ function sentence(s0, head, ctx) {
   }
   const perBond = per?.bondName ? bond(per.bondName) : null;
   if (per?.bondName && !perBond) return null;
+  const layerIds = st.layer ? bonds(st.layer.bondNames) : null;
+  if (st.layer && !layerIds) return null;
   const value = (n) => {
-    const v = per ? { n: 0, per: { add: n, what: per.what, ...(per.every > 1 ? { every: per.every } : {}), ...(perBond ? { bond: perBond } : {}) } } : { n };
+    const v = per ? { n: 0, per: { add: n, what: per.what, ...(per.every > 1 ? { every: per.every } : {}), ...(perBond ? { bond: perBond } : {}) } }
+      : layerIds ? { n: 0, layer: { add: n, every: st.layer.every, bond: layerIds.length > 1 ? layerIds : layerIds[0] } } : { n };
     if (notes.max) v.max = notes.max;
     return v;
   };
-  const steps = actions(s, { side, bond, bonds, value, notes, ctx });
+  const steps = actions(s, { side, when, bond, bonds, value, notes, ctx });
   if (!steps) return null;
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;

@@ -4,8 +4,8 @@
 //   返回动作数组    识别成功
 //   返回 null       这句无法识别（不再尝试后面的行）
 //   返回 undefined  不是这一行的写法，继续尝试后面的行
-// env：{ side, bond, bonds, value, notes, ctx }
-//   side 'battle' | 'prep'；bond(名字) / bonds(名字列表) → 盟约 id（找不到为 null）；
+// env：{ side, when, bond, bonds, value, notes, ctx }
+//   side 'battle' | 'prep'；when 句首或标签给出的时机（没有时为 null）；bond(名字) / bonds(名字列表) → 盟约 id（找不到为 null）；
 //   value(n) → 数值表达式（带上句首的“每有…”和句尾的上限）；notes 句尾的括号；ctx 解析上下文
 
 import { re, int, namesIn, BONDS, STATUS, statusOf } from './text.js';
@@ -38,6 +38,13 @@ const plain = (n) => ({ n });
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
 
 const ACTIONS = [
+  {
+    // 伤害结算之前（“攻击海怪敌人时，攻击力提升至150%”“…攻击束缚状态的敌人造成的伤害提升1%”）
+    re: /^(?:攻击力提升至|造成的伤害提升)(\d+(?:\.\d+)?)%$/,
+    side: 'battle',
+    build: (m, { when, value }) => (when?.t === 'beforeHit'
+      ? [{ t: 'hitScale', mode: m[0].startsWith('攻击力') ? 'to' : 'add', value: value(Number(m[1]) / 100) }] : undefined),
+  },
   {
     // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
     re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，本干员(.+)$`),
@@ -200,7 +207,7 @@ const LAYERS = [
   },
 ];
 
-/** 按顺序尝试一张表。 */
+/** 按顺序尝试一张表：返回第一行的结果（动作或 null）；没有一行是这种写法时返回 undefined。 */
 function tryTable(table, s, env) {
   for (const p of table) {
     if (p.side && p.side !== env.side) continue;
@@ -209,31 +216,29 @@ function tryTable(table, s, env) {
     const got = p.build(m, env, s);
     if (got !== undefined) return got;
   }
-  return null;
+  return undefined;
 }
 
 /**
  * 句子主体 → 动作。无法识别时返回 null。
- * 整句的写法都不符合时，按加层数读：一个或多个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）。
+ * 整句的写法都不符合时，按“、”“，”分成几项，每项按加层数读，读不出再按整句的写法读
+ * （“【炎】层数+6、【奇迹】层数+3”“自身回复1点技力，并使已激活的【谢拉格】层数+1”）。
  * “使已激活的【A】层数+7、【B】层数+3”中，“已激活的”对后面几项同样有效。
  */
 export function actions(s, env) {
-  for (const p of ACTIONS) {
-    if (p.side && p.side !== env.side) continue;
-    const m = p.re.exec(s);
-    if (!m) continue;
-    const got = p.build(m, env, s);
-    if (got !== undefined) return got;
-  }
+  const whole = tryTable(ACTIONS, s, env);
+  if (whole !== undefined) return whole;
   const out = [];
   let already = false;
-  for (const part of s.split(/[、，]/)) {
+  for (const part0 of s.split(/[、，]/)) {
+    const part = part0.replace(/^并/, '');
     let one = part.replace(/^使/, '');
     if (/^已激活的【/.test(one)) already = true;
     else if (already && /^【/.test(one)) one = '已激活的' + one;
-    const step = tryTable(LAYERS, one, env);
+    let step = tryTable(LAYERS, one, env);
+    if (step === undefined) step = tryTable(ACTIONS, part, env);
     if (!step) return null;
-    out.push(step);
+    out.push(...[step].flat());
   }
   return out;
 }

@@ -3,8 +3,9 @@
 // BATTLE_WHO：对象（vocab.js 的 WHO）。
 //   pick(ctx, k, token) → 动作作用的单位；相对位置的对象以触发者为准，没有触发者时以规则主人的各单位为准（k.relative）
 //   match(u, ctx, k) → 我方单位 u 能否作为触发者（“本盟约干员开启技能时”）
-//   anchor(e, ctx, k) → 敌人 e 作为触发者时，与之相关的本方单位（“本干员攻击范围内的敌人”中的本干员），
-//                       作为动作中的“触发者”；返回 null 表示不触发。没有 anchor 时用 match 判断，触发者为引起事件的我方单位
+//   anchor(e, ctx, k) → 单位 e 作为触发者时，与之相关的本方单位（“本干员攻击范围内的敌人”中的本干员），
+//                       作为动作中的“触发者”，e 作为目标；返回 null 表示不触发（e 不是这个对象能选的一方时也返回 null）。
+//                       没有 anchor 时用 match 判断：敌人 e 的触发者为引起事件的我方单位
 //   没有 match 和 anchor 的对象不能作为触发者（vocab.js 的 WHO.subject 与此一致，由测试检查）
 // BATTLE_PER：数值“每有…”的数量（vocab.js 的 VALUE_PER），count(ctx, k) → 数量
 //
@@ -156,7 +157,7 @@ export const BATTLE_WHO = {
       return k.relative(ctx, (s) => k.battle.aliveEnemies().filter((e) => k.inRange(s, e)));
     },
     anchor(e, ctx, k) {
-      return k.anchors(ctx).find((o) => k.inRange(o, e)) || null;
+      return e.side === 'enemy' ? k.anchors(ctx).find((o) => k.inRange(o, e)) || null : null;
     },
   },
   enemiesAround: {
@@ -166,7 +167,26 @@ export const BATTLE_WHO = {
       return k.battle.enemiesInRadius ? k.battle.enemiesInRadius(at.x, at.y, 1.5) : [];
     },
     anchor(e, ctx, k) {
-      return k.anchors(ctx).find((o) => k.tileDist(o, e, 8) <= 1) || null;
+      return e.side === 'enemy' ? k.anchors(ctx).find((o) => k.tileDist(o, e, 8) <= 1) || null : null;
+    },
+  },
+  // 敌人和我方干员（“范围内有敌人或干员进入沉睡时”）：我方的只算干员，不算召唤物
+  unitsInRange: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => k.battle.aliveEnemies().filter((e) => k.inRange(s, e)).concat(k.ownOps(ctx.ps).filter((u) => k.inRange(s, u))));
+    },
+    anchor(u, ctx, k) {
+      if (u.side !== 'enemy' && u.kind !== 'op') return null;
+      return k.anchors(ctx).find((o) => k.inRange(o, u)) || null;
+    },
+  },
+  unitsAround8: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => k.battle.aliveEnemies().filter((e) => k.tileDist(s, e, 8) <= 1).concat(k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(s, u, 8) === 1)));
+    },
+    anchor(u, ctx, k) {
+      if (u.side !== 'enemy' && u.kind !== 'op') return null;
+      return k.anchors(ctx).find((o) => o !== u && k.tileDist(o, u, 8) <= 1) || null;
     },
   },
   summons: {

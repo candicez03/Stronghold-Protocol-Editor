@@ -2,8 +2,9 @@
 //
 // 每项是下列写法之一：
 //   start(rule, ps, k)                战斗开始时对每名玩家调用一次（开战、常驻、每隔几秒）
-//   event + pick(data, k)             原版事件 → { subject, extra }（触发者和附加信息），返回 null 表示不触发；
-//                                     accept(rule, data, k) 可以再按规则筛选（例如只要某种状态）
+//   event + pick(data, k, ev)         原版事件 → { subject, extra }（触发者和附加信息），返回 null 表示不触发；
+//                                     accept(rule, data, k, ev) 可以再按规则筛选（例如只要某种状态）；
+//                                     event 可以是几个原版事件（数组），ev 为这次的事件名
 //   event + handle(list, data, k)     需要自行处理整组规则时使用
 //   opts                              注册原版钩子时的选项（同一事件只取第一项的）
 // 内核对同一个原版事件只注册一个钩子（原版按钩子调用次数计入执行预算），按本表的顺序依次分发。
@@ -65,18 +66,36 @@ export const BATTLE_TRIGGERS = {
   kill: {
     event: 'kill',
     pick(d) {
-      return d.killer && d.killer.side === 'ally' ? { subject: d.killer, extra: { target: d.victim } } : null;
+      return d.killer && d.killer.side === 'ally' && d.victim ? { subject: d.killer, extra: { target: d.victim } } : null;
+    },
+    // 击倒敌人（默认）或任意单位（敌人和我方干员）
+    accept(rule, d) {
+      return rule.when.victim === 'unit' || d.victim.side === 'enemy';
     },
   },
   death: {
-    event: 'death',
-    // 我方单位：任何原因离场；敌人：只算被击倒（不算漏怪等）
-    pick(d) {
+    event: ['death', 'dollSwap'],
+    // 我方单位：任何原因离场；敌人：只算被击倒（不算漏怪等）。与替身切换（dollSwap）只给选了“也算与替身切换”的规则
+    pick(d, k, ev) {
       const u = d.unit;
       if (!u) return null;
+      if (ev === 'dollSwap') return u.side === 'ally' ? { subject: u, extra: {} } : null;
       if (u.side === 'ally') return { subject: u, extra: { source: d.killer } };
       if (d.reason && d.reason !== 'killed') return null;
       return { subject: u, extra: { source: d.killer, ally: d.killer && d.killer.side === 'ally' ? d.killer : null } };
+    },
+    accept(rule, d, k, ev) {
+      return ev !== 'dollSwap' || rule.when.swap === 'yes';
+    },
+  },
+  // 伤害结算之前（原版的 hit 钩子）：动作“这次伤害提升”修改 ctx.dmg。持续伤害、元素损伤、没有来源的伤害不算
+  beforeHit: {
+    event: 'hit',
+    pick(d) {
+      const s = d.source, dmg = d.dmg;
+      if (!s || s.side !== 'ally' || !d.target || d.target.side !== 'enemy' || !dmg || dmg.type === 'element') return null;
+      if (Array.isArray(dmg.tags) && dmg.tags.indexOf('dot') >= 0) return null;
+      return { subject: s, extra: { target: d.target, dmg } };
     },
   },
   skillStart: {
@@ -113,14 +132,16 @@ export const BATTLE_TRIGGERS = {
       return true;
     },
   },
+  // 敌人陷入状态；对象为“敌人和干员”时我方单位陷入也算（各对象的 anchor 判断哪一方）
   enemyStatus: {
     event: 'statusApplied',
     pick(d) {
-      if (!d.entered || !d.target || d.target.side !== 'enemy') return null;
+      if (!d.entered || !d.target) return null;
       return { subject: d.target, extra: { ally: d.source && d.source.side === 'ally' ? d.source : null } };
     },
+    // 选了几种状态时，陷入其中任意一种都算
     accept(rule, d) {
-      return rule.when.status === d.status;
+      return [].concat(rule.when.status).indexOf(d.status) >= 0;
     },
   },
   elementBurst: {

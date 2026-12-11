@@ -28,6 +28,7 @@ export function normalizeValue(v, def = 0) {
   }
   if (v.per && Number(v.per.add) && VALUE_PER[v.per.what]) {
     out.per = { add: num(v.per.add, 0), what: v.per.what };
+    if (VALUE_PER[v.per.what].bond && v.per.bond) out.per.bond = String(v.per.bond).slice(0, 64);
     if (Number(v.per.every) > 1) out.per.every = Math.trunc(Number(v.per.every));
     // 特质的精锐：每次增加的量和每多少个计一次可以与普通不同
     if (v.per.eliteAdd != null && Number(v.per.eliteAdd) !== out.per.add) out.per.eliteAdd = num(v.per.eliteAdd, out.per.add);
@@ -215,7 +216,8 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
   }
   if (val.per) {
     const k = val.per.every > 1 ? val.per.every : 1;
-    let s = `${VALUE_PER[val.per.what].text(k)}${parts.length ? '再' : ''}${sign(val.per.add)}${f(val.per.add)}`;
+    const pb = val.per.bond ? (val.per.bond === 'top' ? '层数最多的已激活盟约的' : bondName(val.per.bond, names)) : '';
+    let s = `${VALUE_PER[val.per.what].text(k, pb)}${parts.length ? '再' : ''}${sign(val.per.add)}${f(val.per.add)}`;
     if (val.per.eliteAdd != null || val.per.eliteEvery != null) s += `（精锐${val.per.eliteEvery ? `每${val.per.eliteEvery}` : ''}${sign(val.per.eliteAdd ?? val.per.add)}${f(val.per.eliteAdd ?? val.per.add)}）`;
     parts.push(s);
   }
@@ -286,7 +288,7 @@ export function actionText(a, names = defaultNames) {
     case 'layers': {
       const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（未选择盟约）') : a.which === 'this' ? bondName('this', N) : LAYER_BONDS[a.which];
       const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
-      const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors'].includes(a.which);
+      const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors', 'frontAll', 'benchEach', 'core', 'extra'].includes(a.which);
       const dir = '';
       const which = a.which === 'neighbors' ? `自身和${a.dir === 'behind' ? '身后' : '身前'}一格干员各自的已激活盟约` : which0;
       const vt = valueText(a.value, { names: N });
@@ -395,7 +397,7 @@ export function checkRule(rule, ctx) {
     }
     if (a.t === 'item' && a.source === 'pick' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
     if (a.t === 'chess' && a.source === 'pick' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
-    for (const b of [a.bond, a.value?.layer?.bond].flat()) {
+    for (const b of [a.bond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
       if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');

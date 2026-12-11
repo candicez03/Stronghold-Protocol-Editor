@@ -3,7 +3,7 @@
 //
 // PREP_CONDITIONS：(c, x, k) → 是否满足
 // PREP_WHO：(piece, x, k) → 棋子是否符合对象（vocab.js 的 WHO 中能在备战中判断的）
-// PREP_PER：(x, k) → 数值“每有…”的数量（vocab.js 的 VALUE_PER）
+// PREP_PER：(x, k, per) → 数值“每有…”的数量（vocab.js 的 VALUE_PER；per.bond 为只数的盟约）
 // PREP_LAYER_BONDS：(a, x, k) → 动作“加层数”的盟约（vocab.js 的 LAYER_BONDS）
 
 export const PREP_CONDITIONS = {
@@ -88,9 +88,11 @@ export const PREP_PER = {
   activeBonds(x, k) {
     return k.activeBonds(x.ctx).length;
   },
-  tiers(x, k) {
+  tiers(x, k, per) {
+    const bond = !per || !per.bond ? null : per.bond === 'top' ? k.H.layerBonds.top(null, x, k)[0] : k.bondOf(per.bond, x.rule);
+    if (per && per.bond && !bond) return 0;
     const seen = {};
-    for (const p of k.chessOnly(x.ctx.board())) seen[k.rec(x.ctx, p).tier || 0] = 1;
+    for (const p of k.chessOnly(x.ctx.board())) if (!bond || k.bondsOfPiece(x.ctx, p).indexOf(bond) >= 0) seen[k.rec(x.ctx, p).tier || 0] = 1;
     return Object.keys(seen).length;
   },
   equipped(x, k) {
@@ -113,6 +115,19 @@ export const PREP_PER = {
   },
   alive(x, k) {
     return k.chessOnly(x.ctx.board()).length;
+  },
+  bench(x, k) {
+    return k.chessOnly(x.ctx.hand()).length;
+  },
+  row(x, k) {
+    const p = x.piece;
+    if (!p || p.row == null) return 0;
+    return k.chessOnly(x.ctx.board()).filter((q) => q.row === p.row).length;
+  },
+  boardSell(x, k) {
+    let sum = 0;
+    for (const p of k.chessOnly(x.ctx.board())) sum += k.sellOf(x.ctx, p);
+    return sum;
   },
 };
 
@@ -150,5 +165,26 @@ export const PREP_LAYER_BONDS = {
     const own = k.bondsOfPiece(x.ctx, p).filter((b) => act.indexOf(b) >= 0);
     const near = other && other.kind !== 'item' ? k.bondsOfPiece(x.ctx, other).filter((b) => act.indexOf(b) >= 0) : [];
     return own.concat(near);
+  },
+  // 以下几项：同一个盟约可能出现几次（几名干员都属于它），每次都加
+  frontAll(a, x, k) {
+    const p = x.piece;
+    if (!p || p.row == null) return [];
+    const act = k.activeBonds(x.ctx);
+    let out = [];
+    for (const q of k.chessOnly(x.ctx.board())) if (q.row === p.row && q.col > p.col) out = out.concat(k.bondsOfPiece(x.ctx, q).filter((b) => act.indexOf(b) >= 0));
+    return out;
+  },
+  benchEach(a, x, k) {
+    const act = k.activeBonds(x.ctx);
+    let out = [];
+    for (const q of k.chessOnly(x.ctx.hand())) out = out.concat(k.bondsOfPiece(x.ctx, q).filter((b) => act.indexOf(b) >= 0));
+    return out;
+  },
+  core(a, x, k) {
+    return k.activeBonds(x.ctx).filter((b) => k.isCore(x.ctx, b));
+  },
+  extra(a, x, k) {
+    return k.activeBonds(x.ctx).filter((b) => !k.isCore(x.ctx, b));
   },
 };

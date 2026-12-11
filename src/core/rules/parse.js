@@ -14,7 +14,7 @@ import { normalizeRule, sideOf } from './ir.js';
 import { CONDITIONS, ACTIONS, WHO } from './vocab.js';
 import { cleanText } from './parse/text.js';
 import { TIER_HEAD, TAGS } from './parse/heads.js';
-import { NOTES, BENCH_TAIL, OPENERS, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
+import { NOTES, BENCH_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
 import { actions } from './parse/actions.js';
 
 export { cleanText };
@@ -43,6 +43,12 @@ export function parseLine(raw, ctx) {
   // 特质说明开头的“【145】”“【23】”注明适用的期数，与效果无关
   if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');
   if (!s) return null;
+  // 一行里写了几个时机（“<获得时>…；<战斗中>…”）：各自按一行读
+  const pieces = s.split(/；(?=<)/);
+  if (pieces.length > 1) {
+    const all = pieces.map((p) => parseLine(p, ctx));
+    return all.every((x) => x && x.length) ? all.flat() : null;
+  }
 
   const st = { head: { tier: null, conds: [] }, whens: [] };
   const tierHead = TIER_HEAD.exec(s);
@@ -56,6 +62,11 @@ export function parseLine(raw, ctx) {
     if (!tag || !tag.apply(tag.re.exec(m[1]), st, ctx)) return null;
   }
   // 并列的几个时机各成一条效果
+  for (const w of REWRITES) {
+    const m = w.re.exec(s);
+    const to = m ? w.to(m) : null;
+    if (to) s = to;
+  }
   const out = [];
   for (const when of st.whens.length ? st.whens : [null]) {
     for (const part of s.split('；')) {
@@ -115,8 +126,10 @@ function sentence(s0, head, ctx) {
     else if (when && ONCE_PER_ROUND.has(when.t) && !notes.max) notes.max = notes.roundCap;
     else return null;
   }
+  const perBond = per?.bondName ? bond(per.bondName) : null;
+  if (per?.bondName && !perBond) return null;
   const value = (n) => {
-    const v = per ? { n: 0, per: { add: n, what: per.what, ...(per.every > 1 ? { every: per.every } : {}) } } : { n };
+    const v = per ? { n: 0, per: { add: n, what: per.what, ...(per.every > 1 ? { every: per.every } : {}), ...(perBond ? { bond: perBond } : {}) } } : { n };
     if (notes.max) v.max = notes.max;
     return v;
   };

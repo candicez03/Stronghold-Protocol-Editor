@@ -208,6 +208,39 @@ test('积木搜索：按文字和近义词查找，跨类别显示，点击即�
   }
 });
 
+test('积木盒按分类分组：点分类只看这一类，再点一次回到全部；换一栏回到全部', { skip }, async () => {
+  const t = await open('palette-cats');
+  const { page } = t;
+  try {
+    await newProject(page, '积木分类');
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    const palette = page.locator('section[data-section="effects"] .bk-palette');
+    const cats = palette.getByRole('group', { name: '分类' });
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    await palette.getByRole('group', { name: '资金' }).locator('.blk', { hasText: '获得2资金' }).waitFor();
+    await palette.getByRole('group', { name: '属性' }).waitFor();
+    // 只看“资金”：别的分类收起，“如果…就…”也收起
+    await cats.getByRole('button', { name: '资金', exact: true }).click();
+    await palette.getByRole('group', { name: '属性' }).waitFor({ state: 'detached' });
+    assert.equal(await palette.locator('.blk-ifp').count(), 0);
+    assert.equal(await cats.getByRole('button', { name: '资金', exact: true }).getAttribute('aria-pressed'), 'true');
+    await cats.getByRole('button', { name: '资金', exact: true }).click();
+    await palette.getByRole('group', { name: '属性' }).waitFor();
+    // 换一栏：分类回到全部
+    await cats.getByRole('button', { name: '回复和支援' }).click();
+    await palette.locator('.bk-tabs button', { hasText: '当…时' }).click();
+    assert.equal(await cats.getByRole('button', { name: '全部' }).getAttribute('aria-pressed'), 'true');
+    await palette.getByRole('group', { name: '战斗流程' }).locator('.blk', { hasText: '战斗开始时' }).waitFor();
+    // 搜索也能按分类名找到
+    await palette.getByLabel('搜索积木').fill('受伤和击倒');
+    await palette.getByRole('region', { name: '搜索结果' }).locator('.blk', { hasText: '受到伤害时' }).waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('改数值：输入、校验、改动清单、恢复官方值', { skip }, async () => {
   const t = await open('numbers');
   const { page } = t;

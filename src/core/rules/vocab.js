@@ -20,6 +20,16 @@ export const ATTACH = Object.freeze({
   band: { label: '策略' },
 });
 
+/**
+ * 积木盒的分类：积木的 cat 是这里的键，积木盒按这里的顺序分组显示。
+ * 积木多了以后靠分类和搜索查找；新增积木时放进最贴近的一类，不要为一两块积木另开一类。
+ */
+export const CATEGORIES = Object.freeze({
+  when: { flow: '战斗流程', act: '干员行动', hurt: '受伤和击倒', enemy: '敌人', round: '回合', ops: '获得和售出干员', shop: '调度中心和资金', layers: '盟约层数' },
+  if: { bond: '盟约', round: '回合', unit: '单位的状态', board: '场上和整备区', limit: '概率和次数' },
+  do: { stat: '属性', fight: '伤害和状态', support: '回复和支援', summon: '弹药和召唤物', layers: '盟约层数', funds: '资金', gain: '获得干员和装备', shop: '调度中心和价格', ops: '晋升和触发特质', other: '其他' },
+});
+
 // ---- 对象（谁） ----------------------------------------------------------------------------------------------
 
 /**
@@ -60,37 +70,37 @@ export const WHO = Object.freeze({
  */
 export const TRIGGERS = Object.freeze({
   // 战斗
-  always: { side: 'battle', text: '一直', run: ['dsl', 'script'], hint: '常驻效果：上场就有' },
-  battleStart: { side: 'battle', text: '战斗开始时', run: ['dsl', 'script'] },
-  deploy: { side: 'battle', text: '{who}部署时', every: '{who}每部署{every}次时', who: 'members', run: ['dsl', 'script'] },
-  every: { side: 'battle', text: '战斗中每{sec}秒', params: { sec: { type: 'sec', min: 0.5, max: 300, def: 10 } }, run: ['dsl', 'script'] },
-  attack: { side: 'battle', text: '{who}攻击时', every: '{who}每攻击{every}次时', who: 'members', run: ['dsl', 'script'] },
-  hitDealt: { side: 'battle', text: '{who}造成伤害时', every: '{who}每造成{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
-  hitTaken: { side: 'battle', text: '{who}受到伤害时', every: '{who}每受到{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
-  kill: { side: 'battle', text: '{who}击倒敌人时', every: '{who}每击倒{every}名敌人时', who: 'members', run: ['dsl', 'script'] },
-  death: { side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', subjects: 'any', run: ['script'] },
-  skillStart: { side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
-  skillEnd: { side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
-  ammoUsed: { side: 'battle', text: '{who}每消耗1发弹药时', every: '{who}每消耗{every}发弹药时', who: 'members', run: ['script'] },
-  hpBelow: { side: 'battle', text: '{who}生命值低于{p}时', who: 'self', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, run: ['dsl', 'script'] },
-  enemyStatus: { side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: 'enemy', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
-  elementBurst: { side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', subjects: 'enemy', run: ['script'] },
+  always: { cat: 'flow', side: 'battle', text: '一直', run: ['dsl', 'script'], hint: '常驻效果：上场就有' },
+  battleStart: { cat: 'flow', side: 'battle', text: '战斗开始时', run: ['dsl', 'script'] },
+  deploy: { cat: 'act', side: 'battle', text: '{who}部署时', every: '{who}每部署{every}次时', who: 'members', run: ['dsl', 'script'] },
+  every: { cat: 'flow', side: 'battle', text: '战斗中每{sec}秒', params: { sec: { type: 'sec', min: 0.5, max: 300, def: 10 } }, run: ['dsl', 'script'] },
+  attack: { cat: 'act', side: 'battle', text: '{who}攻击时', every: '{who}每攻击{every}次时', who: 'members', run: ['dsl', 'script'] },
+  hitDealt: { cat: 'act', side: 'battle', text: '{who}造成伤害时', every: '{who}每造成{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
+  hitTaken: { cat: 'hurt', side: 'battle', text: '{who}受到伤害时', every: '{who}每受到{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
+  kill: { cat: 'hurt', side: 'battle', text: '{who}击倒敌人时', every: '{who}每击倒{every}名敌人时', who: 'members', run: ['dsl', 'script'] },
+  death: { cat: 'hurt', side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', subjects: 'any', run: ['script'] },
+  skillStart: { cat: 'act', side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  skillEnd: { cat: 'act', side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  ammoUsed: { cat: 'act', side: 'battle', text: '{who}每消耗1发弹药时', every: '{who}每消耗{every}发弹药时', who: 'members', run: ['script'] },
+  hpBelow: { cat: 'hurt', side: 'battle', text: '{who}生命值低于{p}时', who: 'self', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, run: ['dsl', 'script'] },
+  enemyStatus: { cat: 'enemy', side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: 'enemy', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
+  elementBurst: { cat: 'enemy', side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', subjects: 'enemy', run: ['script'] },
   // 备战
-  roundStart: { side: 'prep', text: '每回合开始时', run: ['dsl', 'script'] },
-  income: { side: 'prep', text: '结算收入时', run: ['dsl', 'script'] },
-  prepStart: { side: 'prep', text: '进入休整期时', run: ['official', 'script'] },
-  prepEnd: { side: 'prep', text: '休整期结束时', run: ['official', 'script'] },
-  gain: { side: 'prep', text: '获得{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
-  sold: { side: 'prep', text: '售出{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
-  buy: { side: 'prep', text: '购买{who}时', every: '每购买{every}名{who}时', who: 'members', run: ['dsl', 'script'] },
-  place: { side: 'prep', text: '把{who}放上场时', who: 'self', run: ['dsl'], hint: '休整期里从手里放到棋盘上' },
-  refresh: { side: 'prep', text: '刷新调度中心时', every: '每刷新{every}次调度中心时', run: ['dsl', 'script'] },
-  levelUp: { side: 'prep', text: '调度中心升级时', run: ['dsl', 'script'] },
-  merge: { side: 'prep', text: '合成精锐时', every: '每合成{every}次精锐时', run: ['dsl', 'script'] },
-  spend: { side: 'prep', text: '每花费{n}资金时', params: { n: { type: 'int', min: 1, max: 999, def: 20 } }, run: ['script'] },
-  battleEnd: { side: 'prep', text: '战斗结束时', run: ['dsl', 'script'] },
-  layersEvery: { side: 'prep', text: '{bond}每叠加{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 10 } }, run: ['script'] },
-  layersReach: { side: 'prep', text: '{bond}首次达到{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 50 } }, run: ['script'] },
+  roundStart: { cat: 'round', side: 'prep', text: '每回合开始时', run: ['dsl', 'script'] },
+  income: { cat: 'round', side: 'prep', text: '结算收入时', run: ['dsl', 'script'] },
+  prepStart: { cat: 'round', side: 'prep', text: '进入休整期时', run: ['official', 'script'] },
+  prepEnd: { cat: 'round', side: 'prep', text: '休整期结束时', run: ['official', 'script'] },
+  gain: { cat: 'ops', side: 'prep', text: '获得{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
+  sold: { cat: 'ops', side: 'prep', text: '售出{who}时', who: 'self', run: ['official', 'dsl', 'script'] },
+  buy: { cat: 'ops', side: 'prep', text: '购买{who}时', every: '每购买{every}名{who}时', who: 'members', run: ['dsl', 'script'] },
+  place: { cat: 'ops', side: 'prep', text: '把{who}放上场时', who: 'self', run: ['dsl'], hint: '休整期里从手里放到棋盘上' },
+  refresh: { cat: 'shop', side: 'prep', text: '刷新调度中心时', every: '每刷新{every}次调度中心时', run: ['dsl', 'script'] },
+  levelUp: { cat: 'shop', side: 'prep', text: '调度中心升级时', run: ['dsl', 'script'] },
+  merge: { cat: 'ops', side: 'prep', text: '合成精锐时', every: '每合成{every}次精锐时', run: ['dsl', 'script'] },
+  spend: { cat: 'shop', side: 'prep', text: '每花费{n}资金时', params: { n: { type: 'int', min: 1, max: 999, def: 20 } }, run: ['script'] },
+  battleEnd: { cat: 'round', side: 'prep', text: '战斗结束时', run: ['dsl', 'script'] },
+  layersEvery: { cat: 'layers', side: 'prep', text: '{bond}每叠加{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 10 } }, run: ['script'] },
+  layersReach: { cat: 'layers', side: 'prep', text: '{bond}首次达到{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 50 } }, run: ['script'] },
 });
 
 /** 该触发能选的触发者（WHO 的键）：触发者的一方和阶段都要对得上。 */
@@ -108,25 +118,25 @@ export function subjectWho(t) {
 // ---- 条件（如果…） ---------------------------------------------------------------------------------------------
 
 export const CONDITIONS = Object.freeze({
-  tier: { text: '本盟约达到第{n}档', params: { n: { type: 'int', min: 1, max: 16, def: 1 } }, side: 'both', run: ['dsl', 'script'] },
-  layers: { text: '{bond}层数至少{n}', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 40 } }, side: 'both', run: ['script'] },
-  active: { text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
-  activeBonds: { text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
-  round: { text: '第{n}回合', params: { n: { type: 'int', min: 1, max: 99, def: 1 } }, side: 'prep', run: ['dsl', 'script'] },
-  roundFrom: { text: '第{n}回合起', params: { n: { type: 'int', min: 1, max: 99, def: 4 } }, side: 'prep', run: ['script'] },
-  roundEvery: { text: '每{n}个回合（从第{from}回合起）', params: { n: { type: 'int', min: 1, max: 20, def: 2 }, from: { type: 'int', min: 1, max: 99, def: 2 } }, side: 'prep', run: ['script'] },
-  chance: { text: '{p}的概率', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'both', run: ['dsl', 'script'] },
-  hpBelow: { text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
-  has: { text: '{who}处于{status}', params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold' } }, side: 'battle', run: ['dsl', 'script'] },
-  isElite: { text: '{who}是精锐', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
-  equipped: { text: '{who}携带装备', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
-  blocking: { text: '{who}正在阻挡敌人', params: { who: { type: 'who', def: 'self' } }, side: 'battle', run: ['script'] },
-  first: { text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
-  firstOnTarget: { text: '对这名目标是第一次', side: 'battle', run: ['script'], hint: '每名触发者对每名目标敌人每场战斗只生效一次（“对每名敌人首次造成伤害时”）；没有目标的触发不会生效' },
-  onBoard: { text: '场上至少有{n}名{who}', params: { n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } }, side: 'both', run: ['script'] },
-  sameRow: { text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
-  onlyOne: { text: '场上只有1名{who}', params: { who: { type: 'who', def: 'members' } }, side: 'battle', run: ['script'] },
-  inBench: { text: '在整备区里也有效', side: 'prep', run: ['official', 'script'] },
+  tier: { cat: 'bond', text: '本盟约达到第{n}档', params: { n: { type: 'int', min: 1, max: 16, def: 1 } }, side: 'both', run: ['dsl', 'script'] },
+  layers: { cat: 'bond', text: '{bond}层数至少{n}', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 40 } }, side: 'both', run: ['script'] },
+  active: { cat: 'bond', text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
+  activeBonds: { cat: 'bond', text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
+  round: { cat: 'round', text: '第{n}回合', params: { n: { type: 'int', min: 1, max: 99, def: 1 } }, side: 'prep', run: ['dsl', 'script'] },
+  roundFrom: { cat: 'round', text: '第{n}回合起', params: { n: { type: 'int', min: 1, max: 99, def: 4 } }, side: 'prep', run: ['script'] },
+  roundEvery: { cat: 'round', text: '每{n}个回合（从第{from}回合起）', params: { n: { type: 'int', min: 1, max: 20, def: 2 }, from: { type: 'int', min: 1, max: 99, def: 2 } }, side: 'prep', run: ['script'] },
+  chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'both', run: ['dsl', 'script'] },
+  hpBelow: { cat: 'unit', text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
+  has: { cat: 'unit', text: '{who}处于{status}', params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold' } }, side: 'battle', run: ['dsl', 'script'] },
+  isElite: { cat: 'unit', text: '{who}是精锐', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
+  equipped: { cat: 'unit', text: '{who}携带装备', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
+  blocking: { cat: 'unit', text: '{who}正在阻挡敌人', params: { who: { type: 'who', def: 'self' } }, side: 'battle', run: ['script'] },
+  first: { cat: 'limit', text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
+  firstOnTarget: { cat: 'limit', text: '对这名目标是第一次', side: 'battle', run: ['script'], hint: '每名触发者对每名目标敌人每场战斗只生效一次（“对每名敌人首次造成伤害时”）；没有目标的触发不会生效' },
+  onBoard: { cat: 'board', text: '场上至少有{n}名{who}', params: { n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } }, side: 'both', run: ['script'] },
+  sameRow: { cat: 'board', text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
+  onlyOne: { cat: 'board', text: '场上只有1名{who}', params: { who: { type: 'who', def: 'members' } }, side: 'battle', run: ['script'] },
+  inBench: { cat: 'board', text: '在整备区里也有效', side: 'prep', run: ['official', 'script'] },
 });
 
 // ---- 动作（做什么） ---------------------------------------------------------------------------------------------
@@ -190,7 +200,7 @@ export const LAYER_BONDS = Object.freeze({
 export const ACTIONS = Object.freeze({
   // 战斗
   buff: {
-    side: 'battle', text: '{who}{stat}{value}', run: ['dsl', 'script'],
+    cat: 'stat', side: 'battle', text: '{who}{stat}{value}', run: ['dsl', 'script'],
     params: {
       who: { type: 'who', def: 'members' }, stat: { type: 'stat', def: 'atkPct' }, value: { type: 'value', def: 0.1 },
       dur: { type: 'enum', options: DURATIONS, def: 'battle' }, sec: { type: 'sec', min: 0.1, max: 300, def: 10, when: { dur: 'sec' } },
@@ -198,60 +208,60 @@ export const ACTIONS = Object.freeze({
     },
   },
   status: {
-    side: 'battle', text: '使{who}{status}{sec}秒', run: ['dsl', 'script'],
+    cat: 'fight', side: 'battle', text: '使{who}{status}{sec}秒', run: ['dsl', 'script'],
     params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold' }, sec: { type: 'value', def: 3 }, value: { type: 'value', def: 0, hint: '脆弱、减速这类状态的强度' } },
   },
   damage: {
-    side: 'battle', text: '对{who}造成{value}的{dmg}伤害', run: ['dsl', 'script'],
+    cat: 'fight', side: 'battle', text: '对{who}造成{value}的{dmg}伤害', run: ['dsl', 'script'],
     params: { who: { type: 'who', def: 'target' }, dmg: { type: 'dmg', def: 'phys' }, value: { type: 'value', def: 1, hint: '攻击力的倍数' }, flat: { type: 'enum', options: { atk: '按攻击力', flat: '固定数值' }, def: 'atk' } },
   },
-  heal: { side: 'battle', text: '为{who}回复{value}最大生命值', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 } } },
-  sp: { side: 'battle', text: '为{who}回复{value}点技力', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 5 } } },
-  ammo: { side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加' },
-  refill: { side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装填的弹药保留到下次）' },
-  shield: { side: 'battle', text: '{who}获得{value}层护盾', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 1 } } },
-  revive: { side: 'battle', text: '{who}立刻复活', run: ['script'], params: { who: { type: 'who', def: 'self' } } },
-  redeploy: { side: 'battle', text: '{who}再部署时间减少{value}秒', run: ['script'], params: { who: { type: 'who', def: 'bench' }, value: { type: 'value', def: 3 } } },
+  heal: { cat: 'support', side: 'battle', text: '为{who}回复{value}最大生命值', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 } } },
+  sp: { cat: 'support', side: 'battle', text: '为{who}回复{value}点技力', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 5 } } },
+  ammo: { cat: 'summon', side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加' },
+  refill: { cat: 'summon', side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装填的弹药保留到下次）' },
+  shield: { cat: 'support', side: 'battle', text: '{who}获得{value}层护盾', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 1 } } },
+  revive: { cat: 'support', side: 'battle', text: '{who}立刻复活', run: ['script'], params: { who: { type: 'who', def: 'self' } } },
+  redeploy: { cat: 'support', side: 'battle', text: '{who}再部署时间减少{value}秒', run: ['script'], params: { who: { type: 'who', def: 'bench' }, value: { type: 'value', def: 3 } } },
   summon: {
-    side: 'battle', text: '场上出现{count}个{token}', run: ['script'],
+    cat: 'summon', side: 'battle', text: '场上出现{count}个{token}', run: ['script'],
     params: {
       token: { type: 'token', def: '' }, count: { type: 'int', min: 1, max: 8, def: 1 }, place: { type: 'enum', options: PLACES, def: 'near', hint: `地图最左侧：${PLACE_HINTS.left}` },
       atkPerLayer: { type: 'pct', min: 0, max: 1, def: 0, hint: '本盟约每有1层，攻击力提升' },
       aspdPerLayer: { type: 'num', min: 0, max: 50, def: 0, hint: '本盟约每有1层，攻击速度提升' },
     },
   },
-  wind: { side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'sec', min: 0.1, max: 30, def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
-  battleLayers: { side: 'battle', text: '使已激活的{bond}层数+{value}', run: ['dsl', 'script'], params: { bond: { type: 'bond', def: 'this', many: true }, value: { type: 'value', def: 1 }, temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no' }, cap: { type: 'int', min: 0, max: 999, def: 0, hint: '每场战斗至多加几层，0 是不限' } } },
-  dp: { side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
+  wind: { cat: 'fight', side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'sec', min: 0.1, max: 30, def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
+  battleLayers: { cat: 'layers', side: 'battle', text: '使已激活的{bond}层数+{value}', run: ['dsl', 'script'], params: { bond: { type: 'bond', def: 'this', many: true }, value: { type: 'value', def: 1 }, temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no' }, cap: { type: 'int', min: 0, max: 999, def: 0, hint: '每场战斗至多加几层，0 是不限' } } },
+  dp: { cat: 'support', side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
   // 备战
-  funds: { side: 'prep', text: '获得{value}资金', run: ['dsl', 'script'], params: { value: { type: 'value', def: 2 } } },
-  nextFunds: { side: 'prep', text: '下个休整期额外获得{value}资金', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
-  setIncome: { side: 'prep', text: '这回合的收入改为{value}', run: ['dsl', 'script'], params: { value: { type: 'value', def: 0 } } },
+  funds: { cat: 'funds', side: 'prep', text: '获得{value}资金', run: ['dsl', 'script'], params: { value: { type: 'value', def: 2 } } },
+  nextFunds: { cat: 'funds', side: 'prep', text: '下个休整期额外获得{value}资金', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
+  setIncome: { cat: 'funds', side: 'prep', text: '这回合的收入改为{value}', run: ['dsl', 'script'], params: { value: { type: 'value', def: 0 } } },
   layers: {
-    side: 'prep', text: '使{which}层数+{value}', run: ['official', 'dsl', 'script'],
+    cat: 'layers', side: 'prep', text: '使{which}层数+{value}', run: ['official', 'dsl', 'script'],
     params: {
       which: { type: 'enum', options: LAYER_BONDS, def: 'this' }, bond: { type: 'bond', def: '', when: { which: 'pick' }, many: true },
       dir: { type: 'enum', options: { front: '身前', behind: '身后' }, def: 'front', when: { which: 'neighbors' } },
       value: { type: 'value', def: 2 }, needActive: { type: 'enum', options: { yes: '盟约要已激活', no: '无需激活盟约' }, def: 'yes' },
     },
   },
-  item: { side: 'prep', text: '获得{count}件{item}', run: ['official', 'dsl', 'script'], params: { item: { type: 'item', def: '' }, count: { type: 'value', def: 1 } } },
-  randomItem: { side: 'prep', text: '获得{count}件随机装备（不高于调度中心等级）', run: ['script'], params: { count: { type: 'value', def: 1 } } },
-  chess: { side: 'prep', text: '获得1名{chess}', run: ['official', 'script'], params: { chess: { type: 'chess', def: '' } } },
+  item: { cat: 'gain', side: 'prep', text: '获得{count}件{item}', run: ['official', 'dsl', 'script'], params: { item: { type: 'item', def: '' }, count: { type: 'value', def: 1 } } },
+  randomItem: { cat: 'gain', side: 'prep', text: '获得{count}件随机装备（不高于调度中心等级）', run: ['script'], params: { count: { type: 'value', def: 1 } } },
+  chess: { cat: 'gain', side: 'prep', text: '获得1名{chess}', run: ['official', 'script'], params: { chess: { type: 'chess', def: '' } } },
   randomChess: {
-    side: 'prep', text: '获得1名{bond}干员（{tier}）', run: ['script'],
+    cat: 'gain', side: 'prep', text: '获得1名{bond}干员（{tier}）', run: ['script'],
     params: { bond: { type: 'bond', def: '' }, tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop' } },
   },
-  freeRefresh: { side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
-  specialRefresh: { side: 'prep', text: '下次刷新优先出现{bond}干员', run: ['official'], params: { bond: { type: 'bond', def: '' } } },
-  price: { side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'], params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
-  sellPrice: { side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'], params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
-  deployCap: { side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
-  extraCount: { side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
-  promote: { side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
-  triggerGain: { side: 'prep', text: '触发{who}的“获得时”特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
+  freeRefresh: { cat: 'shop', side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
+  specialRefresh: { cat: 'shop', side: 'prep', text: '下次刷新优先出现{bond}干员', run: ['official'], params: { bond: { type: 'bond', def: '' } } },
+  price: { cat: 'shop', side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'], params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
+  sellPrice: { cat: 'shop', side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'], params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
+  deployCap: { cat: 'shop', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
+  extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
+  promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
+  triggerGain: { cat: 'ops', side: 'prep', text: '触发{who}的“获得时”特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
   // 只有照搬官方才能运行（编辑器能识别、能改数字，不能移到别处）
-  official: { side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },
+  official: { cat: 'other', side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },
 });
 
 // ---- 数值（多少） ----------------------------------------------------------------------------------------------

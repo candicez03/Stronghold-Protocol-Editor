@@ -1,6 +1,10 @@
 // 句子两端的写法：句尾的括号（NOTES）和句首的条件、“每有…”、战斗中的时机（OPENERS）。
 
-import { re, int } from './text.js';
+import { re, int, STATUS, statusOf } from './text.js';
+import { TRIGGERS } from '../vocab.js';
+
+/** 相对本干员的位置 → 对象（vocab.js 的 WHO）。 */
+const NEAR = { 身前一格: 'front', 身后一格: 'behind', 周围4格: 'around4', 周围四格: 'around4', 周围8格: 'around8', 周围八格: 'around8' };
 
 /** 每回合只触发一次的备战时机：“每回合至多叠加N层”即数值的上限。 */
 export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'battleEnd', 'income']);
@@ -72,6 +76,26 @@ export const OPENERS = [
     },
   },
   {
+    re: /^(?:自身)?(身前一格|身后一格|周围[48四八]格)的?干员每消耗(\d+)发(?:子弹|弹药)(?:时)?，?/,
+    apply(m, st) {
+      st.event = { t: 'ammoUsed', who: NEAR[m[1]] };
+      st.limit = { ...st.limit, every: Number(m[2]) };
+    },
+  },
+  {
+    re: /^对每名敌人首次造成伤害时，?/,
+    apply(m, st) {
+      st.event = { t: 'hitDealt', who: 'self' };
+      st.conds.push({ t: 'firstOnTarget' });
+    },
+  },
+  { re: /^攻击范围内每有一名敌人被击倒(?:时)?，?/, apply: (m, st) => (st.event = { t: 'death', who: 'enemiesInRange' }) },
+  { re: /^攻击范围内每有一名我方干员部署(?:时)?，?/, apply: (m, st) => (st.event = { t: 'deploy', who: 'alliesInRange' }) },
+  {
+    re: /^(周围八格|攻击范围内)每有一名敌人触发元素(?:损伤)?爆发(?:时)?，?/,
+    apply: (m, st) => (st.event = { t: 'elementBurst', who: m[1] === '周围八格' ? 'enemiesAround' : 'enemiesInRange' }),
+  },
+  {
     re: /^前(\d+)次击倒敌人时，?/,
     apply(m, st) {
       st.event = { t: 'kill', who: 'self' };
@@ -79,8 +103,8 @@ export const OPENERS = [
     },
   },
   {
-    re: /^(?:攻击范围内每有一名敌人进入冻结|每当范围内(?:1|一)名敌人进入冻结时)，?/,
-    apply: (m, st) => (st.event = { t: 'enemyStatus', who: 'enemiesInRange', status: 'freeze' }),
+    re: new RegExp(`^(?:攻击范围内每有一名敌人|每当范围内(?:1|一)名敌人)(?:进入|陷入)${STATUS}(?:时)?，?`),
+    apply: (m, st) => (st.event = { t: 'enemyStatus', who: 'enemiesInRange', status: statusOf(m[1]) }),
   },
   { re: /^有(\d+)%概率，?/, apply: (m, st) => st.conds.push({ t: 'chance', p: Number(m[1]) / 100 }) },
   {
@@ -114,4 +138,4 @@ export const OPENERS = [
 ];
 
 /** 在战斗中执行的时机（其余为备战）。 */
-export const BATTLE_EVENTS = new Set(['battleStart', 'deploy', 'skillStart', 'death', 'kill', 'enemyStatus', 'ammoUsed']);
+export const isBattleEvent = (t) => TRIGGERS[t]?.side === 'battle';

@@ -26,7 +26,7 @@ export const BATTLE_TRIGGERS = {
       const ps = k.playerOf(unit.ownerId);
       if (!ps) return;
       for (const rule of list) {
-        if (rule.act.who && k.matches(unit, rule.act.who, { ps, owner: rule.owner, rule })) k.run(rule, { ps, owner: rule.owner, rule, subject: unit });
+        if (rule.act.who && k.matches(unit, rule.act.who, { ps, owner: rule.owner, rule })) k.run(rule, { ps, owner: rule.owner, rule, subject: unit, only: [unit] });
       }
     },
   },
@@ -70,8 +70,13 @@ export const BATTLE_TRIGGERS = {
   },
   death: {
     event: 'death',
+    // 我方单位：任何原因离场；敌人：只算被击倒（不算漏怪等）
     pick(d) {
-      return d.unit && d.unit.side === 'ally' ? { subject: d.unit, extra: { source: d.killer } } : null;
+      const u = d.unit;
+      if (!u) return null;
+      if (u.side === 'ally') return { subject: u, extra: { source: d.killer } };
+      if (d.reason && d.reason !== 'killed') return null;
+      return { subject: u, extra: { source: d.killer, ally: d.killer && d.killer.side === 'ally' ? d.killer : null } };
     },
   },
   skillStart: {

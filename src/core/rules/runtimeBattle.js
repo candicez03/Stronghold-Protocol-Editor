@@ -97,6 +97,26 @@ export function installRules(battle, RULES, hooks) {
     const other = battle.unitAt ? battle.unitAt(u.tileR + Math.round(f.y) * dir, u.tileC + Math.round(f.x) * dir) : null;
     return other && other.side === 'ally' && alive(other) ? [other] : [];
   }
+  /** 单位所在的格子：我方单位为 tileR/tileC，敌人取坐标最近的格子。 */
+  function tileOf(u) {
+    return u.side === 'ally' ? { r: u.tileR, c: u.tileC } : { r: Math.round(u.y), c: Math.round(u.x) };
+  }
+  /** 两个单位的格子距离：n 为 4 时按上下左右数格，为 8 时斜向也算一格。 */
+  function tileDist(a, b, n) {
+    const p = tileOf(a), q = tileOf(b);
+    const dr = Math.abs(p.r - q.r), dc = Math.abs(p.c - q.c);
+    return n === 4 ? dr + dc : Math.max(dr, dc);
+  }
+  /** 单位 u 在 o 的攻击范围内。 */
+  function inRange(o, u) {
+    if (!o || !o.rangeKeySet) return false;
+    const t = tileOf(u);
+    return o.rangeKeySet.has(t.r * 21 + t.c);
+  }
+  /** 规则的主人在场上的单位：特质为该干员，盟约为本盟约干员，策略为所有我方干员。 */
+  function anchors(ctx) {
+    return ownOps(ctx.ps).filter((u) => matches(u, 'self', ctx));
+  }
   function hasStatus(u, st) {
     if (!u) return false;
     if (Array.isArray(u.buffs) && u.buffs.some((b) => b && b.key === st)) return true;
@@ -111,6 +131,17 @@ export function installRules(battle, RULES, hooks) {
   function targets(who, ctx, token) {
     const w = H.who[who];
     return w ? w.pick(ctx, k, token) : [];
+  }
+  /** 动作作用的单位：常驻效果补给新上场的单位时（ctx.only）只作用于该单位。 */
+  function actTargets(a, ctx) {
+    return ctx.only || targets(a.who, ctx, a.token);
+  }
+  /** 相对位置的对象：以触发者为准，没有触发者时以规则主人的各单位为准。f(base) → 单位列表，结果去重。 */
+  function relative(ctx, f) {
+    const bases = ctx.subject ? [ctx.subject] : anchors(ctx);
+    const out = [];
+    for (const b of bases) for (const u of f(b)) if (out.indexOf(u) < 0) out.push(u);
+    return out;
   }
   function perCount(what, ctx) {
     const f = H.per[what];
@@ -174,15 +205,16 @@ export function installRules(battle, RULES, hooks) {
       }
     }
   }
-  /** 判断一条规则是否对该玩家生效（盟约档位、策略）。 */
-  function ownerOn(rule, ps) {
+  /** 判断一条规则是否对 ctx 中的玩家生效：盟约看档位，策略看是否选择，特质看该干员是否在场（或者就是触发者，例如“自身被击倒时”）。 */
+  function ownerOn(rule, ctx) {
     const o = rule.owner;
-    if (o.kind === 'bond') return tierOf(ps, o.bond) >= (o.tier || 1);
-    if (o.kind === 'band') return ps.bandId === o.band;
+    if (o.kind === 'bond') return tierOf(ctx.ps, o.bond) >= (o.tier || 1);
+    if (o.kind === 'band') return ctx.ps.bandId === o.band;
+    if (o.kind === 'trait') return matches(ctx.subject, 'self', ctx) || anchors(ctx).length > 0;
     return true;
   }
   function run(rule, ctx) {
-    if (!ownerOn(rule, ctx.ps)) return;
+    if (!ownerOn(rule, ctx)) return;
     const L = rule.limit;
     const key = rule.id + ':' + ctx.ps.playerId;
     if (L && L.every > 1) {
@@ -203,17 +235,36 @@ export function installRules(battle, RULES, hooks) {
     const f = H.act[rule.act.t];
     if (f) f(rule.act, ctx, k);
   }
-  /** 有触发者的事件：我方触发者检查是否符合规则的对象；敌人触发者（陷入状态、元素爆发）对每名玩家都检查一遍。 */
+  /**
+   * 有触发者的事件：我方触发者检查是否符合规则的对象。
+   * 敌人触发者（被击倒、陷入状态、元素爆发）对每名玩家都检查一遍：对象有 anchor 时，触发者改为相关的本方单位；
+   * 否则用 match 判断，触发者为引起事件的我方单位。敌人本身作为目标（ctx.target）。
+   */
   function fire(list, subject, extra) {
     if (!subject) return;
-    const ps = playerOf(subject.side === 'ally' ? subject.ownerId : extra && extra.ownerId);
-    for (const rule of list) {
-      if (subject.side === 'ally') {
-        if (!ps) return;
+    if (subject.side === 'ally') {
+      const ps = playerOf(subject.ownerId);
+      if (!ps) return;
+      for (const rule of list) {
         const ctx = { ps, owner: rule.owner, rule, subject, ...extra };
         if (matches(subject, rule.when.who || 'members', ctx)) run(rule, ctx);
-      } else {
-        for (const p of battle.players) run(rule, { ps: p, owner: rule.owner, rule, subject: (extra && extra.ally) || null, target: subject, ...extra });
+      }
+      return;
+    }
+    for (const rule of list) {
+      const w = H.who[rule.when.who || 'enemies'];
+      if (!w) continue;
+      for (const p of battle.players) {
+        const ctx = { ps: p, owner: rule.owner, rule, ...extra, subject: null, target: subject };
+        if (w.anchor) {
+          ctx.subject = w.anchor(subject, ctx, k);
+          if (!ctx.subject) continue;
+        } else if (w.match && w.match(subject, ctx, k)) {
+          // 引起事件的我方单位属于这名玩家时才作为触发者
+          const a = extra && extra.ally;
+          ctx.subject = a && mine(a, ctx) ? a : null;
+        } else continue;
+        run(rule, ctx);
       }
     }
   }
@@ -222,7 +273,8 @@ export function installRules(battle, RULES, hooks) {
   const k = {
     battle, hooks: hooks || {}, state, edgeTiles,
     tierOf, layersOf, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, alive, mine, ownOps, ownTokens, ahead, hasStatus,
-    matches, targets, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
+    tileDist, inRange, anchors,
+    matches, targets, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
   };
 
   // ---- 注册原版事件 ----

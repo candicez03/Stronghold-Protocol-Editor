@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeRule, normalizeRules, ruleText, checkRule, flatten, defaults, valueText } from '../src/core/rules/ir.js';
-import { TRIGGERS, CONDITIONS, ACTIONS } from '../src/core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, subjectWho } from '../src/core/rules/vocab.js';
 import { bondEffectToRule, flatToBondEffect, traitEffectToRule, ruleToTraitEffect } from '../src/core/rules/presets.js';
 import { lowerBondRules, lowerTraitRules, lowerBandRules } from '../src/core/rules/lower.js';
 import { prepHandler } from '../src/core/rules/runtimePrep.js';
@@ -310,7 +310,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
-  assert.equal(parseLine('<战斗中>对每名敌人首次造成伤害时使目标陷入2秒寒冷', ctx), null);
+  assert.equal(parseLine('<战斗中>周围八格每有一名敌人或干员进入沉睡或眩晕时使自身及身后一格干员已激活的盟约层数+1', ctx), null);
   assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
   // 盟约：在场N名 → 档位；每叠加 / 达到N层
   const bctx = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '测试盟约', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
@@ -506,4 +506,53 @@ test('每 N 次：“自身每消耗7发子弹”“每击倒2名敌人”读成
   assert.match(ruleText(hp), /（每2次生效1次）$/);
   // 备战才有的条件用在战斗的效果里：不识别
   assert.equal(parseLine('<战斗中>开启技能时，若当前为奇数回合，使已激活的【突袭】层数+1', ctx), null);
+});
+
+test('触发者：“攻击范围内每有一名敌人被击倒”“身前一格的干员每消耗7发弹药”“对每名敌人首次造成伤害时”等读成对应的触发者和条件', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 拉特兰: 'lat', 阿戈尔: 'egir', 迅捷: 'swift', 炎: 'yan' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const one = (line) => {
+    const r = parseLine(line, ctx);
+    assert.ok(r && r.length === 1, line);
+    return r[0];
+  };
+  const kill = one('<战斗中>攻击范围内每有一名敌人被击倒使已激活的【拉特兰】层数+1（每回合至多叠加8层）');
+  assert.deepEqual([kill.when, kill.do[0].cap], [{ t: 'death', who: 'enemiesInRange' }, 8]);
+  assert.equal(ruleText(kill, names), '攻击范围内的敌人被击倒时，使已激活的【拉特兰】层数+1（每场战斗至多8层）');
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人被击倒，使已激活的【拉特兰】层数+1').when, { t: 'death', who: 'enemiesInRange' });
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名我方干员部署使已激活的【阿戈尔】层数+2（每场战斗至多叠加20层）').when, { t: 'deploy', who: 'alliesInRange' });
+  for (const [where, who] of [['身前一格的', 'front'], ['自身周围4格的', 'around4'], ['周围八格', 'around8']]) {
+    const r = one(`<战斗中>${where}干员每消耗7发弹药，使已激活的【拉特兰】层数+1`);
+    assert.deepEqual([r.when, r.limit], [{ t: 'ammoUsed', who }, { every: 7 }], where);
+  }
+  const cold = one('<战斗中>对每名敌人首次造成伤害时使目标陷入2秒寒冷');
+  assert.deepEqual([cold.when, cold.if, cold.do[0].who, cold.do[0].status, cold.do[0].sec], [{ t: 'hitDealt', who: 'self' }, [{ t: 'firstOnTarget' }], 'target', 'cold', { n: 2 }]);
+  assert.equal(ruleText(cold), '本干员造成伤害时，对这名目标是第一次时，使目标敌人寒冷2秒');
+  assert.deepEqual(one('<战斗中>周围八格每有一名敌人触发元素损伤爆发使自身已激活的盟约层数+1（每回合至多叠加8层）').when, { t: 'elementBurst', who: 'enemiesAround' });
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人触发元素损伤爆发使已激活的【炎】层数+1').when, { t: 'elementBurst', who: 'enemiesInRange' });
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人陷入恐惧使已激活的【迅捷】层数+4（每回合至多叠加20层）').when, { t: 'enemyStatus', who: 'enemiesInRange', status: 'fear' });
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人进入冻结，使已激活的【迅捷】层数+1').when.status, 'freeze');
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人陷入法术脆弱使已激活的【迅捷】层数+1').when.status, 'artsFragile', '长的状态名优先');
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人陷入眩晕使已激活的【迅捷】层数+1').when.status, 'stun', '官方的另一种叫法');
+  // 触发只在战斗中：写成备战的时机不识别
+  assert.equal(parseLine('<休整期结束时>攻击范围内每有一名敌人被击倒使已激活的【拉特兰】层数+1', ctx), null);
+});
+
+test('触发者：每种触发只能选对得上的一方；规整时选错的换成默认', () => {
+  for (const t of Object.keys(TRIGGERS)) {
+    const list = subjectWho(t);
+    if (!TRIGGERS[t].who) {
+      assert.deepEqual(list, [], t);
+      continue;
+    }
+    assert.ok(list.includes(TRIGGERS[t].who), `${t} 的默认触发者可选`);
+    for (const w of list) assert.equal(normalizeRule({ when: { t, who: w }, do: [{ t: 'dp', value: 1 }] })?.when.who ?? w, w, `${t}.${w}`);
+  }
+  assert.ok(subjectWho('death').includes('enemiesInRange') && subjectWho('death').includes('members'), '被击倒时两方都行');
+  assert.ok(!subjectWho('hitDealt').includes('enemies'), '造成伤害的只能是我方');
+  assert.ok(!subjectWho('enemyStatus').includes('members'), '陷入状态的只能是敌人');
+  assert.ok(!subjectWho('buy').includes('front'), '身前一格只在战斗中能作为触发者');
+  assert.equal(normalizeRule({ when: { t: 'hitDealt', who: 'enemies' }, do: [{ t: 'dp', value: 1 }] }).when.who, 'members');
 });

@@ -1,6 +1,6 @@
 // AI 兜底：规则解析无法识别的说明行，交给 AI 翻译为积木（规则 IR）。
 // 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
-import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
+import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });
@@ -24,7 +24,7 @@ function blockLines(table, { skip = () => false } = {}) {
     .filter(([k, d]) => !skip(k, d))
     .map(([k, d]) => {
       const ps = Object.entries(d.params ?? {}).map(([n, p]) => `      - ${paramDoc(n, p)}`);
-      if (d.who) ps.unshift(`      - \`who\`：触发者，默认 \`${d.who}\`（能当触发者的对象见下）`);
+      if (d.who) ps.unshift(`      - \`who\`：触发者，默认 \`${d.who}\`，能选 ${subjectWho(k).map((w) => `\`${w}\``).join('、')}`);
       return [`  - \`${k}\`：“${d.text}”${d.side ? `（${d.side === 'battle' ? '战斗' : d.side === 'prep' ? '备战' : '战斗和备战都行'}）` : ''}${d.hint ? `，${d.hint}` : ''}`, ...ps].join('\n');
     })
     .join('\n');
@@ -33,7 +33,7 @@ function blockLines(table, { skip = () => false } = {}) {
 /** 给 AI 的规则背景：积木词表、数值写法、回答格式。 */
 export function blocksDoc() {
   const stats = Object.entries(STATS).map(([k, s]) => `\`${k}\`（${s.label}${s.pct ? '，比例' : ''}，上限 ${s.max}）`).join('、');
-  const who = Object.entries(WHO).map(([k, w]) => `\`${k}\`（${w.label}${w.side === 'both' ? '' : w.side === 'battle' ? '，只在战斗' : '，只在备战'}${w.subject ? '，能当触发者' : ''}）`).join('、');
+  const who = Object.entries(WHO).map(([k, w]) => `\`${k}\`（${w.label}${w.side === 'both' ? '' : w.side === 'battle' ? '，只在战斗' : '，只在备战'}）`).join('、');
   const per = Object.entries(VALUE_PER).map(([k, p]) => `\`${k}\`（${p.label}）`).join('、');
   return `# 卫戍协议编辑器：把效果说明翻译成积木
 

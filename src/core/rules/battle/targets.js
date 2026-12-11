@@ -1,8 +1,11 @@
 // 战斗解释器的对象和数量。处理器会放入生成的沙箱脚本，只能使用参数（见 source.js）。
 //
 // BATTLE_WHO：对象（vocab.js 的 WHO）。
-//   pick(ctx, k, token) → 动作作用的单位
-//   match(u, ctx, k) → 该单位能否作为触发者（“本盟约干员开启技能时”），没有 match 的对象不能作为触发者
+//   pick(ctx, k, token) → 动作作用的单位；相对位置的对象以触发者为准，没有触发者时以规则主人的各单位为准（k.relative）
+//   match(u, ctx, k) → 我方单位 u 能否作为触发者（“本盟约干员开启技能时”）
+//   anchor(e, ctx, k) → 敌人 e 作为触发者时，与之相关的本方单位（“本干员攻击范围内的敌人”中的本干员），
+//                       作为动作中的“触发者”；返回 null 表示不触发。没有 anchor 时用 match 判断，触发者为引起事件的我方单位
+//   没有 match 和 anchor 的对象不能作为触发者（vocab.js 的 WHO.subject 与此一致，由测试检查）
 // BATTLE_PER：数值“每有…”的数量（vocab.js 的 VALUE_PER），count(ctx, k) → 数量
 //
 // k 为内核提供的接口（runtimeBattle.js），ctx 为 { ps, owner, rule, subject, target?, source?, skill? }。
@@ -10,8 +13,9 @@
 export const BATTLE_WHO = {
   self: {
     pick(ctx, k) {
-      if (ctx.subject && ctx.subject.side === 'ally') return [ctx.subject];
-      return k.ownOps(ctx.ps).filter((u) => k.matches(u, 'self', ctx));
+      // 触发者就是主人时只作用于它（盟约里是触发效果的那名干员）；否则为主人在场的各单位
+      if (ctx.subject && k.matches(ctx.subject, 'self', ctx)) return [ctx.subject];
+      return k.anchors(ctx);
     },
     match(u, ctx, k) {
       if (!k.mine(u, ctx)) return false;
@@ -75,34 +79,48 @@ export const BATTLE_WHO = {
   },
   around4: {
     pick(ctx, k) {
-      const s = ctx.subject;
-      if (!s) return [];
-      return k.ownOps(ctx.ps).filter((u) => u !== s && Math.abs(u.tileR - s.tileR) + Math.abs(u.tileC - s.tileC) === 1);
+      return k.relative(ctx, (s) => k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 4) === 1));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o !== u && k.tileDist(o, u, 4) === 1);
     },
   },
   around8: {
     pick(ctx, k) {
-      const s = ctx.subject;
-      if (!s) return [];
-      return k.ownOps(ctx.ps).filter((u) => u !== s && Math.max(Math.abs(u.tileR - s.tileR), Math.abs(u.tileC - s.tileC)) === 1);
+      return k.relative(ctx, (s) => k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 8) === 1));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o !== u && k.tileDist(o, u, 8) === 1);
     },
   },
   front: {
     pick(ctx, k) {
-      return k.ahead(ctx.subject, 1);
+      return k.relative(ctx, (s) => k.ahead(s, 1));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && k.anchors(ctx).some((o) => k.ahead(o, 1)[0] === u);
     },
   },
   behind: {
     pick(ctx, k) {
-      return k.ahead(ctx.subject, -1);
+      return k.relative(ctx, (s) => k.ahead(s, -1));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && k.anchors(ctx).some((o) => k.ahead(o, -1)[0] === u);
+    },
+  },
+  // 攻击范围包括自身所在的格子，这里不算自身
+  alliesInRange: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => k.ownOps(ctx.ps).filter((u) => u !== s && k.inRange(s, u)));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o !== u && k.inRange(o, u));
     },
   },
   target: {
     pick(ctx, k) {
       return ctx.target && k.alive(ctx.target) ? [ctx.target] : [];
-    },
-    match(u) {
-      return u.side === 'enemy';
     },
   },
   source: {
@@ -120,12 +138,10 @@ export const BATTLE_WHO = {
   },
   enemiesInRange: {
     pick(ctx, k) {
-      const s = ctx.subject;
-      if (!s || !s.rangeKeySet) return [];
-      return k.battle.aliveEnemies().filter((e) => s.rangeKeySet.has(Math.round(e.y) * 21 + Math.round(e.x)));
+      return k.relative(ctx, (s) => k.battle.aliveEnemies().filter((e) => k.inRange(s, e)));
     },
-    match(u) {
-      return u.side === 'enemy';
+    anchor(e, ctx, k) {
+      return k.anchors(ctx).find((o) => k.inRange(o, e)) || null;
     },
   },
   enemiesAround: {
@@ -134,8 +150,8 @@ export const BATTLE_WHO = {
       if (!at) return [];
       return k.battle.enemiesInRadius ? k.battle.enemiesInRadius(at.x, at.y, 1.5) : [];
     },
-    match(u) {
-      return u.side === 'enemy';
+    anchor(e, ctx, k) {
+      return k.anchors(ctx).find((o) => k.tileDist(o, e, 8) <= 1) || null;
     },
   },
   summons: {

@@ -14,7 +14,7 @@ import { normalizeRule, sideOf } from './ir.js';
 import { CONDITIONS, ACTIONS, WHO } from './vocab.js';
 import { cleanText } from './parse/text.js';
 import { TIER_HEAD, TAGS } from './parse/heads.js';
-import { NOTES, BENCH_TAIL, OPENERS, ONCE_PER_ROUND, BATTLE_EVENTS } from './parse/clauses.js';
+import { NOTES, BENCH_TAIL, OPENERS, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
 import { actions } from './parse/actions.js';
 
 export { cleanText };
@@ -107,7 +107,7 @@ function sentence(s0, head, ctx) {
   } else if (when === 'battle') when = null; // “战斗中”+ 属性：常驻
 
   // ---- 动作 ----
-  const side = !when || BATTLE_EVENTS.has(when.t) ? 'battle' : 'prep';
+  const side = !when || isBattleEvent(when.t) ? 'battle' : 'prep';
   if (/^立刻复活[！!]?$/.test(s) && side === 'battle') s = '立刻复活';
   // “每回合至多叠加N层”：战斗中为该效果每场战斗的上限（一回合一场战斗）；每回合一次的备战时机为数值上限
   if (notes.roundCap) {

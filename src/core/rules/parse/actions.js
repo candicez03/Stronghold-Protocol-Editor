@@ -8,7 +8,7 @@
 //   side 'battle' | 'prep'；bond(名字) / bonds(名字列表) → 盟约 id（找不到为 null）；
 //   value(n) → 数值表达式（带上句首的“每有…”和句尾的上限）；notes 句尾的括号；ctx 解析上下文
 
-import { re, int, namesIn, BONDS } from './text.js';
+import { re, int, namesIn, BONDS, STATUS, statusOf } from './text.js';
 
 const STAT = { 攻击力: 'atkPct', 生命值: 'hpPct', 生命上限: 'hpPct', 防御力: 'defPct' };
 const buff = (who, stat, value) => ({ t: 'buff', who, stat, value, dur: 'battle' });
@@ -72,6 +72,7 @@ const ACTIONS = [
   { re: re('^获得{N}次免费刷新$'), build: (m, { value }) => [{ t: 'freeRefresh', value: value(int(m[1])) }] },
   { re: re('^获得(?:一次)?{N}资金$'), build: (m, { value }) => [{ t: 'funds', value: value(int(m[1])) }] },
   { re: /^立刻复活$/, build: () => [{ t: 'revive', who: 'self' }] },
+  { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
   {
     re: re('^(?:使)?(自身|身前一格(?:的)?干员|身后一格(?:的)?干员)(?:回复|获得){N}点(?:技力|sp)$'),
     side: 'battle',

@@ -1,6 +1,6 @@
 // AI 兜底：规则解析无法识别的说明行，交给 AI 翻译为积木（规则 IR）。
 // 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
-import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide, MANY_MAX } from './vocab.js';
+import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide, MANY_MAX, GRANT } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });
@@ -55,6 +55,7 @@ export function blocksDoc() {
 每条效果可选：
 - \`tier\`：写在盟约里时属于第几档（1 起）。
 - \`limit\`：\`{ "perBattle": 次数, "perRound": 次数, "cooldown": 秒, "every": N }\`，限制触发次数。\`every\` 为每 N 次触发才生效一次（例如“每消耗7发弹药时”写为“每消耗1发弹药时” + \`"every": 7\`）。
+- \`grant\`：\`{ "who": 对象, "whoBond": [...] }\`，只用于战斗中的效果：把这条效果授予其他干员，他们作为效果里的“本干员”（\`self\`）。对象只能是 ${GRANT.who.map((k) => `\`${k}\``).join('、')}。例如“<战斗开始时>使身前一格干员获得特质“开启技能时使已激活【精准】层数+1”（每场战斗至多10层）”写为“开启技能时（\`self\`）使【精准】层数+1，上限10” + \`"grant": { "who": "front" }\`。
 
 ### 当…时（\`when.t\`）
 ${blockLines(TRIGGERS)}

@@ -134,6 +134,17 @@ export const BATTLE_WHO = {
       return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o !== u && k.inRange(o, u));
     },
   },
+  rowEnd: {
+    // 同一行最靠右的一名干员：镜像的一方（ps.mirror）棋盘左右相反，取最左边
+    pick(ctx, k) {
+      const dir = ctx.ps.mirror ? -1 : 1;
+      return k.relative(ctx, (s) => {
+        let best = null;
+        for (const u of k.ownOps(ctx.ps)) if (u.tileR === s.tileR && (!best || (u.tileC - best.tileC) * dir > 0)) best = u;
+        return best ? [best] : [];
+      });
+    },
+  },
   target: {
     pick(ctx, k) {
       return ctx.target && k.alive(ctx.target) ? [ctx.target] : [];

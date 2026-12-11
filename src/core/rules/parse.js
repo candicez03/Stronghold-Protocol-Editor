@@ -6,14 +6,15 @@
 //   句尾    （无需激活盟约）（至多N层）这类括号（parse/clauses.js：NOTES）
 //   句首    “若…，”“每有…，”“开启技能时，”（parse/clauses.js：OPENERS）
 //   主体    一个或多个动作，用“、”“，”分隔（parse/actions.js）
+// 授予特质的一整行（parse/heads.js：GRANT_LINE）：引号里的特质按一行读，再交给授予的对象。
 // 用“；”分隔的几句各成一条效果。盟约名、装备名按名字查找 id（由 ctx 提供），查找不到也视为无法识别。
 //
 // 覆盖率见 scripts/rule-coverage.mjs（读取本机的原版，只在本机运行，不进入仓库）。
 
 import { normalizeRule, sideOf } from './ir.js';
 import { CONDITIONS, ACTIONS, WHO } from './vocab.js';
-import { cleanText } from './parse/text.js';
-import { TIER_HEAD, TAGS } from './parse/heads.js';
+import { cleanText, whoOf } from './parse/text.js';
+import { TIER_HEAD, TAGS, TIMING, GRANT_LINE } from './parse/heads.js';
 import { NOTES, BENCH_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
 import { actions } from './parse/actions.js';
 
@@ -58,6 +59,8 @@ export function parseLine(raw, ctx) {
     if (!st.head.tier) return null;
     s = s.slice(tierHead[0].length);
   }
+  const grant = GRANT_LINE.exec(s);
+  if (grant) return granted(grant, st.head.tier, ctx);
   for (let m; (m = /^<([^<>]+)>/.exec(s)); s = s.slice(m[0].length)) {
     const tag = TAGS.find((x) => x.re.test(m[1]));
     if (!tag || !tag.apply(tag.re.exec(m[1]), st, ctx)) return null;
@@ -77,6 +80,23 @@ export function parseLine(raw, ctx) {
     }
   }
   return out.length ? out : null;
+}
+
+/**
+ * 授予特质的一行：引号里的特质按一行读（没有 <时机> 时视为战斗中；“<开启技能时>”这类不是官方时机标签的读作句首的“开启技能时，”），
+ * 每条效果都交给授予的对象。
+ * 引号里只能是战斗中的效果，授予的对象按盟约筛选时盟约名要能找到。
+ */
+function granted(m, tier, ctx) {
+  const { who, bondNames } = whoOf(m, 1);
+  const whoBond = bondNames.map((n) => (ctx.thisBond && n === ctx.thisBond ? 'this' : ctx.bondByName(n)));
+  if (!whoBond.every(Boolean)) return null;
+  const inner = (m[5] + m[6]).replace(/^<([^<>]+)>/, (all, t) => (TIMING[t] ? all : `<战斗中>${t}，`));
+  const sub = { ...ctx, attach: 'trait' };
+  const rules = parseLine(inner, sub) ?? (inner.startsWith('<') ? null : parseLine(`<战斗中>${inner}`, sub));
+  if (!rules || !rules.length) return null;
+  const out = rules.map((r) => normalizeRule({ ...r, ...(tier ? { tier } : {}), grant: { who, whoBond } }));
+  return out.every((r) => r?.grant && r.grant.who === who && (r.grant.whoBond?.length ?? 0) === whoBond.length) ? out : null;
 }
 
 /** 一句 → 一条规则。 */

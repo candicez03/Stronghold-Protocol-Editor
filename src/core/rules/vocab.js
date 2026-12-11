@@ -86,6 +86,7 @@ export const WHO = Object.freeze({
   selfFront: { label: '自身和身前一格的干员', side: 'battle', byBond: '自身和身前一格的{bond}干员' },
   selfBehind: { label: '自身和身后一格的干员', side: 'battle', byBond: '自身和身后一格的{bond}干员' },
   selfAround4: { label: '自身和周围4格的干员', side: 'battle', byBond: '自身和周围4格的{bond}干员' },
+  rowEnd: { label: '同一行最右边的干员', side: 'battle', byBond: '同一行最右边的{bond}干员', hint: '规则主人所在的一行中最靠右的一名干员（以本方棋盘的方向为准）；作为动作的对象时看触发者所在的一行' },
   alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', byBond: '攻击范围内的{bond}干员', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
   source: { label: '伤害来源', side: 'battle' },
@@ -96,6 +97,16 @@ export const WHO = Object.freeze({
   unitsAround8: { label: '周围8格的敌人和干员', side: 'battle', subject: 'both', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   summons: { label: '召唤物', side: 'battle', subject: 'ally', param: 'token' },
   bench: { label: '整备区的干员', side: 'prep' },
+});
+
+/**
+ * 授予特质：战斗中的一条效果可以交给其他干员，由他们作为效果里的“本干员”（官方的“使身前一格干员获得特质“…””）。
+ * 规则的 grant 为 { who, whoBond? }，who 只能是这里列出的对象；以规则原本的主人为准选出，战斗中随站位实时变化。
+ */
+export const GRANT = Object.freeze({
+  text: '使{who}获得这条特质',
+  who: Object.freeze(['front', 'behind', 'selfFront', 'selfBehind', 'selfAround4', 'around4', 'around8', 'rowEnd', 'alliesInRange', 'allies', 'members', 'ground', 'ranged', 'elite']),
+  def: 'front',
 });
 
 /** 敌人的种类（原版敌人数据的 tags）。 */

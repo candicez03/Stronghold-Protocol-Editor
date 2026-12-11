@@ -137,6 +137,46 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
   }
 });
 
+test('新建向导：确认计划时把成员换到商店或自选，开始后整个工程同步换边', { skip }, async () => {
+  const t = await open('wizard-switch', { gameDir: rosterGame('game-wizard-switch') });
+  const { page } = t;
+  try {
+    await page.getByPlaceholder('我的插件').fill('向导换边');
+    await page.getByRole('button', { name: '新建工程' }).click();
+    const wizard = page.getByRole('dialog', { name: '新建向导' });
+    await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%');
+    await wizard.getByRole('button', { name: '生成计划' }).click();
+    await wizard.getByRole('heading', { name: '确认计划' }).waitFor();
+    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约' });
+    const shopRow = bond.locator('.field', { hasText: '商店干员（' });
+    const diyRow = bond.locator('.field', { hasText: '自选干员（' });
+    await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
+    // “甲”没有自选资料：按钮不可用
+    assert.equal(await shopRow.getByRole('button', { name: '把甲换成自选干员' }).isDisabled(), true);
+    await diyRow.getByRole('button', { name: '把丙换成商店干员' }).click();
+    await shopRow.locator('.chip', { hasText: '丙' }).waitFor();
+    assert.equal(await diyRow.locator('.chip', { hasText: '丙' }).count(), 0);
+    await wizard.getByText('换边：丙换成商店干员').waitFor();
+    // 换回原来的一边：不再记录
+    await shopRow.getByRole('button', { name: '把丙换成自选干员' }).click();
+    await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
+    assert.equal(await wizard.getByText(/^换边：/).count(), 0);
+    await diyRow.getByRole('button', { name: '把丙换成商店干员' }).click();
+    // 开始前工程不变
+    assert.deepEqual((await t.api('GET', 'roster')).changes, []);
+    await wizard.getByRole('button', { name: /^开始/ }).click();
+    await wizard.waitFor({ state: 'hidden' });
+    const roster = await t.api('GET', 'roster');
+    assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_c', true]]);
+    const list = await t.api('GET', 'list?kind=bond');
+    const made = await t.api('GET', `newbond?key=${list.rows.find((r) => r.id.startsWith('new:')).id.slice(4)}`);
+    assert.ok(made.bond.members.includes('char_c') && !made.bond.diyMembers.includes('char_c'));
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('积木搜索：按文字和近义词查找，跨类别显示，点击即可添加；清空后恢复按类别浏览', { skip }, async () => {
   const t = await open('block-search');
   const { page } = t;

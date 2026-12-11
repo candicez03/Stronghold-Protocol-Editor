@@ -61,7 +61,7 @@ test('效果目录：商店干员能用官方时机，自选干员只能用自�
   }
 });
 
-test('描述沿用官方写法（原版从描述里读「需不需要已激活」），数字带高亮', () => {
+test('描述沿用官方写法（原版从描述里读“需不需要已激活”），数字带高亮', () => {
   const c = ctx();
   const fin = { ...newTraitEffect('prepEnd.bond', [], { bond: 'lateranoShip' }) };
   assert.deepEqual(fin.normal, { count: 4 });

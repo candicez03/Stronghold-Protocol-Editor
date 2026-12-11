@@ -166,7 +166,7 @@ test('buildBonds：去掉 6 人档（人数改成 64）、重写说明、脚本�
   assert.equal(b.ops.filter((o) => o.id === 'lateranoShip').length, 0);
 });
 
-test('官方盟约加「成员属性提升」：特性挂在官方成员身上，用盟约的档位判断', () => {
+test('官方盟约加“成员属性提升”：特性挂在官方成员身上，用盟约的档位判断', () => {
   const p = setAddon(newProject({ id: 'p', name: 't', pluginId: 'my-plugin', gameVersion: 'v' }), 'lateranoShip', {
     effects: [{ tier: 1, kind: 'stat', stat: 'atkPct', value: 0.1 }],
   });

@@ -200,7 +200,7 @@ test('召唤物和寒风', run, async () => {
   }
 });
 
-test('官方盟约的新效果：拉特兰 6 人档换成两架「信仰和面机」（技能、填充弹药、攻击力叠加），在原版的战斗引擎里实际跑一场', { skip, timeout: 300_000 }, async () => {
+test('官方盟约的新效果：拉特兰 6 人档换成两架“信仰和面机”（技能、填充弹药、攻击力叠加），在原版的战斗引擎里实际跑一场', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
   // 原版的 `tools/plugin.mjs test` 用根目录 data/ 的游戏版本运行战斗（第二期，有拉特兰）
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 测试关卡。dev 的 PR 检查一通过就自动合并（见 CONTRIBUTING.md「自动合并」），所以测试本身要拦得住：
+// 测试关卡。dev 的 PR 检查一通过就自动合并（见 CONTRIBUTING.md 的“自动合并”），所以测试本身要拦得住：
 //
 //   node scripts/test-guard.mjs run [--coverage]   跑全部测试。一个都不许失败；不许跳过（外部服务偶尔不给的除外）；
 //                                                   --coverage 时覆盖率不许低于下限（COVERAGE）
@@ -65,7 +65,7 @@ export function checkDiff({ changed, baseTitles, headTitles, addedTestLines, bas
   if (removed.length) {
     const list = removed.map((t) => `  - ${t}`).join('\n');
     if (has(LABELS.remove)) notes.push(`维护者同意删掉 / 改名这些测试：\n${list}`);
-    else problems.push(`这些测试不见了（删掉或改了标题）：\n${list}\n确实要删的话，请维护者加上标签「${LABELS.remove}」。`);
+    else problems.push(`这些测试不见了（删掉或改了标题）：\n${list}\n确实要删的话，请维护者加上标签“${LABELS.remove}”。`);
   }
   // 新加的 .only / 跳过
   for (const { file, line } of addedTestLines) {
@@ -73,7 +73,7 @@ export function checkDiff({ changed, baseTitles, headTitles, addedTestLines, bas
       if (!s.re.test(line)) continue;
       if (s.always) problems.push(`${file} 新加了 ${s.why}：${line.trim()}`);
       else if (has(LABELS.remove)) notes.push(`维护者同意的跳过：${file}：${line.trim()}`);
-      else problems.push(`${file} 新加了 ${s.why}：${line.trim()}\n跳过的测试在 CI 里会算失败；确实要跳过，请维护者加上标签「${LABELS.remove}」。`);
+      else problems.push(`${file} 新加了 ${s.why}：${line.trim()}\n跳过的测试在 CI 里会算失败；确实要跳过，请维护者加上标签“${LABELS.remove}”。`);
     }
   }
   // 测试规则本身
@@ -82,7 +82,7 @@ export function checkDiff({ changed, baseTitles, headTitles, addedTestLines, bas
   if (touched.length) {
     const list = touched.map((f) => `  - ${f}`).join('\n');
     if (has(LABELS.rules)) notes.push(`维护者同意改测试规则：\n${list}`);
-    else problems.push(`改到了测试规则本身：\n${list}\n这类改动要维护者看过：请维护者加上标签「${LABELS.rules}」。`);
+    else problems.push(`改到了测试规则本身：\n${list}\n这类改动要维护者看过：请维护者加上标签“${LABELS.rules}”。`);
   }
   return { problems, notes };
 }

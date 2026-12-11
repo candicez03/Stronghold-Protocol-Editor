@@ -1,15 +1,15 @@
 // 官方说明 → 积木（规则解析）。浏览器和服务器共用，纯函数。
 //
-// 一行说明要么整行认出来，要么整行留给 AI（parseText 的 rest）：只认一半的积木会让人以为效果就是这样，比认不出来更糟。
-// 认法是一组句式：开头的 <时机> / <在场N名…干员> / <每叠加N层> 标签，句首的“若…，”“每有…，”“开启技能时，”，
-// 句尾的（无需激活盟约）（至多N层）这类括号，中间是一个或几个动作（用“、”“，”隔开）。用“；”隔开的几句各成一条效果。
-// 盟约名、装备名按名字找 id（ctx 给），找不到也算认不出来。
+// 一行说明要么整行识别，要么整行交给 AI（parseText 的 rest）：只识别一半的积木会让人误以为效果就是如此，比无法识别更糟。
+// 识别方式是一组句式：开头的 <时机> / <在场N名…干员> / <每叠加N层> 标签，句首的“若…，”“每有…，”“开启技能时，”，
+// 句尾的（无需激活盟约）（至多N层）这类括号，中间是一个或多个动作（用“、”“，”分隔）。用“；”分隔的几句各成一条效果。
+// 盟约名、装备名按名字查找 id（由 ctx 提供），查找不到也视为无法识别。
 //
-// 覆盖率见 scripts/rule-coverage.mjs（读电脑上的原版，只在本机跑，不进仓库）。
+// 覆盖率见 scripts/rule-coverage.mjs（读取本机的原版，只在本机运行，不进入仓库）。
 
 import { normalizeRule } from './ir.js';
 
-/** <时机> 标签 → 触发。'battle' 是“战斗中”，要看后面的句子。 */
+/** <时机> 标签 → 触发。'battle' 为“战斗中”，需要结合后面的句子判断。 */
 const TIMING = {
   获得时: { t: 'gain', who: 'self' },
   售出时: { t: 'sold', who: 'self' },
@@ -22,7 +22,7 @@ const TIMING = {
   战斗中: 'battle',
 };
 
-/** 一回合只触发一次的备战时机：“每回合至多叠加N层”就是数值的上限。 */
+/** 每回合只触发一次的备战时机：“每回合至多叠加N层”即数值的上限。 */
 const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'battleEnd', 'income']);
 
 const NUM_CN = { 一: 1, 两: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6 };
@@ -46,28 +46,37 @@ const BONDS = '((?:【[^】]+】(?:和|、)?)+)';
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
  *   tierOf?: (count: number) => number | null, thisBond?: string | null }} ParseCtx
- *   tierOf：盟约的“在场N名”→ 第几档；thisBond：正在解析的盟约自己的名字（它的层数写成本盟约）
+ *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）
  */
 
 /**
- * 一行说明 → 规则（“；”隔开的几句各一条）。
+ * 一行说明 → 规则（以“；”分隔的每句各一条）。
  * @param {string} raw
  * @param {ParseCtx} ctx
- * @returns {any[] | null} 认不出来返回 null
+ * @returns {any[] | null} 无法识别时返回 null
  */
 export function parseLine(raw, ctx) {
   let s = cleanText(raw);
   if (ctx.attach === 'band') {
-    // 策略说明里只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
+    // 策略说明中只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
     s = s.replace(/^【[^】]+】/, '');
     if (!s || /体验可能不完整$/.test(s)) return [];
-    // 策略里的名字写成 <炎>：换成 【炎】，装备名留着 <> 给后面找
+    // 策略中的名字写为 <炎>：替换为 【炎】，装备名保留 <> 供后续查找
     s = s.replace(/<([^<>]+)>干员/g, '【$1】干员');
   }
   if (!s) return null;
 
+  // 作者的写法“3人：…”“6 人时：…”：与官方的“<在场N名…干员>”相同，表示该档的效果
+  let tier = null;
+  const tierHead = /^(\d{1,3})\s*(?:人|名)(?:档|时)?\s*[：:]\s*/.exec(s);
+  if (tierHead) {
+    tier = ctx.tierOf?.(Number(tierHead[1])) ?? null;
+    if (!tier) return null;
+    s = s.slice(tierHead[0].length);
+  }
+
   // ---- 开头的标签：整行共用 ----
-  const head = { when: null, tier: null, conds: [] };
+  const head = { when: null, tier, conds: [] };
   for (let m; (m = /^<([^<>]+)>/.exec(s)); s = s.slice(m[0].length)) {
     const tag = m[1];
     let t;
@@ -120,7 +129,7 @@ function sentence(s0, head, ctx) {
   }
   s = s.replace(/，此干员在整备区时?也(?:有效|生效)$/, () => ((notes.bench = true), ''));
 
-  // ---- 句首：条件、“每有…”、战斗里的时机 ----
+  // ---- 句首：条件、“每有…”、战斗中的时机 ----
   let per = null;
   let event = null;
   let limit = null;
@@ -144,6 +153,7 @@ function sentence(s0, head, ctx) {
       take(/^首次开启技能时，?/, () => ((event = { t: 'skillStart', who: 'self' }), conds.push({ t: 'first', per: 'battle' }))) ||
       take(/^(?:每次)?开启技能时，?/, () => (event = { t: 'skillStart', who: 'self' })) ||
       take(/^部署时，?/, () => (event = { t: 'deploy', who: 'self' })) ||
+      take(/^战斗开始时，?/, () => (event = { t: 'battleStart' })) ||
       take(/^自身被击倒时，?/, () => (event = { t: 'death', who: 'self' })) ||
       take(/^首次击倒敌人时，?/, () => ((event = { t: 'kill', who: 'self' }), conds.push({ t: 'first', per: 'battle' }))) ||
       take(/^每击倒一名敌人，?/, () => (event = { t: 'kill', who: 'self' })) ||
@@ -163,7 +173,7 @@ function sentence(s0, head, ctx) {
   // ---- 动作 ----
   const side = !when ? 'battle' : ['battleStart', 'deploy', 'skillStart', 'death', 'kill', 'enemyStatus'].includes(when.t) ? 'battle' : 'prep';
   if (/^立刻复活[！!]?$/.test(s) && side === 'battle') s = '立刻复活';
-  // “每回合至多叠加N层”：战斗里是这条效果每场战斗的上限（一回合一场战斗）；一回合一次的备战时机是数值上限
+  // “每回合至多叠加N层”：战斗中为该效果每场战斗的上限（一回合一场战斗）；每回合一次的备战时机为数值上限
   if (notes.roundCap) {
     if (side === 'battle') notes.battleCap = notes.roundCap;
     else if (when && ONCE_PER_ROUND.has(when.t) && !notes.max) notes.max = notes.roundCap;
@@ -177,7 +187,7 @@ function sentence(s0, head, ctx) {
   const steps = actions(s, { side, bond, bonds, value, notes, ctx, per });
   if (!steps) return null;
   if (notes.bench) conds.push({ t: 'inBench' });
-  // 没有时机的：战斗里常驻（属性）或者价格（看成获得时就改好）
+  // 没有时机的：战斗中常驻（属性）或价格（视为获得时即已修改）
   if (!when) when = steps.every((x) => x.t === 'price' || x.t === 'sellPrice') ? { t: 'gain', who: 'self' } : { t: 'always' };
   const rule = normalizeRule({ id: 'r1', when, if: conds, do: steps, ...(head.tier ? { tier: head.tier } : {}), ...(limit ? { limit } : {}) });
   return rule && rule.do.length === steps.length && rule.if.length === conds.length ? rule : null;
@@ -197,10 +207,10 @@ function statSteps(s, who, value) {
   return null;
 }
 
-/** 句子主体 → 动作。认不出来返回 null。 */
+/** 句子主体 → 动作。无法识别时返回 null。 */
 function actions(s, { side, bond, bonds, value, notes, ctx }) {
   let m;
-  // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这几个已激活盟约的层数加
+  // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
   if ((m = re(`^${BONDS}(?:盟约)?每叠加(\\d+)层，本干员(.+)$`).exec(s)) && side === 'battle') {
     const ids = bonds(namesIn(m[1]));
     if (!ids) return null;
@@ -217,6 +227,14 @@ function actions(s, { side, bond, bonds, value, notes, ctx }) {
   if ((m = /^所有干员(.+)$/.exec(s))) {
     const got = statSteps(m[1], 'allies', (n) => ({ n }));
     if (got) return got;
+  }
+  // 盟约中的写法：“所有成员”“本盟约干员”“【本盟约名】干员”指本盟约的干员
+  if (ctx.attach === 'bond' || ctx.attach === 'addon') {
+    const own = /^(?:所有|全体)?(?:成员|盟约成员|本盟约干员)(.+)$/.exec(s) ?? (ctx.thisBond ? /^【([^】]+)】干员(.+)$/.exec(s) : null);
+    if (own && (own.length === 2 || own[1] === ctx.thisBond)) {
+      const got = statSteps(own[own.length - 1], 'members', (n) => ({ n }));
+      if (got) return got;
+    }
   }
   {
     const got = statSteps(s, 'self', (n) => ({ n }));
@@ -246,7 +264,7 @@ function actions(s, { side, bond, bonds, value, notes, ctx }) {
   if ((m = /^使随机一个已激活的盟约层数\+(\d+)，重复(\d+)次$/.exec(s))) {
     return Array.from({ length: Number(m[2]) }, () => ({ t: 'layers', which: 'random', value: value(Number(m[1])), needActive: 'yes' }));
   }
-  // 层数：一个或几个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）
+  // 层数：一个或多个（“【炎】层数+6、【奇迹】层数+3”“…，【奇迹】层数+3”）
   const out = [];
   for (const part of s.split(/[、，]/)) {
     const step = layerStep(part.replace(/^使/, ''), { side, bonds, value, notes });
@@ -284,7 +302,7 @@ function layerStep(s, { side, bonds, value, notes }) {
 }
 
 /**
- * 几行说明 → 规则（id 依次编号）和认不出来的行。
+ * 多行说明 → 规则（id 依次编号）和无法识别的行。
  * @param {string} text
  * @param {ParseCtx} ctx
  * @returns {{ rules: any[], rest: string[] }}
@@ -295,16 +313,16 @@ export function parseText(text, ctx) {
   for (const line of String(text ?? '').split(/\n+/).map((x) => x.trim()).filter(Boolean)) {
     const got = parseLine(line, ctx);
     if (!got) rest.push(cleanText(line));
-    // [] 是“不是效果”的行（策略名、提示），跳过
+    // [] 表示“不是效果”的行（策略名、提示），跳过
     else for (const r of got) rules.push({ ...r, id: `r${rules.length + 1}` });
   }
   return { rules, rest };
 }
 
 /**
- * 普通和精锐的同一条特质（数字不同）合成一条规则：精锐的数写进 value 的 elite / per.eliteAdd / per.eliteEvery。
- * 两边除了这些数还有别的不一样时返回 null。
- * @param {any} normal @param {any} elite 规整过的规则
+ * 普通和精锐的同一条特质（数字不同）合并为一条规则：精锐的数写入 value 的 elite / per.eliteAdd / per.eliteEvery。
+ * 两者除了这些数还有其他差异时返回 null。
+ * @param {any} normal @param {any} elite 已规整的规则
  */
 export function mergeElite(normal, elite) {
   if (!normal || !elite) return null;

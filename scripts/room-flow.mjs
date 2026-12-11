@@ -1,14 +1,14 @@
-// 代玩家跑一遍“测试房间”：编辑器做拉特兰测试用例 → 导出到原版 → 用编辑器的方式启动游戏（SP_TEST_MODE=1，沙箱脚本）
-// → 真浏览器（原版自带的 puppeteer-core 和 test/e2e/client.mjs）：进大厅、建测试房间、在房间里打开插件、干员调配换技能、
-// 开始 → 测试面板拿钱拿干员 → 拖上场（第 1 回合 3 名开第一档，第 2 回合升级调度中心、再上 3 名真干员开第二档）→ 打几回合，
-// 每回合看盟约条、召唤物、弹药、层数、资金。
+// 模拟玩家完整运行一次“测试房间”：编辑器制作拉特兰测试用例 → 导出到原版 → 以编辑器的方式启动游戏（SP_TEST_MODE=1，沙箱脚本）
+// → 真实浏览器（原版自带的 puppeteer-core 和 test/e2e/client.mjs）：进入大厅、创建测试房间、在房间中启用插件、在干员调配中更换技能、
+// 开始 → 用测试面板获取资金和干员 → 拖上场（第 1 回合 3 名开启第一档，第 2 回合升级调度中心、再上 3 名干员开启第二档）→ 运行几回合，
+// 每回合检查盟约条、召唤物、弹药、层数、资金。
 //
 //   node scripts/room-flow.mjs --game <原版目录> [v3|v2|all] [回合数|full]
-//   （full：一直打到这局结束，结算画面出来为止）
-//   （也可以用环境变量 SP_GAME_DIR 指定原版目录；要有 Chrome，原版装过开发依赖）
+//   （full：一直运行到本局结束、出现结算画面为止）
+//   （也可以用环境变量 SP_GAME_DIR 指定原版目录；需要 Chrome，原版需安装开发依赖）
 //
-// 结果写到 <系统临时目录>/sp-room-flow/（report.txt、截图、game.log）。跑完删掉导出的测试插件，不改原版的其他东西。
-// 一局开始时原版会随机禁用盟约和干员：挡住测试用例时换核心盟约组或“重刷本局”（30 秒冷却）。
+// 结果写入 <系统临时目录>/sp-room-flow/（report.txt、截图、game.log）。运行结束后删除导出的测试插件，不修改原版的其他内容。
+// 每局开始时原版会随机禁用盟约和干员：影响测试用例时更换核心盟约组或“重刷本局”（30 秒冷却）。
 // 第二期上半的“标准模拟”不载入拉特兰，脚本改选“险境模拟”。
 import fs from 'node:fs';
 import os from 'node:os';
@@ -57,8 +57,8 @@ for (const [k, v] of Object.entries(VERSIONS)) {
   const pluginId = `sp-editor-roomflow-${k}`;
   const c = lateranoCase(inst, ver.id, pluginId);
   c.project.id = pluginId;
-  // 积木写的新效果：每个官方策略“战斗开始时场上多 1 台冰淇淋机”（只在选了这个策略时生效）；
-  // 第三名拉特兰干员的特质换成积木“获得时 +5 资金”（不留官方特质，好算账）
+  // 积木写的新效果：每个官方策略“战斗开始时场上多 1 台冰淇淋机”（只在选择该策略时生效）；
+  // 第三名拉特兰干员的特质换成积木“获得时 +5 资金”（不保留官方特质，便于核对资金）
   const iceKey = c.project.summons.find((s) => s.name === '冰淇淋机').key;
   for (const band of Object.keys(inst.table(ver.id, 'bands'))) {
     c.project = setBandAddon(c.project, band, { rules: [{ id: 'ice', when: { t: 'battleStart' }, if: [], do: [{ t: 'summon', token: iceKey, count: 1, place: 'near' }] }] });
@@ -114,7 +114,7 @@ async function runCase(k, c) {
     const shot = async (n) => cl.page.screenshot({ path: path.join(OUT, `${k}-${n}.png`) });
     await sleep(4000);
     await shot('lobby');
-    // 独立模拟 → 勾测试房间 → 创建
+    // 独立模拟 → 勾选测试房间 → 创建
     if (await cl.exists('.reg-switch__opt')) {
       await cl.click('.reg-switch__opt', '个人模拟');
       await sleep(500);
@@ -125,9 +125,9 @@ async function runCase(k, c) {
     await cl.page.waitForSelector('[data-testid="create-test"] input', { timeout: 15000 });
     const checked = await cl.page.$eval('[data-testid="create-test"] input', (el) => el.checked);
     if (!checked) await cl.click('[data-testid="create-test"]');
-    // 这个模式不载入拉特兰（第二期上半“标准模拟”就是）：换一个难度
+    // 该模式不载入拉特兰（例如第二期上半的“标准模拟”）：更换难度
     const offText = () => cl.page.$eval('[data-testid="proto-off-bonds"]', (e) => e.textContent).catch(() => '');
-    // 盟约大厅的难度卡不写“未载入的盟约”，直接看这一期的数据
+    // 盟约大厅的难度卡不显示“未载入的盟约”，直接查看该版本的数据
     const cfgPath = `${GAME}/data/versions/${c.version.toLowerCase().replace('@', '-')}/config.json`;
     const cfg = fs.existsSync(cfgPath) ? JSON.parse(fs.readFileSync(cfgPath, 'utf8')) : { modes: {} };
     const offInData = (cfg.modes?.mode_single_funny?.inactiveBondIds || []).includes(c.bondId);
@@ -159,7 +159,7 @@ async function runCase(k, c) {
 
 async function window_(cl, k, c, shot) {
   const page = cl.page;
-  // 房间顶上的“原版”→ 插件面板 → 打开我们的插件
+  // 房间顶部的“原版”→ 插件面板 → 启用测试插件
   await cl.click('button, .plugtag', '原版');
   await page.waitForSelector(`li[data-plugin="${c.pluginId}"] .plugrow__switch`, { timeout: 20000 });
   await sleep(300);
@@ -175,7 +175,7 @@ async function window_(cl, k, c, shot) {
   await shot('plugins-on');
   await cl.click('button', '完成');
   await sleep(300);
-  // 干员调配：插件加进来的干员也能选技能（房间里的调配读房间的内容）
+  // 干员调配：插件加入的干员也可以选择技能（房间中的调配读取房间的内容）
   c.loadoutPick = await loadoutCheck(cl, k, c, shot).catch((e) => { log(`[${k}] ✗ 干员调配：${e.message}`); return null; });
   // 开始
   await cl.click('button, .rp-start, .proto-start, [class*="start"]', '开始模拟', { timeout: 20000 });
@@ -183,7 +183,7 @@ async function window_(cl, k, c, shot) {
   await playRounds(cl, k, c, shot);
 }
 
-/** 房间里的“干员调配”：找到测试用例的干员（有新加的就找新加的），换成另一个技能。返回 { chessId, skill }。 */
+/** 房间中的“干员调配”：找到测试用例的干员（有新加入的干员时优先），换成另一个技能。返回 { chessId, skill }。 */
 async function loadoutCheck(cl, k, c, shot) {
   const page = cl.page;
   const target = (c.added && c.added[0]) || c.pieces[0];
@@ -208,11 +208,11 @@ async function loadoutCheck(cl, k, c, shot) {
   await page.keyboard.press('Escape');
   await sleep(400);
   if (await cl.exists('[data-testid="loadout-back"]')) await cl.click('[data-testid="loadout-back"]', null, { optional: true, timeout: 2000 });
-  await sleep(1500); // 改动去抖后发给服务器
+  await sleep(1500); // 修改经去抖后发送给服务器
   return { chessId: target, skill: pick.i };
 }
 
-/** 简报、策略选择、机变：一路到第 round 回合的休整期。 */
+/** 简报、策略选择、机变：一直推进到第 round 回合的休整期。 */
 async function gotoPrep(cl, k, round, shot, c = null) {
   const t0 = Date.now();
   let lastReroll = 0;
@@ -226,7 +226,7 @@ async function gotoPrep(cl, k, round, shot, c = null) {
     if (s.phase === 'PREP' && s.round === round && !s.ready) return s;
     if (s.result || s.phase === 'RESULT') return s;
     if (s.phase === 'INFO_CHECK' && c) {
-      // 这局随机禁用的盟约、干员：挡住了测试用例就换核心盟约组，还不行就“重刷本局”（单人马上生效，30 秒冷却）
+      // 本局随机禁用的盟约和干员：影响测试用例时更换核心盟约组，仍不行时“重刷本局”（单人局立即生效，30 秒冷却）
       const pub = await cl.page.evaluate(() => { const p = globalThis.__SP__.store.get().match.public; return { off: p.disabledBonds || [], banned: p.bannedChess || [], choice: p.bondChoice || null, rev: p.setupRevision, vote: !!p.rerollVote }; });
       const needBonds = c.bondId.startsWith('bond_x_') ? [] : [c.bondId];
       const blocked = [...needBonds.filter((b) => pub.off.includes(b)), ...c.pieces.slice(0, 3).filter((p) => pub.banned.includes(p))];
@@ -268,7 +268,7 @@ async function gotoPrep(cl, k, round, shot, c = null) {
     } else if (s.phase === 'CUSTOM_CHECK') {
       await cl.click('.brief__foot button', '确认编队', { optional: true, timeout: 3000 });
     } else if (s.phase && !['PREP', 'COMBAT', 'UNITE', 'FINAL_ASSAULT', 'HIDDEN_CORE', 'RESULT', 'INFO_CHECK', 'BAND_DRAFT', 'CUSTOM_CHECK', 'SP_DRAFT'].includes(s.phase)) {
-      // 关了计时，回合结算（SETTLE）这类阶段会停住：测试面板“继续被暂停的阶段”
+      // 关闭计时后，回合结算（SETTLE）等阶段会暂停：使用测试面板的“继续被暂停的阶段”
       if (stuckPhase !== s.phase) { stuckPhase = s.phase; stuckAt = Date.now(); }
       else if (Date.now() - stuckAt > 4000) {
         await openConsole(cl);
@@ -287,9 +287,9 @@ async function gotoPrep(cl, k, round, shot, c = null) {
   throw new Error(`到不了第 ${round} 回合的休整期：${JSON.stringify(await cl.st())} ${JSON.stringify(extra)}`);
 }
 
-// ---- 休整期里的操作 ---------------------------------------------------------------------------------------------
+// ---- 休整期中的操作 ---------------------------------------------------------------------------------------------
 
-/** 盟约条：这个盟约的人数、档位、层数（store 里 match.private 的盟约）。 */
+/** 盟约条：该盟约的人数、档位、层数（store 中 match.private 的盟约）。 */
 async function bondState(cl, id) {
   return cl.page.evaluate((id) => {
     const s = globalThis.__SP__.store.get();
@@ -309,7 +309,7 @@ async function openConsole(cl) {
   await cl.page.waitForSelector('.testconsole.is-open', { timeout: 5000 });
 }
 
-/** 测试面板：选指令、填框、点执行；返回日志第一行。 */
+/** 测试面板：选择指令、填写输入框、点击执行；返回日志的第一行。 */
 async function testCmd(cl, cmd, values) {
   await openConsole(cl);
   const page = cl.page;
@@ -338,7 +338,7 @@ async function closeConsole(cl) {
   await sleep(200);
 }
 
-/** 手牌里的干员拖上场。 */
+/** 把手牌中的干员拖上场。 */
 async function deploy(cl, max) {
   await cl.hookRequests();
   let n = 0;
@@ -361,8 +361,8 @@ async function deploy(cl, max) {
   return n;
 }
 
-/** 这一回合战斗里的单位。插件有脚本时战斗在 Worker 里跑，页面上只有快照和事件：
- *  battleRunner.on('ev') 收事件，fieldMeta().units 认单位，snapshot().units 看谁还在、技能条（弹药）。 */
+/** 本回合战斗中的单位。插件带脚本时战斗在 Worker 中运行，页面上只有快照和事件：
+ *  battleRunner.on('ev') 接收事件，fieldMeta().units 识别单位，snapshot().units 查看存活单位和技能条（弹药）。 */
 async function battleLook(cl, c) {
   return cl.page.evaluate((C) => {
     const priv = globalThis.__SP__.store.get().match.private;
@@ -385,7 +385,7 @@ async function battleLook(cl, c) {
     const tok = {};
     for (const u of meta) if (alive.has(u.id) && C.tokenIds.includes(u.defId)) tok[u.defId] = (tok[u.defId] || 0) + 1;
     for (const [k, v] of Object.entries(tok)) ed.maxTok[k] = Math.max(ed.maxTok[k] || 0, v);
-    // 技能条：每名己方干员见过的最大值（弹药技能开着时是弹药量）
+    // 技能条：每名己方干员出现过的最大值（弹药技能开启时为弹药量）
     for (const [id, t] of alive) { const u = byId.get(id); if (u && u.defId && !C.tokenIds.includes(u.defId) && u.side !== 'enemy') { const k = u.defId; const m = Number(t[6]) || 0; ed.bars[k] = Math.max(ed.bars[k] || 0, m); } }
     ed.ammo ||= {};
     for (const [id, left, max] of snap.ammo || []) { const u = byId.get(id); const k = u?.defId ?? id; ed.ammo[k] = Math.max(ed.ammo[k] || 0, max, left); }
@@ -397,12 +397,12 @@ async function battleLook(cl, c) {
   }, { tokenIds: Object.values(c.tokens), loadoutPick: c.loadoutPick || null });
 }
 
-/** 这名玩家选的策略。 */
+/** 该玩家选择的策略。 */
 async function myBand(cl) {
   return cl.page.evaluate(() => { const s = globalThis.__SP__.store.get(); return s.match.public?.players?.find((p) => p.playerId === s.me.playerId)?.bandId ?? null; }).catch(() => null);
 }
 
-/** 第 3 回合起：资金补满、升级调度中心、拿两份拉特兰干员合成精锐，手里的都放上场；生命太低时用测试面板补回（会记下来）。 */
+/** 第 3 回合起：补满资金、升级调度中心、获取两份拉特兰干员合成精锐，把手牌全部放上场；生命过低时用测试面板补回（会记录）。 */
 async function strengthen(cl, k, c, round, lp0, lpTopUps) {
   const P = c.pieces;
   const st0 = await cl.st();
@@ -412,7 +412,7 @@ async function strengthen(cl, k, c, round, lp0, lpTopUps) {
   }
   await testCmd(cl, 'funds', [200]);
   if (st0.deployCap < 8) await testCmd(cl, 'level', []);
-  // 依次把场上还是普通的拉特兰干员合成精锐（同名 3 份合成）；都成精锐以后不再拿，免得手里堆满、进了临时整备区就准备不了
+  // 依次把场上仍为普通的拉特兰干员合成精锐（同名 3 份合成）；全部成为精锐后不再获取，避免手牌堆满、进入临时整备区后无法准备
   const onBoard = await cl.page.evaluate(() => (globalThis.__SP__.store.get().match.private.board || []).map((p) => p && p.id)).catch(() => []);
   const id = P.slice(0, 6).find((x) => onBoard.includes(x)) ?? null;
   const f = (await cl.st()).funds;
@@ -430,7 +430,7 @@ async function playRounds(cl, k, c, shot) {
   const fails = [];
   const allAmmo = [];
   const want = (name, ok, detail = '') => { log(`[${k}] ${ok ? '✓' : '✗'} ${name}${detail ? '：' + detail : ''}`); if (!ok) fails.push(name); };
-  await sleep(5000); // 回合开始的横幅挡住面板
+  await sleep(5000); // 回合开始的横幅遮挡面板
   await openConsole(cl);
   await shot('console');
   await cl.click('.testconsole button', '关闭计时');
@@ -441,7 +441,7 @@ async function playRounds(cl, k, c, shot) {
   log(`[${k}] 给干员 ${P[0]}：` + await testCmd(cl, 'chess', [P[0]]));
   st = await cl.st();
   want('获得时 +7 资金', st.funds - f0 === 7, `${f0} → ${st.funds}`);
-  // 盟约条只列场上有人的盟约：先放一名上场，层数才看得到
+  // 盟约条只列出场上有成员的盟约：先放一名上场，才能看到层数
   await closeConsole(cl);
   log(`[${k}] 先拖上场 ${await deploy(cl, 1)} 名`);
   await sleep(800);
@@ -475,7 +475,7 @@ async function playRounds(cl, k, c, shot) {
       log(`[${k}] 第 ${round} 回合休整期：盟约条 ${JSON.stringify(lb)?.slice(0, 200)}`);
       if (round === 2) {
         want('休整期结束时盟约层数增加', L(lb) >= L(b2) + 5, `${L(b2)} → ${L(lb)}`);
-        // 第二档要 6 名真成员上场：升级调度中心到能上 6 人，再拿 3 名拉特兰干员拖上去（不用测试面板的“额外盟约人数”）
+        // 第二档需要 6 名成员上场：升级调度中心到可上 6 人，再获取 3 名拉特兰干员拖上场（不使用测试面板的“额外盟约人数”）
         for (let i = 0; i < 8 && (await cl.st()).deployCap < 6; i++) await testCmd(cl, 'level', []);
         log(`[${k}] 升级调度中心：可上场 ${(await cl.st()).deployCap} 人`);
         if (P.length < 6) throw new Error('测试用例的拉特兰干员不到 6 名：' + P.length);
@@ -523,7 +523,7 @@ async function playRounds(cl, k, c, shot) {
       allAmmo.push(look.ammo);
     } else want(`第 ${round} 回合：看得到战斗`, false);
   }
-  // 弹药：同一名干员的弹药量随层数涨（每回合层数都在涨）
+  // 弹药：同一名干员的弹药量随层数增加（层数每回合都在增加）
   const ammoOps = [...new Set(allAmmo.flatMap((a) => Object.keys(a)))].filter((id) => !Object.values(c.tokens).includes(id));
   const series = ammoOps.map((id) => [id, allAmmo.map((a) => a[id] ?? null)]).filter(([, l]) => l.filter((x) => x != null).length >= 2);
   if (series.length) want('开技能的弹药量随层数提升', series.some(([, l]) => { const v = l.filter((x) => x != null); return v[v.length - 1] > v[0]; }), JSON.stringify(series));

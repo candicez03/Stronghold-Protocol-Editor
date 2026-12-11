@@ -1,15 +1,15 @@
-// 把工程导出成原版插件，写进原版的 plugins/<插件 id>/。
-// 只覆盖编辑器自己写过的文件夹（README.md 里有标记），绝不碰别人的插件。
+// 把工程导出为原版插件，写入原版的 plugins/<插件 id>/。
+// 只覆盖编辑器自己写过的文件夹（README.md 中有标记），不改动其他插件。
 //
-//   data/records.json   新增的记录（新盟约、照着官方做的特质）      权限 data.add
-//   data/patch.json     数值和描述的修改、盟约成员、挂特质          权限 data.patch
+//   data/records.json   新增的记录（新盟约、参照官方的特质）        权限 data.add
+//   data/patch.json     数值和描述的修改、盟约成员、挂载特质        权限 data.patch
 //   data/operators.json 成员身上的盟约效果、自定义特质效果（DSL）    权限 dsl、data.patch
 //   dsl/bonds.json      新盟约的备战效果（资金、层数、装备）        权限 dsl
 //   assets/bonds/*.png  上传的盟约图标；借用官方图标时只写引用      权限 assets.add
 //   assets/summons/*.png 上传的召唤物图片                          权限 assets.add
 //   sim/index.js        召唤物、寒风、弹药的效果和积木的战斗解释器（生成的沙箱脚本）  插件类型 script，权限 sim.code
-//   meta/index.js       积木的备战解释器（原版 DSL 和官方特质做不到的备战效果）    插件类型 script，权限 meta.code
-//   plugin.lock.json    脚本插件要有：导出后检查时由原版的打包工具写入（validate-child.mjs）
+//   meta/index.js       积木的备战解释器（原版 DSL 和官方特质无法实现的备战效果）  插件类型 script，权限 meta.code
+//   plugin.lock.json    脚本插件必需：导出后检查时由原版的打包工具写入（validate-child.mjs）
 import fs from 'node:fs';
 import path from 'node:path';
 import { toPatchOps, pluginMeta } from '../core/project.js';
@@ -31,8 +31,8 @@ export class ExportError extends Error {
 }
 
 /**
- * 别的期商店里有这名干员时，那一对棋子（加进这一期的商店时照着做）。按原版列出的版本顺序找第一个。
- * @param {import('./install.js').GameInstall} install @param {string} current 这一期
+ * 其他版本商店中有该干员时，返回那一对棋子（加入该版本商店时参照）。按原版列出的版本顺序取第一个。
+ * @param {import('./install.js').GameInstall} install @param {string} current 当前版本
  */
 export function shopSource(install, current) {
   return (charId) => {
@@ -48,9 +48,9 @@ export function shopSource(install, current) {
 }
 
 /**
- * 一名干员的自选资料（backups.units 和 diy.operators）：这一期有就用这一期的，没有再按原版列出的版本顺序找别的期。
- * 补自选资料、照着自选资料做商店棋子时用（roster.js）。
- * @param {import('./install.js').GameInstall} install @param {string} current 这一期
+ * 一名干员的自选资料（backups.units 和 diy.operators）：优先使用当前版本的，没有时按原版列出的版本顺序查找其他版本。
+ * 用于补全自选资料、参照自选资料生成商店棋子（roster.js）。
+ * @param {import('./install.js').GameInstall} install @param {string} current 当前版本
  */
 export function unitSource(install, current) {
   return (charId) => {
@@ -65,9 +65,9 @@ export function unitSource(install, current) {
 }
 
 /**
- * 放进自选、但这一期没有自选资料的干员：导出时补的自选资料用插件命名空间里的 id（原版不许插件用官方 id 新建）。
- * 编辑器里一直用官方 id，只有导出时换（aliasProject）。
- * @returns {Record<string, string>} 官方 id → 插件里的 id
+ * 放入自选、但当前版本没有自选资料的干员：导出时补全的自选资料使用插件命名空间中的 id（原版不允许插件用官方 id 新建）。
+ * 编辑器中始终使用官方 id，只在导出时替换（aliasProject）。
+ * @returns {Record<string, string>} 官方 id → 插件中的 id
  */
 export function diyAliases(project, install) {
   const r = normalizeRoster(project.roster);
@@ -80,7 +80,7 @@ export function diyAliases(project, install) {
   return out;
 }
 
-/** 工程里自选干员的引用换成插件里的 id：盟约的自选成员、加入 / 移出官方盟约的自选干员、特质。商店和自选设置不换。 */
+/** 把工程中自选干员的引用替换为插件中的 id：盟约的自选成员、加入 / 移出官方盟约的自选干员、特质。商店和自选设置不替换。 */
 export function aliasProject(project, alias) {
   if (!Object.keys(alias).length) return project;
   const to = (c) => alias[c] ?? c;
@@ -94,9 +94,9 @@ export function aliasProject(project, alias) {
 }
 
 /**
- * 补进来的自选干员（插件里的 id，char_x_ 开头）要挂特质（盟约效果、自定义特质）时：原版把 char_x_ 开头的特质记录当成
- * “插件新干员”，要一整份新干员记录。所以给它写一条最简的新干员记录（records.json，排在新盟约后面，特质跟在记录上），
- * 补的资料不再用 merge 新建，改成在记录之后用 set 整份换成照抄来的（records.json 在 patch.json 前面读）。
+ * 补入的自选干员（插件中的 id，以 char_x_ 开头）需要挂载特质（盟约效果、自定义特质）时：原版把以 char_x_ 开头的特质记录视为
+ * “插件新干员”，需要一整份新干员记录。因此为其写一条最简的新干员记录（records.json，排在新盟约之后，特质附在记录上），
+ * 补全的资料不再用 merge 新建，而是在记录之后用 set 整份替换为照抄的资料（records.json 在 patch.json 之前读取）。
  * @param {any[]} ops @param {any[]} operators traits.operators @param {Record<string, string>} alias @param {string} pluginId
  */
 function traitedAliases(ops, operators, alias, pluginId) {
@@ -136,8 +136,8 @@ function traitedAliases(ops, operators, alias, pluginId) {
 }
 
 /**
- * 这个工程看到的数据表：chess 和 backups 用上了工程的商店和自选设置（roster.js），其余是官方的。
- * alias：导出时给补出来的自选资料用的 id（diyAliases），不给就是官方 id。
+ * 该工程使用的数据表：chess 和 backups 已应用工程的商店和自选设置（roster.js），其余为官方数据。
+ * alias：导出时为补全的自选资料使用的 id（diyAliases），未提供时为官方 id。
  * @param {any} project @param {import('./install.js').GameInstall} install
  */
 export function projectTables(project, install, { alias = {} } = {}) {
@@ -151,7 +151,7 @@ export function projectTables(project, install, { alias = {} } = {}) {
 }
 
 /**
- * 生成插件的文件内容（不写盘）。
+ * 生成插件的文件内容（不写入磁盘）。
  * @param {import('../core/project.js').Project} project
  * @param {import('./install.js').GameInstall} install
  */
@@ -181,10 +181,10 @@ export function buildPlugin(project, install) {
       })
     : { battle: [], prep: [], ops: [], problems: [], warnings: [] };
   const bondKey = (p) => (p.official ? `addon|${p.bond}|${p.section}` : `newbond|${p.bond}|${p.section}`);
-  // 先改棋子的盟约（新盟约、加入官方盟约），再挂特质。
-  // 官方盟约的新效果会重写说明、改人数：同一处的数值和描述修改以它为准（它的说明已经包含了描述修改）
+  // 先修改棋子的盟约（新盟约、加入官方盟约），再挂载特质。
+  // 官方盟约的新效果会重写说明、修改人数：同一处的数值和描述修改以其为准（其说明已包含描述修改）
   const later = new Set([...bonds.ops, ...bands.ops].filter((o) => o.op === 'set').map((o) => `${o.file}|${o.id}|${JSON.stringify(o.path)}`));
-  // 商店和自选放最前面：新加的棋子要先有，后面才能给它加盟约
+  // 商店和自选放在最前：新增的棋子需要先存在，之后才能为其添加盟约
   const allOps = [...roster.ops, ...patch.ops.filter((o) => o.op !== 'set' || !later.has(`${o.file}|${o.id}|${JSON.stringify(o.path)}`)), ...bonds.ops, ...traits.ops, ...bands.ops];
   const { ops, operators, records: aliasRecords } = traitedAliases(allOps, traits.operators, alias, project.pluginId);
   const problems = [
@@ -258,7 +258,7 @@ export function buildPlugin(project, install) {
     if (Object.keys(summons.looks).length) manifest.assets.tokens = summons.looks;
     for (const [rel, b64] of Object.entries({ ...bonds.pngs, ...summons.pngs })) files[rel] = Buffer.from(b64, 'base64');
   }
-  // 特质里交给战斗解释器的规则和盟约的放在同一个脚本里
+  // 特质中交给战斗解释器的规则与盟约的规则放在同一个脚本中
   const script = (bonds.script || traits.battle?.length || bands.battle.length) ? { summons: [], winds: [], ammo: [], generic: [], ...(bonds.script ?? {}) } : null;
   if (script) script.generic = resolveTokens([...(script.generic ?? []), ...(traits.battle ?? []), ...bands.battle], project);
   if (script) {
@@ -281,8 +281,8 @@ export function buildPlugin(project, install) {
 }
 
 /**
- * 积木里的召唤物写的是工程里的 key（“召唤物”对象、“场上出现召唤物”）；交给原版的通用解释器前换成导出的记录 id，
- * 不然原版找不到这个召唤物，什么也不出。
+ * 积木中的召唤物使用工程中的 key（“召唤物”对象、“场上出现召唤物”）；交给原版的通用解释器前替换为导出的记录 id，
+ * 否则原版找不到该召唤物，不会出现任何单位。
  * @param {any[]} rules @param {{ pluginId: string, summons?: { key: string }[] }} project
  */
 export function resolveTokens(rules, project) {
@@ -297,7 +297,7 @@ export function resolveTokens(rules, project) {
 }
 
 /**
- * 召唤物的说明里“任意【X】干员”用哪个盟约名：只有一个盟约让它出场时用那个盟约的名字。
+ * 召唤物说明中“任意【X】干员”使用的盟约名：只有一个盟约使其出场时使用该盟约的名字。
  * @returns {(key: string) => string | null}
  */
 export function summonBondName(project, officialBonds) {
@@ -308,7 +308,7 @@ export function summonBondName(project, officialBonds) {
 }
 
 /**
- * 干员特质要用的官方数据（商店棋子、自选名单、装备、盟约、特质）和工程里的新盟约。
+ * 干员特质所需的官方数据（商店棋子、自选名单、装备、盟约、特质）和工程中的新盟约。
  * @param {import('../core/project.js').Project} project
  * @param {(file: string) => any} tableOf
  * @param {any} backups
@@ -329,7 +329,7 @@ export function traitContext(project, tableOf, backups = tableOf('backups'), ins
 }
 
 /**
- * 别的期的特质表（这一期没有某种官方特质时从这里借）。先找同一系列（盟约 / 条例）的，再找其他的。
+ * 其他版本的特质表（当前版本没有某种官方特质时从中借用）。先查找同一系列（盟约 / 条例），再查找其他系列。
  * @param {import('./install.js').GameInstall} install
  */
 export function otherGarrisons(install, current) {
@@ -341,11 +341,11 @@ export function otherGarrisons(install, current) {
 }
 
 /**
- * 插件的 README：是什么、谁维护、许可证、有问题找谁。
+ * 插件的 README：内容、维护者、许可证、反馈渠道。
  * @param {import('../core/project.js').Project} project
  * @param {ReturnType<typeof pluginMeta>} meta
  * @param {string} label 游戏版本的名字
- * @param {boolean} scripted 插件带脚本：原版默认不运行，要告诉拿到插件的人怎么打开
+ * @param {boolean} scripted 插件带脚本：原版默认不运行脚本，需要说明如何开启
  */
 function pluginReadme(project, meta, label, scripted) {
   const cell = (s) => String(s).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|');
@@ -404,7 +404,7 @@ function pluginReadme(project, meta, label, scripted) {
   ].join('\n');
 }
 
-/** 文件夹是不是这个工程导出的。 */
+/** 判断文件夹是否由该工程导出。 */
 export function ownedBy(dir, projectId) {
   try {
     return fs.readFileSync(path.join(dir, 'README.md'), 'utf8').includes(`${MARKER}${projectId}`);
@@ -414,14 +414,14 @@ export function ownedBy(dir, projectId) {
 }
 
 /**
- * 写进原版的 plugins/。目标文件夹被别的插件占用时报错。
+ * 写入原版的 plugins/。目标文件夹被其他插件占用时报错。
  * @param {import('../core/project.js').Project} project
  * @param {import('./install.js').GameInstall} install
  * @param {ReturnType<typeof buildPlugin>} built
  * @returns {string} 插件文件夹
  */
 export function writePlugin(project, install, built) {
-  // 原版文件夹被挪走或删掉时不要在原来的位置凭空建出一个 plugins/
+  // 原版文件夹被移动或删除时，不在原位置新建 plugins/
   if (!fs.existsSync(install.pluginsDir)) {
     throw new ExportError('EXPORT_NO_ORIGINAL', `找不到原版的 plugins 文件夹（${install.pluginsDir}）。原版是不是被挪走或删掉了？请到“切换工程”页点“换一个原版…”重新选择。`);
   }
@@ -429,7 +429,7 @@ export function writePlugin(project, install, built) {
   if (fs.existsSync(dir) && (fs.lstatSync(dir).isSymbolicLink() || !ownedBy(dir, project.id))) {
     throw new ExportError('EXPORT_OCCUPIED', `原版的 plugins/${project.pluginId} 已经是另一个插件，请在工程设置里换一个插件 id。`);
   }
-  // 先写到旁边的临时文件夹（_ 开头，原版不会当成插件），写完再换上去：中途出错时旧的插件还在
+  // 先写入旁边的临时文件夹（以 _ 开头，原版不会视为插件），写完后替换：中途出错时旧插件仍保留
   const tag = `${process.pid}-${Date.now().toString(36)}`;
   const tmp = path.join(install.pluginsDir, `_sp-editor-new-${project.pluginId}-${tag}`);
   const old = path.join(install.pluginsDir, `_sp-editor-old-${project.pluginId}-${tag}`);
@@ -466,7 +466,7 @@ export function fsReason(err) {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** 从原版里移除这个工程导出的插件。 */
+/** 从原版中移除该工程导出的插件。 */
 export function removePlugin(project, install) {
   const dir = path.join(install.pluginsDir, project.pluginId);
   if (fs.existsSync(dir) && ownedBy(dir, project.id)) fs.rmSync(dir, { recursive: true, force: true });

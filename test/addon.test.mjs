@@ -1,4 +1,4 @@
-// 官方盟约的新效果（加效果、去掉高档位、重写说明）和召唤物的技能：拉特兰 6 人档换成“信仰和面机”的测试用例。
+// 官方盟约的新效果（添加效果、去掉高档位、重写说明）和召唤物的技能：拉特兰 6 人档换成“信仰和面机”的测试用例。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -17,7 +17,7 @@ import { createEditor } from '../src/server/app.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
 
-/** 和原版第二期数据一样的拉特兰（两档，6 人档由 power_bond_char_cnt 判断）。 */
+/** 与原版第二期数据相同的拉特兰（两档，6 人档由 power_bond_char_cnt 判断）。 */
 const BB = { base_ammo_percent: 0.05, ammo_percent_per_stack: 0.015, power_bond_char_cnt: 6, atk_per_consume: 0.04, max_atk_for_consume: 2 };
 const LATERANO = {
   bondId: 'lateranoShip',
@@ -36,7 +36,7 @@ const LATERANO = {
   buffs: [{ key: 'env_gbuff_new', bb: { ...BB } }],
 };
 
-/** 朋友给的测试用例：信仰和面机 + 拉特兰 6 人档的三条新效果。 */
+/** 朋友提供的测试用例：信仰和面机 + 拉特兰 6 人档的三条新效果。 */
 const MIXER = {
   name: '信仰和面机',
   style: 'line',
@@ -95,7 +95,7 @@ test('addonTexts：留下的官方档位照抄原文（含层数参数），去�
   // 保留 6 人档：官方原文在前，新效果另起一行
   const kept = addonTexts(LATERANO, { ...a, dropTiers: [] });
   assert.equal(kept.desc.split('\n').length, 3);
-  // 自己写的说明：四处都用它
+  // 自行编写的说明：四处都使用它
   const own = addonTexts(LATERANO, { ...a, autoDesc: false, desc: '自己写的' });
   assert.deepEqual(own, { desc: '自己写的', descRaw: '自己写的', effectDesc: '自己写的', effectDescRaw: '自己写的' });
 });
@@ -133,7 +133,7 @@ test('checkAddon：去不掉的档位、没有出场的召唤物、没有技能�
   assert.match(text, /不存在的第 3 档/);
   assert.match(text, /上限小于每发的提升/);
   assert.ok(check.warnings.some((w) => /没有盟约效果让“信仰和面机”出场/.test(w.message)));
-  // 召唤物没有技能：填充用不上
+  // 召唤物没有技能：填充不适用
   const plain = { ...project, summons: [normalizeSummon({ ...project.summons[0], skill: null })] };
   const w = checkAddon(plain.bondAddons[0], { ...ctx, summons: plain.summons });
   assert.ok(w.warnings.some((x) => /没有技能/.test(x.message)));
@@ -159,7 +159,7 @@ test('buildBonds：去掉 6 人档（人数改成 64）、重写说明、脚本�
   // 上限：至多 +60% → 20 层
   const capped = setAddon(project, 'lateranoShip', { effects: [{ tier: 2, kind: 'ammoAtk', value: 0.03, cap: 0.6 }] });
   assert.equal(buildBonds(capped, tables()).script.ammo[0].atk.maxStacks, 20);
-  // 出问题的改动不进插件，问题标成官方盟约的
+  // 有问题的改动不写入插件，问题标记为官方盟约的问题
   const broken = setAddon(project, 'lateranoShip', { dropTiers: [1] });
   const b = buildBonds(broken, tables());
   assert.ok(b.problems.length && b.problems.every((p) => p.official && p.bond === 'lateranoShip'));
@@ -195,7 +195,7 @@ test('召唤物的技能：整理、说明、交给引擎的 kit、检查', () =
   assert.equal(normalizeSummonSkill({ spCost: 9999, kind: 'x', trigger: 'y' }).spCost, 200);
   assert.equal(normalizeSummonSkill(null), null);
   const s = normalizeSummon({ key: 's1', ...MIXER });
-  // 旧工程里的召唤物：普通攻击倍率 1、没有技能
+  // 旧工程中的召唤物：普通攻击倍率 1，没有技能
   const old = normalizeSummon({ key: 's1', name: 'x', style: 'melee', stats: {} });
   assert.equal(old.atkScale, 1);
   assert.equal(old.skill, null);
@@ -210,7 +210,7 @@ test('召唤物的技能：整理、说明、交给引擎的 kit、检查', () =
   assert.deepEqual(kit.skill.attack, { atkScale: 5, dmgType: 'phys' });
   assert.equal(kit.skill.pierce, true);
   assert.equal(summonKit(old).skill, null);
-  // 检查：初始技力比上限高、不自动回复、装填不够一次攻击、攻击间隔太短
+  // 检查：初始技力高于上限、不自动回复、装填不足一次攻击、攻击间隔过短
   const w = checkSummon(normalizeSummon({ ...s, skill: { ...s.skill, initSp: 60, spPerSec: 0, ammo: 3, bat: 0.01 } }), { looks: {} });
   assert.ok(w.problems.some((p) => p.section === 'skill' && /十分之一/.test(p.message)));
   for (const re of [/初始技力/, /不会自动回复/, /不足一次攻击/]) assert.ok(w.warnings.some((x) => x.section === 'skill' && re.test(x.message)), String(re));
@@ -224,7 +224,7 @@ test('buildSummons：kit、技力回复、说明里写上用它的盟约名', ()
   assert.equal(out.entries[0].value.stats.spRecovery, 1);
   assert.match(out.entries[0].value.desc, /任意【拉特兰】干员/);
   assert.equal(out.kits[id].skill.name, '打发');
-  // 旧工程（没有 atkScale、skill 字段）照样能导出
+  // 旧工程（没有 atkScale、skill 字段）照样可以导出
   const legacy = { ...project, summons: [{ key: 's9', name: '旧的', style: 'melee', stats: {}, look: null }] };
   assert.deepEqual(buildSummons(legacy, { looks: {} }).problems, []);
 });
@@ -251,7 +251,7 @@ test('spawnedSummons / summonUsers：新盟约和官方盟约都算', () => {
   assert.deepEqual(summonUsers(project, 'nope'), []);
 });
 
-// ---- 编辑器接口和导出（测试数据里的“测试盟约”改成拉特兰的样子） ----
+// ---- 编辑器接口和导出（测试数据中的“测试盟约”改成拉特兰的形式） ----
 
 let tmp;
 let game;
@@ -276,7 +276,7 @@ test('导出：官方盟约的新效果和描述修改改同一处时以新效�
   const built = buildPlugin(project, inst);
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
-  // 拿到插件的人要知道原版默认不运行脚本插件，以及怎么打开
+  // 插件的使用者需要知道原版默认不运行脚本插件，以及如何开启
   assert.match(built.files['README.md'], /## 安装/);
   assert.match(built.files['README.md'], /scripts\\start-windows-sandbox\.bat/);
   assert.match(built.files['README.md'], /scripts\/start\.sh --scripts sandbox/);
@@ -331,13 +331,13 @@ test('接口：官方盟约的新效果（读取、修改、恢复）、召唤�
     assert.equal(row.kindLabel, '官方盟约的新效果');
     assert.match(row.label, /3 个新效果 · 去掉官方 6 人效果/);
 
-    // 导出时的问题指回官方盟约
+    // 导出时的问题指向官方盟约
     await call('POST', 'bond-addon/update', { bond: 'lateranoShip', patch: { autoDesc: false, desc: ' ' } });
     const exp = await call('POST', 'export');
     assert.equal(exp.ok, false);
     assert.ok(exp.problems.some((p) => p.code === 'EDITOR_ADDON' && p.where === 'addon.lateranoShip.desc'));
 
-    // 朋友建议页：看得到改了效果的官方盟约（游戏里会显示的说明），可以对它提建议
+    // 朋友建议页：可以看到改了效果的官方盟约（游戏中显示的说明），并可以对其提交建议
     await call('POST', 'bond-addon/update', { bond: 'lateranoShip', patch: { autoDesc: true } });
     await call('POST', 'room/guests', { on: true });
     const port = await editor.room.gateway.listen('cloudflare', { host: '127.0.0.1' });

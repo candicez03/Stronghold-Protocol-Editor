@@ -1,18 +1,18 @@
 // 原子词表：一条效果 = “当…时”（触发）+“如果…”（条件）+“对谁”（对象）+“做什么”（动作）+“多少”（数值）。
-// 盟约、官方盟约的新效果、干员特质、策略都用同一套积木（浏览器和服务器共用，纯数据）。
+// 盟约、官方盟约的新效果、干员特质、策略都使用同一套积木（浏览器和服务器共用，纯数据）。
 //
-// 词表的边界（2026-12-09 定）：能表达所有官方盟约、特质、策略的效果，再加上拉特兰测试用例。
-// 每块积木写明“怎么在原版里跑”（run）：
-//   script  编辑器生成的沙箱脚本能跑（战斗里的解释器 / 备战阶段的解释器，见 run.js）
-//   dsl     原版的 DSL 就能跑（更省，导出时优先）
-//   official 只有照搬官方的那一条才能跑（官方特质、官方策略的效果；改数字可以，换到别处不行）
-// 一块积木在某个挂载点跑不了时，编辑器把它标出来，导出时报问题，不会悄悄丢掉。
+// 词表的范围（2026-12-09 确定）：能表达所有官方盟约、特质、策略的效果，以及拉特兰测试用例。
+// 每块积木注明在原版中的运行方式（run）：
+//   script  由编辑器生成的沙箱脚本运行（战斗解释器 / 备战解释器，见 run.js）
+//   dsl     原版的 DSL 即可运行（开销更小，导出时优先）
+//   official 只有照搬官方的那一条才能运行（官方特质、官方策略的效果；可以改数字，不能移到别处）
+// 一块积木在某个挂载点无法运行时，编辑器会标出，导出时报告问题，不会静默丢弃。
 //
 // 参数类型（params 的 type）：
-//   int / num / pct（百分数，存小数）/ sec（秒）/ bond（盟约 id，'this' 是本盟约）/ item / chess / token（工程里的召唤物 key）
-//   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下面 VALUE）
+//   int / num / pct（百分数，存为小数）/ sec（秒）/ bond（盟约 id，'this' 为本盟约）/ item / chess / token（工程中的召唤物 key）
+//   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下方 VALUE）
 
-/** 挂载点：效果写在哪里。 */
+/** 挂载点：效果所在的位置。 */
 export const ATTACH = Object.freeze({
   bond: { label: '新盟约的档位' },
   addon: { label: '官方盟约的档位' },
@@ -23,8 +23,8 @@ export const ATTACH = Object.freeze({
 // ---- 对象（谁） ----------------------------------------------------------------------------------------------
 
 /**
- * 对象：动作作用在谁身上，或者触发的是谁。side：battle 战斗里的单位；prep 备战阶段的棋子。
- * subject：能不能当触发者（“本盟约干员开启技能时”里的“本盟约干员”）。
+ * 对象：动作作用的对象，或者触发者。side：battle 为战斗中的单位；prep 为备战阶段的棋子。
+ * subject：能否作为触发者（“本盟约干员开启技能时”中的“本盟约干员”）。
  */
 export const WHO = Object.freeze({
   self: { label: '本干员', side: 'both', subject: true, hint: '特质的主人；盟约里是触发效果的那名干员' },
@@ -51,8 +51,8 @@ export const WHO = Object.freeze({
 // ---- 触发（当…时） ---------------------------------------------------------------------------------------------
 
 /**
- * text：积木上的字，{who} {sec} {n} {status} 换成参数。side：battle / prep。
- * who：要选触发者（默认值）。run：见文件头。
+ * text：积木上的文字，{who} {sec} {n} {status} 替换为参数。side：battle / prep。
+ * who：需要选择触发者（默认值）。run：见文件开头。
  */
 export const TRIGGERS = Object.freeze({
   // 战斗
@@ -114,7 +114,7 @@ export const CONDITIONS = Object.freeze({
 
 // ---- 动作（做什么） ---------------------------------------------------------------------------------------------
 
-/** 属性：动作“属性提升”能改的。pct：数值是百分数。 */
+/** 属性：动作“属性提升”可修改的属性。pct：数值为百分数。 */
 export const STATS = Object.freeze({
   atkPct: { label: '攻击力', pct: true, max: 10 },
   hpPct: { label: '生命值', pct: true, max: 10 },
@@ -144,7 +144,7 @@ export const STATUSES = Object.freeze({
 /** 伤害类型。 */
 export const DAMAGE = Object.freeze({ phys: '物理', arts: '法术', true: '真实', burn: '灼燃损伤', erosion: '侵蚀损伤', neural: '神经损伤', apoptosis: '凋亡损伤' });
 
-/** 持续多久。 */
+/** 持续时间。 */
 export const DURATIONS = Object.freeze({
   battle: '直到战斗结束',
   sec: '持续几秒',
@@ -152,10 +152,10 @@ export const DURATIONS = Object.freeze({
   death: '直到这名干员被击倒',
 });
 
-/** 召唤物出现在哪。 */
+/** 召唤物出现的位置。 */
 export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '地图最左侧（地图外，不占部署格，敌人无法攻击）', around: '触发者周围' });
 
-/** 盟约层数加给谁（备战）。 */
+/** 盟约层数的获得者（备战）。 */
 export const LAYER_BONDS = Object.freeze({
   this: '本盟约',
   pick: '指定的盟约',
@@ -230,7 +230,7 @@ export const ACTIONS = Object.freeze({
   extraCount: { side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
   triggerGain: { side: 'prep', text: '触发{who}的“获得时”特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
-  // 只有照搬官方才能跑的（编辑器认得，能改数字，不能挪到别处）
+  // 只有照搬官方才能运行（编辑器能识别、能改数字，不能移到别处）
   official: { side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },
 });
 
@@ -239,10 +239,10 @@ export const ACTIONS = Object.freeze({
 /**
  * 数值表达式：{ n, layer?, per?, max?, elite? }
  *   n      基础值
- *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再加 add（“受层数影响”）
- *   per    { add, what, every = 1 }：每有 every 个 what 再加 add（what：VALUE_PER 的键）
- *   max    上限（0 或不写是不限）
- *   elite  精锐时改为这个基础值（特质的“普通 / 精锐”）
+ *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再增加 add（“受层数影响”）
+ *   per    { add, what, every = 1 }：每有 every 个 what 再增加 add（what：VALUE_PER 的键）
+ *   max    上限（0 或不写表示不限）
+ *   elite  精锐时改用该基础值（特质的“普通 / 精锐”）
  * 也可以直接写数字。
  */
 export const VALUE_PER = Object.freeze({

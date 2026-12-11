@@ -1,4 +1,4 @@
-// 上传图片的编辑器：缩放、拖动、透明色，旁边是游戏里的样子。召唤物外观和盟约图标共用。
+// 上传图片的编辑器：缩放、拖动、透明色，旁边显示游戏中的效果。召唤物外观和盟约图标共用。
 import { h } from 'preact';
 import { useState, useEffect, useRef, useMemo } from 'preact/hooks';
 import htm from 'htm';
@@ -23,20 +23,20 @@ const html = htm.bind(h);
 
 /** 编辑区的边长（CSS 像素）。 */
 const STAGE = 320;
-/** 读进来的原图最大边长：更大的先缩小，去背景和拖动都不会卡。 */
+/** 读入原图的最大边长：更大的图片先缩小，避免去背景和拖动时卡顿。 */
 const MAX_SOURCE = 1024;
 const MAX_FILE = 20 * 1024 * 1024;
 const MAX_PNG = 512 * 1024;
 const TOLERANCE = 0.12;
 
-/** 游戏里召唤物菱形框的颜色（没有稀有度的召唤物是灰色）。 */
+/** 游戏中召唤物菱形框的颜色（没有稀有度的召唤物为灰色）。 */
 const SUMMON_FRAME = '#9aa5a0';
-/** 游戏里盟约图标剪影的颜色：点亮时和没点亮时。 */
+/** 游戏中盟约图标剪影的颜色：点亮时和未点亮时。 */
 const BOND_LIT = '#d1d1d1';
 const BOND_DIM = '#999999';
 
 /**
- * 读图片的像素。source：用户选的文件，或者已经存在工程里的 PNG（base64）。
+ * 读取图片的像素。source：用户选择的文件，或工程中已保存的 PNG（base64）。
  * @returns {Promise<{ w: number, h: number, px: Uint8ClampedArray }>}
  */
 async function loadPixels(source) {
@@ -71,7 +71,7 @@ function canvasOf(px, w, hh) {
   return c;
 }
 
-/** 按 view 把处理过的图画到 size 见方的画布上（输出和预览都用它）。 */
+/** 按 view 把处理后的图片绘制到边长为 size 的画布上（输出和预览共用）。 */
 function drawSquare(ctx, img, view, size) {
   const p = placement(view, img.width, img.height, size);
   ctx.imageSmoothingEnabled = true;
@@ -80,7 +80,7 @@ function drawSquare(ctx, img, view, size) {
 }
 
 /**
- * 游戏里的召唤物菱形头像（160×160 贴图），按 size 缩放画在 (x, y) 起的方块里。
+ * 游戏中的召唤物菱形头像（160×160 贴图），按 size 缩放后绘制在以 (x, y) 为起点的方块中。
  * square：输出的正方形图片（画布）。
  */
 function drawDiamond(ctx, square, x, y, size) {
@@ -129,7 +129,7 @@ function drawDiamond(ctx, square, x, y, size) {
   ctx.restore();
 }
 
-/** 盟约图标在游戏里的样子：圆盘中间 66% 的方框里画剪影。 */
+/** 盟约图标在游戏中的效果：在圆盘中央 66% 的方框中绘制剪影。 */
 function drawBondDisc(ctx, square, x, y, size, lit) {
   const r = size / 2;
   ctx.save();
@@ -153,7 +153,7 @@ function drawBondDisc(ctx, square, x, y, size, lit) {
   ctx.restore();
 }
 
-/** 棋盘格：透明的地方。 */
+/** 棋盘格：表示透明区域。 */
 function checker(ctx, size, cell = 10) {
   for (let y = 0; y < size; y += cell) {
     for (let x = 0; x < size; x += cell) {
@@ -177,7 +177,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
   const stage = useRef(null);
   const drag = useRef(null);
 
-  // 读图；自动认背景色、自动摆放
+  // 读取图片；自动识别背景色、自动摆放
   useEffect(() => {
     let alive = true;
     loadPixels(source).then(
@@ -205,7 +205,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     return { px, canvas: canvasOf(px, src.w, src.h), cutout: transparentShare(px) > 0.02 };
   }, [src, key.on, key.color, key.tolerance, key.edgeOnly]);
 
-  // 输出的正方形（预览用；“用这张”时再按同样的方法画一次）
+  // 输出的正方形（用于预览；点击“用这张”时按同样方法再绘制一次）
   const square = useMemo(() => {
     if (!keyed || !view) return null;
     const c = document.createElement('canvas');
@@ -225,7 +225,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     checker(ctx, STAGE);
     drawSquare(ctx, keyed.canvas, view, STAGE);
     if (TARGETS[target].region === 'diamond') {
-      // 菱形外面在游戏里看不到：压暗
+      // 菱形外侧在游戏中不可见：压暗显示
       const r = TARGETS.summon.reach * STAGE;
       const m = STAGE / 2;
       ctx.beginPath();
@@ -265,7 +265,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
       }
       const board = diamondBoard.current?.getContext('2d');
       if (board) {
-        // 三格宽的一小块场地：中间那格站着这个召唤物
+        // 三格宽的一小块场地：召唤物站在中间一格
         const tile = 64;
         board.fillStyle = '#2b3033';
         board.fillRect(0, 0, tile * 3, tile * 2);
@@ -363,7 +363,7 @@ export function ImageEditor({ target, source, onDone, onCancel }) {
     }
   };
 
-  // 缩放条：相对“整张图正好放进来”的百分比，对数刻度
+  // 缩放条：相对于“整张图片恰好放入”的百分比，对数刻度
   const fit = src ? Math.max(src.w, src.h) : 1;
   const zoom = view ? fit / view.side : 1;
   const bondOpaque = target === 'bond' && keyed && !keyed.cutout;

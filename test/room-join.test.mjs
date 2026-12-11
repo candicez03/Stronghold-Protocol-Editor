@@ -1,7 +1,7 @@
-// 像玩家一样进房间：用编辑器的 GameServer 启动原版，建一个测试房间，把导出的脚本插件加进去。
-// 原版加脚本插件时会在沙箱子进程里试运行脚本（server/plugins/scriptPreflight.js）；编辑器当初用 Electron 冒充 Node
-// 启动游戏时，这一步每次都超时（PLUGIN_SCRIPT_CHECK），导出时的检查却没发现。这里测的就是那一步。
-// 需要 SP_GAME_DIR（见 integration.test.mjs），没有时跳过。
+// 模拟玩家进入房间：用编辑器的 GameServer 启动原版，创建一个测试房间，加入导出的脚本插件。
+// 原版加入脚本插件时会在沙箱子进程中试运行脚本（server/plugins/scriptPreflight.js）；编辑器早期用 Electron 代替 Node
+// 启动游戏时，这一步每次都超时（PLUGIN_SCRIPT_CHECK），而导出时的检查没有发现。此处测试的就是这一步。
+// 需要 SP_GAME_DIR（见 integration.test.mjs），未设置时跳过。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,7 +32,7 @@ function freePort() {
 }
 
 /**
- * 连上游戏，建一个单人测试房间，加上插件。返回房间里生效的插件，或者原版报的错误。
+ * 连接游戏，创建一个单人测试房间并加入插件。返回房间中生效的插件，或原版报告的错误。
  * @returns {Promise<{ plugins?: any[], error?: { code: string, detail?: string } }>}
  */
 async function joinWithPlugin(port, pluginId, version) {
@@ -67,7 +67,7 @@ async function joinWithPlugin(port, pluginId, version) {
     send({ t: 'room.create', mode: 'solo', test: true, version });
     assert.ok(await until((f) => f.t === 'room.state', 15_000), '没能建房间');
     send({ t: 'room.setPlugins', plugins: [{ id: pluginId }] });
-    // 试运行最多 5 秒（原版的默认值），多等一些
+    // 试运行最长 5 秒（原版的默认值），多预留一些时间
     const out = await until((f) => {
       if (f.t === 'error') return { error: f };
       if (f.t === 'room.state' && f.content?.plugins?.some((p) => p.id === pluginId)) return { plugins: f.content.plugins };
@@ -76,7 +76,7 @@ async function joinWithPlugin(port, pluginId, version) {
     assert.ok(out, '加插件以后游戏一直没有回应');
     return out;
   } finally {
-    // 离开房间：房间关掉，插件组合才会放出来（原版同时最多 4 个）
+    // 离开房间：房间关闭后插件组合才会释放（原版同时最多 4 个）
     try {
       ws.send(JSON.stringify({ t: 'room.leave' }));
       await new Promise((r) => setTimeout(r, 300));
@@ -104,7 +104,7 @@ test('编辑器启动的游戏里，导出的脚本插件（召唤物 + 寒风�
   const dir = writePlugin(p, inst, built);
   const game = new GameServer({ port: await freePort() });
   try {
-    // 导出时的检查（含进房间时的检查）通过，并写好 plugin.lock.json
+    // 导出时的检查（含进入房间时的检查）通过，并写好 plugin.lock.json
     const checked = await validatePlugin(inst.root, dir, { version });
     assert.equal(checked.ok, true, JSON.stringify(checked.problems, null, 2));
 
@@ -145,7 +145,7 @@ test('拉特兰测试用例在每一期都能导出、通过检查、加进那�
       assert.ok(out.plugins.some((x) => x.id === project.pluginId), v.label);
       fs.rmSync(dir, { recursive: true, force: true });
     }
-    // 这份原版里两种情况都有（第一、二期有拉特兰，第三期没有）
+    // 这份原版中两种情况都有（第一、二期有拉特兰，第三期没有）
     assert.ok(seen.official > 0 && seen.created > 0, JSON.stringify(seen));
   } finally {
     await game.stop();
@@ -154,16 +154,16 @@ test('拉特兰测试用例在每一期都能导出、通过检查、加进那�
 });
 
 test('桌面版里也找得到真正的 Node（不会用 Electron 冒充）', () => {
-  // 模拟在 Electron 里：没有自带的 Node 时，要找到电脑上装的 Node（测试本身就是用它跑的）
+  // 模拟 Electron 环境：没有自带的 Node 时，需要找到本机安装的 Node（测试本身即由它运行）
   const rt = findNode({ isElectron: true, resourcesPath: '', candidates: [process.execPath], env: {} });
   assert.equal(rt.ok, true);
   assert.equal(rt.source, 'system');
   assert.equal(rt.path, process.execPath);
-  // 什么都找不到时退回 Electron，并标出来（界面会提示）
+  // 都找不到时退回 Electron，并标记出来（界面会提示）
   const none = findNode({ isElectron: true, resourcesPath: '', candidates: [path.join(GAME ?? '/', 'no-such-node')], env: {} });
   assert.equal(none.ok, false);
   assert.equal(none.source, 'electron');
-  // 版本太低的不用
+  // 不使用版本过低的 Node
   const old = findNode({ minMajor: 999, isElectron: true, resourcesPath: '', candidates: [process.execPath], env: {} });
   assert.equal(old.ok, false);
 });

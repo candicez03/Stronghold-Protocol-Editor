@@ -1,15 +1,15 @@
-// 工程：一份“和官方的差异”。改动清单就是唯一的真相，导出插件时再展开成原版的补丁操作。
+// 工程：一份“与官方的差异”。改动清单是唯一的数据来源，导出插件时再展开为原版的补丁操作。
 //
-//   数值改动  { file, id, path, value }            path 是 numericFields 给出的主路径；副本在导出时一起写
-//   描述替换  { file, id, replace: { from, to } }  把这条记录所有描述字段里的 from 换成 to
+//   数值改动  { file, id, path, value }            path 为 numericFields 给出的主路径；副本在导出时一并写入
+//   描述替换  { file, id, replace: { from, to } }  把该记录所有描述字段中的 from 替换为 to
 import { KIND_OF_TABLE } from './kinds.js';
 import { numericFields, descriptionPaths, getAt, pathKey } from './fields.js';
 import { replaceLiteral } from './desc.js';
 
-// 2：1.0.0 起效果用积木写（rules）。更早的工程不迁移，打开编辑器时挪到 projects/_old/
+// 2：1.0.0 起效果用积木编写（rules）。更早的工程不迁移，打开编辑器时移到 projects/_old/
 export const PROJECT_FORMAT = 2;
 export const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,31}$/;
-/** 插件许可证的默认值，和原版插件模板一样。作者可以在工程设置里改。 */
+/** 插件许可证的默认值，与原版插件模板一致。作者可以在工程设置中修改。 */
 export const DEFAULT_LICENSE = 'CC-BY-4.0';
 /** 原版插件清单里 homepage 的格式。 */
 export const HOMEPAGE_RE = /^https?:\/\/\S+$/;
@@ -40,7 +40,7 @@ export function changeCount(project) {
 }
 
 /**
- * 作者、许可证、反馈地址：写进导出插件的清单和 README，告诉拿到插件的人找谁、能怎么用。
+ * 作者、许可证、反馈地址：写入导出插件的清单和 README，告知插件的使用者联系方式和使用条件。
  * 旧工程没有这几项，按默认值处理。
  * @param {Project} project
  */
@@ -53,7 +53,7 @@ export function pluginMeta(project) {
 }
 
 /**
- * 把输入框里的作者拆成名单：逗号、顿号、分号或换行隔开，去掉空的和重复的。
+ * 把输入框中的作者拆分为名单：以逗号、顿号、分号或换行分隔，去掉空项和重复项。
  * @param {string | string[]} input
  */
 export function parseAuthors(input) {
@@ -67,9 +67,9 @@ export function parseAuthors(input) {
 }
 
 /**
- * 拷贝工程时的插件 id：两份导出到原版 plugins/ 里是两个文件夹，不能同名。
- * 编辑器起的 edit-xxxxxxxx 换成新工程 id 的；自己起的名字后面加 -2、-3……
- * @param {string} base 原来的插件 id @param {string} newId 新工程的 id @param {Iterable<string>} taken 别的工程已经在用的
+ * 拷贝工程时的插件 id：两份插件导出到原版 plugins/ 中是两个文件夹，不能同名。
+ * 编辑器生成的 edit-xxxxxxxx 换成新工程 id 对应的值；自定义的名字后面加 -2、-3……
+ * @param {string} base 原插件 id @param {string} newId 新工程的 id @param {Iterable<string>} taken 其他工程已使用的 id
  */
 export function freePluginId(base, newId, taken) {
   const used = new Set(taken);

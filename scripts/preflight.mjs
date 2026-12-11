@@ -1,10 +1,10 @@
-// 联机预检：在这台电脑上真开一次 Cloudflare 免注册隧道，从公网绕回来检查朋友会走的每一段路。
+// 联机预检：在本机实际开启一次 Cloudflare 免注册隧道，从公网绕回，检查朋友会经过的每一段路径。
 //
 //   node scripts/preflight.mjs --game <原版目录> [--data <数据目录>] [--keep]
 //
-// 检查：隧道拿到链接、编辑器自己的健康检查、首页和游戏代码能下载（顺便量一下速度）、
-// WebSocket 能升级、插件工作室和写操作被挡住、朋友建议页能打开并提交建议。
-// 结束后关掉隧道和游戏。默认用一个临时数据目录，不影响平时使用的工程和设置。
+// 检查：隧道获得链接、编辑器自身的健康检查、首页和游戏代码可以下载（同时测量速度）、
+// WebSocket 可以升级、插件工作室和写操作被屏蔽、朋友建议页可以打开并提交建议。
+// 结束后关闭隧道和游戏。默认使用临时数据目录，不影响日常使用的工程和设置。
 // 注意：检查期间游戏会在一个随机的公网链接上暴露一两分钟。
 import dns from 'node:dns';
 import fs from 'node:fs';
@@ -35,7 +35,7 @@ const step = (ok, name, detail = '') => {
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// trycloudflare 的新域名刚出来时，本机的 DNS 常常还没有（甚至缓存了“不存在”），和编辑器一样问公共 DNS
+// trycloudflare 的新域名刚生成时，本机 DNS 常常尚未收录（甚至缓存了“不存在”），因此与编辑器一样查询公共 DNS
 const resolver = new dns.promises.Resolver();
 resolver.setServers(['1.1.1.1', '8.8.8.8']);
 const lookup = (host, options, cb) => {
@@ -45,7 +45,7 @@ const lookup = (host, options, cb) => {
   );
 };
 
-/** 经公网发请求。返回状态码、头、正文和用时。 */
+/** 经公网发送请求。返回状态码、头、正文和用时。 */
 function request(url, { method = 'GET', headers = {}, body = null, timeoutMs = 30_000 } = {}) {
   return new Promise((resolve, reject) => {
     const t0 = Date.now();
@@ -61,7 +61,7 @@ function request(url, { method = 'GET', headers = {}, body = null, timeoutMs = 3
   });
 }
 
-/** WebSocket 升级：只看能不能拿到 101。 */
+/** WebSocket 升级：只检查能否获得 101。 */
 function upgrade(url) {
   return new Promise((resolve, reject) => {
     const req = https.request(url, {
@@ -83,7 +83,7 @@ function upgrade(url) {
   });
 }
 
-/** 原版 public/ 里一个 2–8 MB 的文件，用来量速度。 */
+/** 原版 public/ 中一个 2–8 MB 的文件，用于测量速度。 */
 function largeAsset(gameDir) {
   const root = path.join(gameDir, 'public');
   const stack = [root];
@@ -140,7 +140,7 @@ try {
   const home = await request(`${base}/`);
   step(home.status === 200 && /<html/i.test(home.body.toString()), '游戏首页', `HTTP ${home.status}，${home.ms} ms`);
 
-  // 量速度：首页引用的脚本和样式（朋友第一次进来要下的东西的一小部分）
+  // 测量速度：首页引用的脚本和样式（朋友首次进入时需要下载的内容的一小部分）
   const refs = [...home.body.toString().matchAll(/(?:src|href)="(\/[^"?#]+\.(?:js|css))"/g)].map((m) => m[1]).slice(0, 8);
   let bytes = 0;
   const t1 = Date.now();
@@ -151,7 +151,7 @@ try {
   const secs = (Date.now() - t1) / 1000;
   step(bytes > 0, '游戏代码经隧道下载', `${refs.length} 个文件 ${(bytes / 1024).toFixed(0)} KB，${secs.toFixed(1)} 秒${secs > 0 ? `（约 ${((bytes * 8) / secs / 1e6).toFixed(1)} Mbit/s）` : ''}`);
 
-  // 再拿一个几 MB 的素材量真实的上传速度：朋友第一次进房要下几十 MB，基本就看这个
+  // 再获取一个几 MB 的素材测量实际上传速度：朋友首次进房需要下载几十 MB，主要取决于此
   const big = largeAsset(path.resolve(values.game));
   if (big) {
     const r = await request(`${base}${big.url}`, { timeoutMs: 120_000 });

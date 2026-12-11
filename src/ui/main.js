@@ -20,7 +20,7 @@ import { PlanWizard, PlanPanel } from './plan.js';
 const html = htm.bind(h);
 
 // ---------------------------------------------------------------------------------------------------------------------
-// 顶层：没有原版目录 → 设置；没有工程 → 选工程；否则进编辑器
+// 顶层：没有原版目录 → 设置；没有工程 → 选择工程；否则进入编辑器
 
 function App() {
   const [state, setState] = useState(null);
@@ -40,7 +40,7 @@ function App() {
     return html`<${SetupScreen} state=${state} onDone=${done} onCancel=${state.install && !state.install.missing ? () => setChangingOriginal(false) : null} />`;
   }
   if (!state.project) return html`<${ProjectScreen} state=${state} onDone=${setState} onChangeOriginal=${() => setChangingOriginal(true)} />`;
-  // 换了工程或游戏版本：整个编辑器重新来过，各页面按新的一期重新读取
+  // 切换了工程或游戏版本：整个编辑器重新加载，各页面按新版本重新读取
   return html`<${EditorScreen} key=${`${state.project.id}|${state.project.gameVersion}`} state=${state} setState=${setState} />`;
 }
 
@@ -88,7 +88,7 @@ function SetupScreen({ state, onDone, onCancel = null }) {
 
 const mb = (n) => (n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(2)} GB` : `${(n / 1024 ** 2).toFixed(1)} MB`);
 
-/** 没装原版：下载固定版本的官方 Release，解压后直接使用。 */
+/** 未安装原版：下载固定版本的官方 Release，解压后直接使用。 */
 function DownloadOriginal({ onDone }) {
   const [meta, setMeta] = useState(null);
   const [open, setOpen] = useState(false);
@@ -111,7 +111,7 @@ function DownloadOriginal({ onDone }) {
       alive = false;
     };
   }, []);
-  // 下载中每秒刷新进度；装好以后进入下一步
+  // 下载过程中每秒刷新进度；安装完成后进入下一步
   useEffect(() => {
     if (!busy) return undefined;
     const t = setInterval(async () => {
@@ -120,7 +120,7 @@ function DownloadOriginal({ onDone }) {
         setMeta(m);
         if (m.download.state === 'done') onDone(await api.state());
       } catch {
-        /* 下一秒再试 */
+        /* 下一秒重试 */
       }
     }, 1000);
     return () => clearInterval(t);
@@ -276,7 +276,7 @@ function EditorScreen({ state, setState }) {
   const [exportResult, setExportResult] = useState(null);
   const [returnTo, setReturnTo] = useState(null); // { panel, label }
   const [listVersion, setListVersion] = useState(0);
-  const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取打开着的盟约
+  const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取当前打开的盟约
 
   const go = useCallback((target, from) => {
     setKind(target.kind);
@@ -293,7 +293,7 @@ function EditorScreen({ state, setState }) {
     setListVersion((v) => v + 1);
   };
 
-  // 向导建了盟约和召唤物：清掉列表缓存，打开待办
+  // 向导建好了盟约和召唤物：清除列表缓存，打开待办
   const planStarted = (next) => {
     resetBondOptions();
     resetSummonOptions();
@@ -310,7 +310,7 @@ function EditorScreen({ state, setState }) {
   };
   const plan = state.project.plan;
 
-  // 朋友随时可能提建议：定时看一下待处理的条数，变了才重新读取整个状态
+  // 朋友随时可能提交建议：定时检查待处理的条数，有变化时才重新读取整个状态
   const pending = state.project.pending;
   useEffect(() => {
     const check = async () => {
@@ -319,11 +319,11 @@ function EditorScreen({ state, setState }) {
         const { pending: n } = await api.pendingCount();
         if (n !== pending) setState(await api.state());
       } catch {
-        // 下次再看
+        // 下次再检查
       }
     };
     const t = setInterval(check, 8000);
-    // 切回编辑器时马上看一下，不用等下一轮
+    // 切回编辑器时立即检查，不等待下一轮
     document.addEventListener('visibilitychange', check);
     return () => {
       clearInterval(t);
@@ -495,7 +495,7 @@ function Welcome({ version }) {
 
 function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, onRoster, version }) {
   const [q, setQ] = useState('');
-  // 记下列表属于哪一类：刚切换类别时旧的列表不能再点（否则会用新类别打开旧的 id）
+  // 记录列表所属的类别：刚切换类别时，旧列表不可点击（否则会用新类别打开旧的 id）
   const [list, setList] = useState({ kind: null, rows: [] });
   const [error, setError] = useState(null);
   const loading = list.kind !== kind;
@@ -635,8 +635,8 @@ function FieldRow({ field, apply }) {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(null); // { from, to }
   const input = useRef(null);
-  // 数值在别处改了（恢复、接受提案）才同步到输入框。effect 在画面刷新后才跑：
-  // 不能在刚出现时也同步一次，否则会盖掉这一瞬间已经输入的内容。
+  // 数值在别处修改（恢复、接受提案）后才同步到输入框。effect 在画面刷新后才执行：
+  // 不能在刚出现时也同步一次，否则会覆盖此刻已输入的内容。
   const shown = useRef(field.value);
   useEffect(() => {
     if (Object.is(shown.current, field.value)) return;
@@ -714,7 +714,7 @@ function FieldRow({ field, apply }) {
     </div>`;
 }
 
-/** 描述里旧数值的写法 → 新数值的同样写法（20% → 25%，+20% → +25%，40 → 50）。 */
+/** 描述中旧数值的写法 → 新数值的相同写法（20% → 25%，+20% → +25%，40 → 50）。 */
 function suggestText(form, _official, value) {
   if (form.endsWith('%')) return `${form.startsWith('+') ? '+' : ''}${Number((value * 100).toPrecision(10))}%`;
   return String(value);
@@ -774,8 +774,8 @@ function fieldKeyOf(changeKey) {
 }
 
 /**
- * rev：工程现在的版本（每保存一次加一）。上次的检查结果是在别的版本上做的（例如点“去修改”改过了），
- * 打开时自动重新导出并检查，不显示过时的问题。
+ * rev：工程的当前版本（每保存一次加一）。上次的检查结果基于其他版本（例如点击“去修改”后做了修改）时，
+ * 打开面板会自动重新导出并检查，不显示过时的问题。
  */
 function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
   const [busy, setBusy] = useState(false);
@@ -827,24 +827,24 @@ function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
 
 const FILE_KIND = { bonds: 'bond', bands: 'band', enemies: 'enemy', items: 'item', garrisons: 'garrison', tokens: 'token' };
 
-/** 检查结果里的位置（bonds.yanShip.buffs[0].bb.atk_base）→ 可以跳转的记录。 */
+/** 检查结果中的位置（bonds.yanShip.buffs[0].bb.atk_base）→ 可跳转的记录。 */
 function targetOf(where) {
   const m = /^([a-z]+)\.([A-Za-z0-9_@-]+)(?:\.(.*))?$/.exec(String(where || ''));
   if (!m) return null;
-  // 编辑器自己检查新盟约、新召唤物：newbond.<key>.<哪一部分>、newsummon.<key>.<哪一部分>
+  // 编辑器自行检查新盟约、新召唤物：newbond.<key>.<部分>、newsummon.<key>.<部分>
   if (m[1] === 'newbond') return { kind: 'bond', id: `new:${m[2]}`, focusKey: m[3] ?? null };
   if (m[1] === 'newsummon') return { kind: 'token', id: `new:${m[2]}`, focusKey: m[3] ?? null };
-  // 干员特质、加入官方盟约：trait.<charId>.<哪一部分>、join.<盟约>.join
+  // 干员特质、加入官方盟约：trait.<charId>.<部分>、join.<盟约>.join
   if (m[1] === 'trait') return { kind: 'operator', id: m[2], focusKey: null };
   if (m[1] === 'join') return { kind: 'bond', id: m[2], focusKey: 'join' };
   // 商店和自选：roster.shop.<干员>、roster.diy.<干员>
   if (m[1] === 'roster') return { kind: 'operator', id: 'roster', focusKey: m[2] };
-  // 官方盟约的新效果：addon.<盟约>.<哪一部分>
+  // 官方盟约的新效果：addon.<盟约>.<部分>
   if (m[1] === 'addon') return { kind: 'bond', id: m[2], focusKey: m[3] === 'desc' ? 'addon-desc' : 'addon' };
   // 官方策略的新效果：band.<策略>.effects
   if (m[1] === 'band') return { kind: 'band', id: m[2], focusKey: 'band-rules' };
   if (!FILE_KIND[m[1]]) return null;
-  // 原版检查器说的新盟约记录：bond_x_<插件>_<key>
+  // 原版检查器报告的新盟约记录：bond_x_<插件>_<key>
   if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };
   if (m[1] === 'tokens' && m[2].startsWith('token_x_')) return { kind: 'token', id: `new:${m[2].split('_').pop()}`, focusKey: null };
   return { kind: FILE_KIND[m[1]], id: m[2], focusKey: null };
@@ -852,7 +852,7 @@ function targetOf(where) {
 
 // 原版游戏服务器：启动、停止、打开
 
-// 点了“启动游戏”以后，游戏一能打开就自动在浏览器里打开一次（设置里可以关掉；只记在这台电脑的这个浏览器里）
+// 点击“启动游戏”后，游戏一旦可以打开，就自动在浏览器中打开一次（可以在设置中关闭；只保存在本机的当前浏览器中）
 const AUTO_OPEN_KEY = 'sp-editor.autoOpenGame';
 function autoOpenGame() {
   try {
@@ -865,10 +865,10 @@ function setAutoOpenGame(on) {
   try {
     localStorage.setItem(AUTO_OPEN_KEY, on ? 'on' : 'off');
   } catch {
-    /* 存不了就只在这次有效 */
+    /* 无法保存时只在本次有效 */
   }
 }
-/** 等着自动打开：只有用户自己点了启动才会打开，状态刷新、别人开的游戏都不会。 */
+/** 等待自动打开：只有用户主动点击启动时才打开，状态刷新或其他途径启动的游戏都不会触发。 */
 let openWhenReady = false;
 function gameStarted(info) {
   if (info?.status === 'running' || info?.status === 'external') openGame(info);
@@ -877,13 +877,13 @@ function gameStarted(info) {
 function openGame(info) {
   openWhenReady = false;
   if (!autoOpenGame()) return;
-  // 桌面版里新窗口会交给系统浏览器（electron/main.js）
+  // 桌面版中新窗口交给系统浏览器打开（electron/main.js）
   window.open(info.url, '_blank', 'noopener');
 }
 
 function useGameInfo() {
   const [info, setInfo] = useState(null);
-  // 启动中（原版第一次准备素材可能要几分钟）每秒刷新，其余时候慢一点
+  // 启动过程中（原版首次准备素材可能需要几分钟）每秒刷新，其余时间降低频率
   const starting = info?.status === 'starting';
   useEffect(() => {
     let alive = true;
@@ -904,7 +904,7 @@ function GameControl({ onShowLog }) {
   const start = async () => {
     setBusy(true);
     try {
-      // 还没有美术和音频：先到“原版游戏”面板里决定下载还是直接开
+      // 尚无美术和音频：先在“原版游戏”面板中选择下载或直接启动
       const assets = await api.assets().catch(() => null);
       if (assets && (!assets.hasAssets || assets.task.state === 'running')) {
         onShowLog();
@@ -974,7 +974,7 @@ function GamePanel({ onClose }) {
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString() : '');
 
-/** 美术和音频：缺不缺、上次补全的结果、下载进度。 */
+/** 美术和音频：是否缺失、上次补全的结果、下载进度。 */
 function AssetsSection({ gameBusy, onStart }) {
   const [a, setA] = useState(null);
   const [error, setError] = useState(null);
@@ -988,7 +988,7 @@ function AssetsSection({ gameBusy, onStart }) {
     const t = setInterval(load, 1000);
     return () => {
       clearInterval(t);
-      // 下载结束：预览图重新读
+      // 下载结束：重新读取预览图
       artChanged();
     };
   }, [running]);
@@ -1067,7 +1067,7 @@ function SettingsPanel({ project, versions, onClose, onSaved }) {
     license: project.license ?? 'CC-BY-4.0',
     homepage: project.homepage ?? '',
   });
-  // 每一项改完就存（只发这一项）；出错时输入框保留已填写的内容，改正后再保存
+  // 每一项修改后立即保存（只发送该项）；出错时输入框保留已填写的内容，改正后再保存
   const s = useAutoSave(async (patch) => onSaved(await api.updateProject(patch)));
   const bind = (k) => ({
     value: form[k],

@@ -1,4 +1,4 @@
-// 房客页：朋友从开房链接的 /editor/ 看工程、提建议；建议进房主的“待批准”。
+// 房客页：朋友从开房链接的 /editor/ 查看工程、提交建议；建议进入房主的“待批准”。
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ before(() => {
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-/** 一个只回答 /editor 的小服务器，用来单独测 GuestDesk。 */
+/** 一个只响应 /editor 的小型服务器，用于单独测试 GuestDesk。 */
 async function deskServer(o = {}) {
   const got = [];
   let open = o.open ?? true;
@@ -110,14 +110,14 @@ test('提建议：检查称呼、内容、格式、长度和对象；同一个�
     assert.equal((await post(s.base, { name: '小明', text: 'x', target: { kind: 'file', key: 'a' } })).status, 400);
     assert.equal((await post(s.base, { name: '小明', text: 'x', target: { kind: 'bond', key: '<script>' } })).status, 400);
     assert.equal((await post(s.base, '{not json')).status, 400);
-    // 表单（别的网站能直接发的格式）不收
+    // 不接受表单（其他网站可以直接提交的格式）
     const form = await fetch(`${s.base}/editor/api/suggest`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{"name":"a","text":"b"}' });
     assert.equal(form.status, 415);
     const huge = await post(s.base, { name: '小明', text: 'x'.repeat(GUEST_LIMITS.body) });
     assert.equal(huge.status, 413);
     assert.equal((await fetch(`${s.base}/editor/api/suggest`)).status, 405);
 
-    // 每分钟 5 条：上面成功了 1 条，再 4 条成功，第 6 条被挡；别的地址不受影响
+    // 每分钟 5 条：上面已成功 1 条，再成功 4 条，第 6 条被拦截；其他地址不受影响
     for (let i = 0; i < GUEST_LIMITS.perMinute - 1; i++) assert.equal((await post(s.base, { name: '小明', text: `第 ${i} 条` })).status, 200);
     const limited = await post(s.base, { name: '小明', text: '又一条' });
     assert.equal(limited.status, 429);
@@ -210,7 +210,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     const png = fs.readFileSync(new URL('./fixtures/icon.png', import.meta.url)).toString('base64');
     await call('POST', 'newsummon/update', { key: sv.summon.key, patch: { name: '冰淇淋机', look: { png } } });
 
-    // 房主没打开时朋友看不到
+    // 房主未开启时朋友无法查看
     assert.deepEqual(await (await fetch(`${guest}/api/view`)).json(), { open: false });
     const room = await call('POST', 'room/guests', { on: true });
     assert.equal(room.guests, true);
@@ -222,7 +222,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     assert.match(v.project.bonds[0].desc, /15%/);
     assert.equal(v.project.summons[0].name, '冰淇淋机');
     assert.equal((await fetch(`http://127.0.0.1:${port}${v.project.summons[0].image}`)).status, 200);
-    // 给朋友的内容里没有插件 id、本机路径、key
+    // 提供给朋友的内容中不含插件 id、本机路径、key
     const raw = JSON.stringify(v);
     assert.doesNotMatch(raw, /edit-|pluginId|apiKey/);
     assert.equal(raw.includes(tmp), false);
@@ -246,7 +246,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     assert.equal(note.bondKey, key);
     assert.equal(rows.find((r) => r.id === r2.id).summonKey, sv.summon.key);
 
-    // 交给 AI：建议加进盟约的“用自己的话写效果”
+    // 交给 AI：建议加入盟约的“用自己的话写效果”
     await call('POST', 'ai/task', { key, text: '3人：加攻击' });
     const toAi = await call('POST', 'proposals/to-ai', { id: r1.id });
     assert.equal(toAi.bondKey, key);
@@ -255,7 +255,7 @@ test('编辑器：朋友看到工程内容、提建议进待批准；房主交�
     await call('POST', 'proposals/accept', { id: r2.id });
     const last = await call('POST', 'proposals/reject', { id: r3.id });
     assert.equal(last.state.project.pending, 0);
-    // 接受建议不会改工程内容
+    // 接受建议不会修改工程内容
     assert.equal((await call('GET', `newsummon?key=${sv.summon.key}`)).summon.name, '冰淇淋机');
 
     const st = await (await fetch(`${guest}/api/status?ids=${[r1.id, r2.id, r3.id].join(',')}`)).json();

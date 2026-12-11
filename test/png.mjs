@@ -1,4 +1,4 @@
-// 测试用的 PNG：按函数给每个像素上色，编码成 8 位 RGBA 的 PNG。只给测试用，不进编辑器。
+// 测试用的 PNG：按函数为每个像素上色，编码为 8 位 RGBA 的 PNG。仅供测试使用，不进入编辑器。
 import zlib from 'node:zlib';
 
 const CRC = new Int32Array(256).map((_, n) => {
@@ -52,7 +52,7 @@ export function makePng(w, h, color) {
   ]);
 }
 
-/** 白底上一个红色的“人形”（圆头 + 长方形身体），在 120×200 的图里偏左上：用来测去背景和自动摆放。 */
+/** 白底上一个红色的“人形”（圆头 + 长方形身体），位于 120×200 图片的左上偏中：用于测试去背景和自动摆放。 */
 export function whiteFigure() {
   return makePng(120, 200, (x, y) => {
     const head = (x - 40) ** 2 + (y - 40) ** 2 <= 18 ** 2;

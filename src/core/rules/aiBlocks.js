@@ -1,5 +1,5 @@
-// AI 兜底：规则解析认不出的说明行，交给 AI 翻译成积木（规则 IR）。
-// 给 AI 的规则背景完全由词表生成，和编辑器能拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
+// AI 兜底：规则解析无法识别的说明行，交给 AI 翻译为积木（规则 IR）。
+// 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
 import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
@@ -101,7 +101,7 @@ ${blockLines(ACTIONS, { skip: (k) => k === 'official' })}
 const cap = (s, n) => String(s ?? '').slice(0, n);
 
 /**
- * 这次的任务：要翻译的行，加上能引用的名字。
+ * 本次任务：需要翻译的行，以及可引用的名字。
  * @param {{ attach: keyof typeof ATTACH, lines: string[], thisBond?: string, thresholds?: number[],
  *   bonds?: { id: string, name: string }[], items?: { id: string, name: string }[], chess?: { id: string, name: string }[],
  *   summons?: { key: string, name: string }[] }} o
@@ -143,7 +143,7 @@ function countBlocks(r) {
 }
 
 /**
- * 检查 AI 的回答：每条规整、跑一遍编辑器的检查。词表外的积木、引用不存在的东西都算问题，那条不放上画布。
+ * 检查 AI 的回答：逐条规整并运行编辑器的检查。词表外的积木、引用不存在的内容都视为问题，该条不放上画布。
  * @param {any} data parseReply 取出的对象
  * @param {{ attach: string, lines: string[], tiers?: number, bonds?: (id: string) => boolean, items?: Record<string, any>,
  *   chess?: (id: string) => boolean, tokens?: Set<string>, diy?: boolean }} ctx

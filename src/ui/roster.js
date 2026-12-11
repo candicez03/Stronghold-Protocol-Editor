@@ -1,4 +1,4 @@
-// 商店和自选：这一期商店里卖哪些干员、自选编队能选哪些干员。每次修改立刻保存到工程里。
+// 商店和自选：该版本商店中出售哪些干员、自选编队可以选择哪些干员。每次修改立即保存到工程。
 import { h } from 'preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import htm from 'htm';
@@ -29,7 +29,7 @@ export function RosterEditor({ onChanged }) {
     try {
       const out = await api.updateRoster(patch, reset);
       setView(out.view);
-      // 盟约的成员列表要重新读
+      // 需要重新读取盟约的成员列表
       resetBondOptions();
       onChanged(out.state);
     } catch (err) {
@@ -40,7 +40,7 @@ export function RosterEditor({ onChanged }) {
   };
 
   const [notice, setNotice] = useState(null);
-  // 拖到另一边：这名干员在整个工程里换成商店或自选干员（盟约的名单一起换）
+  // 拖到另一边：该干员在整个工程中换成商店或自选干员（盟约名单一并更新）
   const switchSide = async (charId, to) => {
     setSaving(true);
     setError(null);
@@ -62,7 +62,7 @@ export function RosterEditor({ onChanged }) {
     if (d.side === 'candidate') save({ [zone]: { [d.c]: true } });
     else switchSide(d.c, zone);
   });
-  /** 能不能拖到 zone；能就是 null，不能是原因 */
+  /** 能否拖到 zone；可以时为 null，不可以时为原因 */
   const canMove = (d, zone) => {
     if (!view || zone === d.side) return null;
     if (d.side === 'candidate') {
@@ -100,7 +100,7 @@ export function RosterEditor({ onChanged }) {
     ...view.problems.filter((p) => p.side === side).map((p) => ({ ...p, level: 'problem' })),
     ...view.warnings.filter((p) => p.side === side).map((p) => ({ ...p, level: 'warning' })),
   ];
-  // 一名干员不能同时在商店和自选里：加进一边，服务器会把它从另一边去掉
+  // 一名干员不能同时在商店和自选中：加入一边时，服务器会将其从另一边移除
   const addToShop = (c) => save({ shop: { [c]: true } });
   const addToDiy = (c) => save({ diy: { [c]: true } });
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 防止游戏素材进仓库：《明日方舟》的美术、模型、音频和数据版权归鹰角及其授权方（见 NOTICE.md），
-// 编辑器只在运行时引用它们，仓库和发布包里一个都不能有。
+// 防止游戏素材进入仓库：《明日方舟》的美术、模型、音频和数据版权归鹰角及其授权方（见 NOTICE.md），
+// 编辑器只在运行时引用这些素材，仓库和发布包中不能包含任何一个。
 // 检查 git 跟踪的所有文件：官方素材格式、本地提取目录、过大的文件。
 import { statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
@@ -9,11 +9,11 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-/** 官方客户端和原版素材包里的格式：Unity AssetBundle、Spine 模型、CRI 音频和视频。 */
+/** 官方客户端和原版素材包中的格式：Unity AssetBundle、Spine 模型、CRI 音频和视频。 */
 export const BLOCKED_EXTENSIONS = ['.ab', '.skel', '.atlas', '.unity3d', '.bundle', '.acb', '.awb', '.usm'];
 /** 本地运行时和提取目录。 */
 export const BLOCKED_DIRS = ['.runtime/', '.cache/', 'assets/local/'];
-/** 单个文件的上限。编辑器自己的图标和截图都远小于这个值。 */
+/** 单个文件的大小上限。编辑器自身的图标和截图都远小于该值。 */
 export const MAX_BYTES = 3 * 1024 * 1024;
 
 /** @param {{path: string, size: number}[]} files @returns {string[]} */
@@ -37,7 +37,7 @@ function main() {
     try {
       size = statSync(path.join(ROOT, p)).size;
     } catch {
-      size = 0; // 已从工作区删除但还在索引里的文件
+      size = 0; // 已从工作区删除但仍在索引中的文件
     }
     return { path: p, size };
   });

@@ -1,6 +1,6 @@
-// 房客页：朋友打开开房链接后面加 /editor/，看房主工程里的新内容，并提建议。
-// 只读：除了提交建议，朋友改不了任何东西。建议进房主的“待批准”，由房主处理。
-// 这里只处理 /editor 开头的地址，其他地址照常交给游戏。
+// 房客页：朋友在开房链接后加上 /editor/，查看房主工程中的新内容，并提交建议。
+// 只读：除提交建议外，朋友无法修改任何内容。建议进入房主的“待批准”，由房主处理。
+// 此处只处理以 /editor 开头的地址，其他地址照常交给游戏。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -12,8 +12,8 @@ export const GUEST_LIMITS = Object.freeze({
   body: 8 * 1024, // 请求体
   perMinute: 5, // 每个地址每分钟最多几条
   perHour: 30, // 每个地址每小时最多几条
-  pending: 30, // 待处理的朋友建议最多几条，超过就先不收
-  statusIds: 50, // 一次最多查几条建议的状态
+  pending: 30, // 待处理的朋友建议上限，超过时暂不接收
+  statusIds: 50, // 一次最多查询几条建议的状态
 });
 
 const PAGE_DIR = fileURLToPath(new URL('../guest/', import.meta.url));
@@ -23,7 +23,7 @@ const FILES = {
   '/guest.css': ['guest.css', 'text/css; charset=utf-8'],
   '/icon.svg': ['icon.svg', 'image/svg+xml'],
 };
-// 页面只能连自己、只能用自己的脚本和样式；图片也只从自己这里来
+// 页面只能连接自身、只能使用自身的脚本和样式；图片也只从自身加载
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const TARGET_KINDS = new Set(['bond', 'summon', 'change', 'general']);
 const KEY_RE = /^[A-Za-z0-9_|:.@-]{1,200}$/;
@@ -36,11 +36,11 @@ export class GuestError extends Error {
   }
 }
 
-/** 去掉控制字符（保留换行），收起首尾空白，截断。 */
+/** 去掉控制字符（保留换行），去掉首尾空白，截断。 */
 export function cleanText(value, max) {
   return String(value ?? '')
     .replace(/\r\n?/g, '\n')
-    // 控制字符、零宽字符和方向控制符（故意写在正则里）
+    // 控制字符、零宽字符和方向控制符（有意写在正则中）
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0009\u000b-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
@@ -59,7 +59,7 @@ export class GuestDesk {
    *   log?: (line: string) => void,
    *   now?: () => number,
    * }} o
-   *   enabled：房主有没有打开“让朋友提建议”；view：给朋友看的工程内容（没打开工程时是 null）
+   *   enabled：房主是否开启“让朋友提建议”；view：供朋友查看的工程内容（未打开工程时为 null）
    */
   constructor({ enabled, view, suggest, statuses, image, pendingCount, log = () => {}, now = Date.now }) {
     Object.assign(this, { enabled, view, suggest, statuses, image, pendingCount, log, now });
@@ -68,7 +68,7 @@ export class GuestDesk {
   }
 
   /**
-   * 网关的额外路由。返回 true 表示已经处理。
+   * 网关的额外路由。返回 true 表示已处理。
    * @param {import('node:http').IncomingMessage} req
    * @param {import('node:http').ServerResponse} res
    * @param {string} _entrance
@@ -84,7 +84,7 @@ export class GuestDesk {
     } catch (err) {
       const status = err instanceof GuestError ? err.status : 500;
       if (status === 500) this.log(`[guest] ${err?.stack ?? err}`);
-      // 太长的建议不再往下读：回完就断开，免得对方一直传
+      // 建议过长时不再读取：回复后断开连接，避免对方持续发送
       if (status === 413 && !res.headersSent) res.setHeader('connection', 'close');
       if (!res.headersSent) sendJson(res, status, { error: status === 500 ? '房主的编辑器出错了，请稍后再试。' : err.message });
       else res.end();
@@ -128,7 +128,7 @@ export class GuestDesk {
     }
     if (sub === '/api/suggest') {
       if (method !== 'POST') throw new GuestError(405, '只能用 POST。');
-      // 只收 JSON：别的网站的表单发不过来（跨站发 JSON 要先问，这里不回答）
+      // 只接受 JSON：其他网站的表单无法提交（跨站发送 JSON 需要预检，此处不响应预检）
       if (!String(req.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) throw new GuestError(415, '格式不对。');
       if (!this.enabled()) throw new GuestError(403, '房主目前没有开放建议。');
       const body = await readBody(req, GUEST_LIMITS.body);
@@ -188,7 +188,7 @@ function readBody(req, max) {
   return new Promise((resolve, reject) => {
     const tooLong = () => new GuestError(413, `内容过长，一条建议最多 ${GUEST_LIMITS.text} 个字。`);
     if (Number(req.headers['content-length'] ?? 0) > max) {
-      req.resume(); // 丢掉，不读进内存
+      req.resume(); // 丢弃，不读入内存
       return reject(tooLong());
     }
     const chunks = [];

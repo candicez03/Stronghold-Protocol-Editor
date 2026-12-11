@@ -1,4 +1,4 @@
-// 编辑器服务：本机 HTTP 服务器，提供网页界面和 JSON 接口。桌面窗口和朋友的浏览器用的是同一套网页。
+// 编辑器服务：本机 HTTP 服务器，提供网页界面和 JSON 接口。桌面窗口和朋友的浏览器使用同一套网页。
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import os from 'node:os';
@@ -40,7 +40,7 @@ import { ruleText } from '../core/rules/ir.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-/** 编辑器的版本号（测试版安装包是 x.y.z-dev.N），反馈问题时要写。 */
+/** 编辑器的版本号（测试版安装包为 x.y.z-dev.N），反馈问题时需要注明。 */
 const EDITOR_VERSION = (() => {
   try {
     return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version ?? '?';
@@ -51,7 +51,7 @@ const EDITOR_VERSION = (() => {
 const UI_DIR = path.join(ROOT, 'src', 'ui');
 const CORE_DIR = path.join(ROOT, 'src', 'core');
 
-/** 浏览器端用到的第三方模块：URL → node_modules 里的文件。 */
+/** 浏览器端使用的第三方模块：URL → node_modules 中的文件。 */
 const VENDOR = {
   'preact.mjs': 'preact/dist/preact.mjs',
   'preact-hooks.mjs': 'preact/hooks/dist/hooks.mjs',
@@ -81,8 +81,8 @@ class HttpError extends Error {
  *   downloader?: ConstructorParameters<typeof OriginalDownloader>[0],
  *   secrets?: ConstructorParameters<typeof Room>[0]['secrets'], room?: Partial<ConstructorParameters<typeof Room>[0]>,
  *   reveal?: (target: string) => Promise<void> | void }} o
- *   downloader：测试时换掉下载地址和包信息；secrets：桌面版用系统钥匙串加密开房的令牌；room：测试时换掉开房用的工具和端口；
- *   reveal：桌面版用系统的“在访达 / 资源管理器中显示”
+ *   downloader：测试时替换下载地址和包信息；secrets：桌面版用系统钥匙串加密开房令牌；room：测试时替换开房工具和端口；
+ *   reveal：桌面版调用系统的“在访达 / 资源管理器中显示”
  */
 export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port = 3100, gamePort = 3000, log = () => {}, downloader: downloaderOptions = {}, secrets = null, room: roomOptions = {}, reveal = undefined }) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -97,9 +97,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const saveConfig = () => fs.writeFileSync(configFile, `${JSON.stringify(config, null, 2)}\n`);
   const store = new ProjectStore(dataDir);
   const game = new GameServer({ port: gamePort, log });
-  // “自动试一下”：一次只试一个
+  // “自动试一下”：同一时间只运行一次
   const trial = new Trial({ install: () => install });
-  // 美术和音频单独下载；每份原版上次的结果记在 config.assets 里
+  // 美术和音频单独下载。每份原版上次的结果记录在 config.assets 中
   const assets = new AssetTask({
     log,
     onFinished: (root, result) => {
@@ -108,7 +108,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
   });
 
-  // 房客页：朋友从开房链接的 /editor/ 进来看工程、提建议（房主在开房面板里打开）
+  // 房客页：朋友从开房链接的 /editor/ 进入，查看工程并提交建议（房主在开房面板中开启）
   const guests = new GuestDesk({
     log,
     enabled: () => !!config.room?.guests,
@@ -118,14 +118,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     image: (key) => {
       const look = currentProject()?.summons?.find((x) => x.key === key)?.look;
       if (look?.png) return Buffer.from(look.png, 'base64');
-      // 借用官方外观：给朋友看原版里的头像（朋友进的游戏本来就从这份原版加载美术）
+      // 借用官方外观：向朋友显示原版中的头像（朋友的游戏本就从这份原版加载美术）
       const file = look?.ref && install ? install.summonLookFile(look.ref) : null;
       return file ? fs.readFileSync(file) : null;
     },
     pendingCount: () => (currentProject()?.proposals ?? []).filter((x) => x.source === 'guest' && x.status === 'pending').length,
   });
 
-  // 插件管理：原版 plugins/ 里的插件，删除时移到 plugins/_removed/
+  // 插件管理：原版 plugins/ 中的插件，删除时移到 plugins/_removed/
   const shelf = new PluginShelf({
     log,
     pluginsDir: () => (install ? install.pluginsDir : null),
@@ -149,7 +149,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     }
   };
 
-  // 开房：入口设置存在 config.room 里；GitHub 加速和下载原版共用 config.mirror
+  // 开房：入口设置保存在 config.room 中。GitHub 加速和下载原版共用 config.mirror
   const room = new Room({
     route: (req, res, entrance, ip) => guests.route(req, res, entrance, ip),
     dataDir,
@@ -193,7 +193,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     try {
       await useInstall(initialDir);
     } catch {
-      // 界面会显示 installError，让用户重新选择
+      // 界面显示 installError，由用户重新选择
     }
   }
 
@@ -211,7 +211,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return null;
     }
   }
-  /** 原版文件夹还在不在（编辑器开着的时候可能被挪走或删掉）。 */
+  /** 检查原版文件夹是否仍然存在（编辑器运行期间可能被移动或删除）。 */
   function requireOriginalOnDisk() {
     if (!fs.existsSync(path.join(install.root, 'package.json'))) {
       throw new HttpError(409, `找不到原版（${install.root}），可能已被移动或删除。请在“切换工程”页面点击“换一个原版…”重新选择。`);
@@ -225,7 +225,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return p;
   }
 
-  /** 把一条记录在工程里的改动应用到官方记录的副本上，用来预览。 */
+  /** 把工程中一条记录的改动应用到官方记录的副本上，用于预览。 */
   function patchedRecord(project, file, id) {
     const record = install.table(project.gameVersion, file)[id];
     const mine = { ...project, changes: changesOf(project, file, id) };
@@ -253,7 +253,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const change = byPath.get(pathKey(f.path));
       const value = change ? change.value : f.value;
       const range = f.family === 'bb' ? bound(f.key) : null;
-      // 改过的数值：当前描述里如果还写着旧值，提示同步
+      // 改过的数值：当前描述中仍是旧值时，提示同步
       const mentions = change ? [...new Set(currentDescs.flatMap((t) => literalMentions(t, f.value)))] : [];
       return {
         key: pathKey(f.path),
@@ -319,9 +319,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return rows;
   }
 
-  // ---- 换游戏版本 ----
+  // ---- 切换游戏版本 ----
 
-  /** 换版本要动的工程：不给 id 就是正在编辑的；工程列表里也能直接换（这份原版里没有它那一期时打不开）。 */
+  /** 切换版本的工程：未提供 id 时为正在编辑的工程。工程列表中也可以直接切换（原版中没有该版本、工程无法打开时）。 */
   function projectFor(id) {
     if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
     if (!id) return requireProject();
@@ -338,7 +338,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return v;
   }
 
-  /** 导出检查的问题和提醒；导出时出错也当成一条问题，不让预览本身失败。 */
+  /** 导出检查的问题和提醒。导出出错时也作为一条问题，不使预览本身失败。 */
   function checkOn(project) {
     try {
       const { problems, warnings } = buildPlugin(project, install);
@@ -349,9 +349,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   }
 
   /**
-   * 换到另一期之前看一眼，什么都不改：
-   * 换过去以后新冒出来的问题（那一期没有的盟约、干员、记录……）和提醒，换过去就没了的问题，
-   * 以及改过的数值里两期官方值不一样的（改的值原样照搬，不跟着官方变）。
+   * 切换到另一版本前预览，不做任何修改：
+   * 切换后新出现的问题（目标版本没有的盟约、干员、记录等）和提醒、切换后消失的问题，
+   * 以及改过的数值中两个版本官方值不同的项（改动的值原样保留，不随官方值变化）。
    */
   function versionPreview(project, to) {
     const target = targetVersion(to);
@@ -386,7 +386,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 新建向导和待办 ----
 
-  /** 向导认名字用的资料：这一期的官方盟约、策略、商店和自选干员。 */
+  /** 向导识别名字用的资料：该版本的官方盟约、策略、商店和自选干员。 */
   function planCtx(project) {
     const o = bondOptions(project);
     const bands = install.table(project.gameVersion, 'bands');
@@ -398,7 +398,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 顶栏要的：向导要不要弹出来、还有几条待办没做。 */
+  /** 顶栏所需：是否弹出向导，以及未完成的待办数。 */
   function planSummary(project) {
     if (!project.plan) return null;
     const todos = project.plan.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [];
@@ -414,7 +414,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       todos: project.plan?.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [],
       goals: PLAN_GOALS,
       limits: PLAN_LIMITS,
-      // 预览里显示名字、挑选用
+      // 预览中显示名字、供挑选
       bonds: ctx.bonds,
       bands: ctx.bands,
       shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction })),
@@ -426,13 +426,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   // ---- 新盟约 ----
 
   function bondTables(project) {
-    // chess 和 backups 用上工程的商店和自选设置
+    // chess 和 backups 使用工程的商店和自选设置
     const t = projectTables(project, install).tableOf;
     const backups = t('backups');
     return { chess: t('chess'), diy: backups.diy?.operators ?? {}, units: backups.units ?? {}, pool: new Set(backups.diy?.ownedPool ?? []), items: t('items'), bonds: t('bonds') };
   }
 
-  /** 新建盟约时可以选的东西：商店干员、自选干员、势力、装备、官方图标。 */
+  /** 新建盟约时的可选项：商店干员、自选干员、势力、装备、官方图标。 */
   function bondOptions(project) {
     const { chess, diy, units, items, pool } = bondTables(project);
     const sourceOf = shopSource(install, project.gameVersion);
@@ -447,10 +447,10 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       name: o.name ?? charId,
       rarity: o.rarity,
       factions: o.powers ?? [],
-      // 在自选池里（玩家选得到）；工程的“商店和自选”可以改
+      // 在自选池中（玩家可选）。工程的“商店和自选”可以修改
       obtainable: pool.has(charId),
       hasTraitData: !!units[charId],
-      // 能不能拖到商店那一行：这一期商店里有（被撤下了也算），或者别的期的商店里有
+      // 能否拖到商店一行：该版本的商店中有（被撤下也算），或者其他版本的商店中有
       canShop: shop.has(charId) || officialShop.has(charId) || !!sourceOf(charId),
     }));
     const factions = new Map();
@@ -472,7 +472,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         .sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0)),
       icons: Object.keys(icons).map((key) => ({ key, name: officialBonds[key]?.name ?? null, url: `/api/bond-icon?key=${encodeURIComponent(key)}` })),
       countModes: COUNT_MODES.map(({ id, label }) => ({ id, label })),
-      // 特质效果里可以选的盟约：官方的和工程里的新盟约
+      // 特质效果中可选的盟约：官方盟约和工程中的新盟约
       bonds: [
         ...Object.entries(officialBonds).map(([id, r]) => ({ id, name: r.name ?? id, thresholds: r.thresholds ?? [], isNew: false })),
         ...(project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), key: b.key, name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
@@ -498,9 +498,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 盟约效果里可以选的召唤物（带技能类型：填充弹药只对弹药型技能有用）。 */
+  /** 盟约效果中可选的召唤物（带技能类型：填充弹药只对弹药型技能有效）。 */
   function summonChoices(project) {
-    // thumb：外观的缩略图（借用官方外观时是官方头像，上传的图片按内容给一个地址，换了图片地址就变）
+    // thumb：外观缩略图（借用官方外观时为官方头像；上传的图片按内容生成地址，图片更换后地址随之变化）
     return (project.summons ?? []).map((x) => ({
       key: x.key,
       name: x.name,
@@ -516,7 +516,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   // ---- 官方盟约的新效果 ----
 
   /**
-   * 官方盟约在插件里的改动：每档的官方效果（能不能去掉）、加的新效果、游戏里显示的说明。
+   * 官方盟约在插件中的改动：每档的官方效果（能否去掉）、新增的效果、游戏中显示的说明。
    * @param {any} project @param {string} bondId
    */
   function addonView(project, bondId) {
@@ -543,12 +543,12 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         need,
         official: lines.filter((l) => l.tier === i + 1).map((l) => stripRich(l.line)),
         droppable: drop.some((d) => d.tier === i + 1),
-        // 这一档用到的官方数值（bb 的键），在这一档旁边直接改
+        // 该档用到的官方数值（bb 的键），在该档旁直接修改
         keys: numberKeys[i + 1] ?? [],
       })),
       officialDesc: stripRich(edited.desc ?? ''),
       generatedDesc: stripRich(texts.desc ?? ''),
-      // 新建向导里写的这个盟约的效果：页面上可以一键读成积木
+      // 新建向导中为该盟约写的效果：页面上可以一键读成积木
       planText: (project.plan?.todos ?? []).find((x) => x.kind === 'addon' && x.ref === bondId && x.text)?.text ?? '',
       summons: summonChoices(project),
       places: Object.entries(SUMMON_PLACES).map(([id, x]) => ({ id, label: x.label })),
@@ -556,7 +556,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 官方策略的新效果：官方说明（含描述修改）、积木、检查、游戏里显示的说明。 */
+  /** 官方策略的新效果：官方说明（含描述修改）、积木、检查、游戏中显示的说明。 */
   function bandAddonView(project, bandId) {
     const t = bondTables(project);
     const bands = install.table(project.gameVersion, 'bands');
@@ -583,7 +583,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 商店和自选 ----
 
-  /** 这一期官方的商店和自选池。 */
+  /** 该版本官方的商店和自选池。 */
   function rosterOfficial(project) {
     const chess = install.table(project.gameVersion, 'chess');
     const pool = new Set(install.table(project.gameVersion, 'backups').diy?.ownedPool ?? []);
@@ -595,9 +595,9 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   }
 
   /**
-   * 编辑器知道一名干员的哪些资料（全干员：哪一期有都行）。
-   * canShop：能放进这一期的商店（这一期商店里有，或者哪一期有商店棋子 / 自选资料可以照着做）；
-   * canDiy：能放进这一期的自选（这一期有完整自选资料，或者哪一期有自选资料 / 商店棋子可以照着补）。
+   * 编辑器掌握的一名干员的资料（全干员，任一版本有即可）。
+   * canShop：可以放进该版本的商店（该版本商店中有，或者任一版本有商店棋子或自选资料可供参照）；
+   * canDiy：可以放进该版本的自选（该版本有完整的自选资料，或者任一版本有自选资料或商店棋子可供补全）。
    */
   function rosterReach(project) {
     const v = project.gameVersion;
@@ -624,13 +624,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const reach = rosterReach(project);
     const faction = (rec) => rec?.nationId ?? null;
     const diyFailed = new Set(roster.problems.filter((p) => p.side === 'diy').map((p) => p.charId));
-    /** 这一期官方商店里的干员 */
+    /** 该版本官方商店中的干员 */
     const shop = new Map();
     for (const rec of Object.values(chess)) {
       if (!isShopRecord(rec) || shop.has(rec.charId)) continue;
       shop.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: true, inShop: r.shop[rec.charId] !== false, from: null });
     }
-    // 别的期才有的干员（商店里的，或者只能自选的）：可以加进这一期的商店或自选
+    // 只在其他版本出现的干员（商店干员，或者只能自选的干员）：可以加入该版本的商店或自选
     const others = new Map();
     for (const ver of install.versions) {
       if (ver.id === v) continue;
@@ -664,7 +664,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         .sort((a, b) => Number(b.diy) - Number(a.diy) || tierFor(a) - tierFor(b) || String(a.name).localeCompare(String(b.name), 'zh')),
       diy: [
         ...Object.entries(diy).map(([charId, o]) => diyRow(charId, o)),
-        // 这一期没有自选资料、从别的期补进来的
+        // 该版本没有自选资料、从其他版本补入的干员
         ...[...others.values()].filter((o) => r.diy[o.charId] === true && !diy[o.charId])
           .map((o) => diyRow(o.charId, { name: o.name, rarity: o.rarity, factions: o.faction ? [o.faction] : [] }, { from: o.from.replace(/的自选$/, ''), failed: diyFailed.has(o.charId) })),
       ].sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
@@ -685,7 +685,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return traitContext(project, tableOf, tableOf('backups'), install);
   }
 
-  /** 一名干员能不能换到另一边（商店 ⇄ 自选）：能就是 null，不能是原因。和 /api/roster/switch 的检查一样。 */
+  /** 一名干员能否换到另一边（商店 ⇄ 自选）：可以时为 null，不可以时为原因。与 /api/roster/switch 的检查一致。 */
   function switchBlock(project, op) {
     const reach = rosterReach(project);
     if (op.diy) return reach.canShop(op.charId) ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
@@ -693,8 +693,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   }
 
   /**
-   * 让一名干员加入或退出一个盟约。bond：官方盟约的 id，或者新盟约的 `new:<key>`。
-   * 官方盟约：本来是成员的，退出记在 leave / diyLeave；本来不是的，加入记在 members / diyMembers。
+   * 使一名干员加入或退出一个盟约。bond：官方盟约的 id，或新盟约的 `new:<key>`。
+   * 官方盟约：原本是成员的，退出记在 leave / diyLeave；原本不是成员的，加入记在 members / diyMembers。
    */
   function setOperatorBond(project, op, bond, member, ctx) {
     const c = op.charId;
@@ -712,7 +712,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return setJoin(project, bond, patch);
   }
 
-  /** 干员在这个工程里属于哪些盟约：官方的、插件里加入的官方盟约、新盟约。 */
+  /** 干员在该工程中所属的盟约：官方盟约、插件中加入的官方盟约、新盟约。 */
   function operatorBonds(project, ctx, op, { withLeft = false } = {}) {
     const joinOf = (id) => (project.joins ?? []).find((j) => j.bond === id);
     const isLeft = (id) => ((op.diy ? joinOf(id)?.diyLeave : joinOf(id)?.leave) ?? []).includes(op.charId);
@@ -726,11 +726,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return out;
   }
 
-  /** 侧栏的“干员”：商店干员按费用，自选干员在后面。 */
+  /** 侧栏的“干员”：商店干员按费用排列，自选干员排在后面。 */
   function operatorRows(project, q) {
     const ctx = traitCtx(project);
     const traits = new Map((project.traits ?? []).map((t) => [t.charId, t]));
-    // 有自选资料的干员也可能在商店里（例如加进了商店）：只列一次，按商店干员算
+    // 有自选资料的干员也可能在商店中（例如被加入商店）：只列一次，按商店干员计
     const ids = [...new Set([...Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId).map((r) => r.charId), ...Object.keys(ctx.diy)])];
     const rows = ids.map((c) => {
       const op = operatorOf(c, ctx);
@@ -751,7 +751,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       .map(({ order: _order, ...r }) => r);
   }
 
-  /** 干员在商店里的设置：阶级（官方的和改过的）、这一期有哪些阶级、相关的问题和提示。 */
+  /** 干员在商店中的设置：阶级（官方的和改过的）、该版本有哪些阶级、相关的问题和提示。 */
   function operatorShop(project, op) {
     const official = rosterOfficial(project);
     const r = normalizeRoster(project.roster);
@@ -782,7 +782,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
           which: golden ? 'elite' : 'normal',
           lines: (formOf(golden)?.garrisonIds ?? []).map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
         }));
-    // 积木写的：能照搬官方 / 原版 DSL 的按官方写法，交给通用解释器的用积木的白话
+    // 积木写的效果：可以沿用官方 / 原版 DSL 的按官方写法，交给通用解释器的用积木的白话
     const parts = traitParts(trait, op);
     const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
     const preview = ['normal', 'elite'].map((which) => ({
@@ -800,7 +800,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       shop: operatorShop(project, op),
       hasUnit: op.diy ? op.hasUnit : true,
       bonds: operatorBonds(project, ctx, op, { withLeft: true }),
-      // 能不能换到另一边（商店 ⇄ 自选）：不能时是原因
+      // 能否换到另一边（商店 ⇄ 自选）：不能时为原因
       switchTo: switchBlock(project, op),
       official,
       trait,
@@ -811,14 +811,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 官方盟约的成员和插件里加进去的干员。 */
+  /** 官方盟约的成员和插件中加入的干员。 */
   function joinView(project, bondId) {
     const ctx = traitCtx(project);
     const b = ctx.bonds[bondId];
     if (!b) throw new HttpError(404, `这个游戏版本没有盟约“${bondId}”。`);
     const join = (project.joins ?? []).find((j) => j.bond === bondId) ?? normalizeJoin({ bond: bondId });
     const shop = [...new Map(Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId && !r.isGolden && (r.bonds ?? []).includes(bondId)).map((r) => [r.charId, { charId: r.charId, name: r.name ?? r.charId, tier: r.tier }])).values()];
-    // 这名干员现在在商店里时，自选那边的资料不算（一名干员不能同时在两边）
+    // 该干员当前在商店中时，不计自选一侧的资料（一名干员不能同时在两边）
     const diy = Object.entries(ctx.diy).filter(([c, d]) => (d.bonds ?? []).includes(bondId) && operatorOf(c, ctx)?.diy !== false).map(([c, d]) => ({ charId: c, name: d.name ?? c }));
     const addedShop = join.members.filter((c) => !shop.some((o) => o.charId === c));
     const addedDiy = join.diyMembers.filter((c) => !diy.some((o) => o.charId === c));
@@ -828,7 +828,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return {
       bond: { id: bondId, name: b.name ?? bondId, thresholds: b.thresholds ?? [], countMode: b.countMode ?? 'BOARD' },
       official: { members: shop.sort((x, y) => (x.tier ?? 0) - (y.tier ?? 0)), diyMembers: diy },
-      // 每名干员能不能换到另一边（商店 ⇄ 自选）：不能时是原因
+      // 每名干员能否换到另一边（商店 ⇄ 自选）：不能时为原因
       switchTo: Object.fromEntries([...shop.map((o) => o.charId), ...diy.map((o) => o.charId), ...join.members, ...join.diyMembers].map((c) => {
         const op = operatorOf(c, ctx);
         return [c, op ? switchBlock(project, op) : '这个游戏版本中没有这名干员'];
@@ -842,7 +842,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- AI 和待批准区 ----
 
-  /** 给 AI 的资料：成员、召唤物、装备、官方盟约参考、编辑器的检查。 */
+  /** 提供给 AI 的资料：成员、召唤物、装备、官方盟约参考、编辑器的检查。 */
   function aiTask(project, bond, text) {
     const t = bondTables(project);
     const options = bondOptions(project);
@@ -869,14 +869,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const proposalRows = (p) => (p.proposals ?? []).map((x) => proposalView(p, x)).reverse();
 
   /**
-   * 检查 AI 的回答；没问题就放进待批准区。回答里没有 JSON 时当成 AI 在说话（讨论接着往下走）。
+   * 检查 AI 的回答，通过后放入待批准区。回答中没有 JSON 时视为 AI 在对话（讨论继续）。
    * @param {{ thread?: any[]|null, feedback?: string, replaces?: string|null }} talk
-   *   thread：之前的讨论；feedback：作者这次说的话；replaces：接着哪条待批准的方案说（成了新方案时，旧的标成“已改成新方案”）
+   *   thread：之前的讨论；feedback：作者本次的话；replaces：接续的待批准方案（形成新方案时，旧方案标记为“已改成新方案”）
    */
   function addProposal(project, bond, reply, meta, { thread = null, feedback = '', replaces = null } = {}) {
     const nextThread = extendThread(thread, feedback, reply);
     const now = new Date().toISOString();
-    // 没成新方案：讨论记在原来的方案上（有的话），浏览器也拿一份，好接着说
+    // 未形成新方案：讨论记录在原方案上（如有），同时返回给浏览器，以便继续讨论
     const keepTalking = (extra) => {
       let p = project;
       if (replaces) {
@@ -891,7 +891,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return parsed.noJson ? keepTalking({ talk: replyProse(reply) || String(reply).trim().slice(0, THREAD_LIMITS.proseMax) }) : keepTalking({ problems: [parsed.error] });
     }
     const t = bondTables(project);
-    // 别的盟约让哪些召唤物出场（这个盟约的效果会被方案替换，不算）
+    // 其他盟约使哪些召唤物出场（该盟约的效果会被方案替换，不计入）
     const spawned = spawnedSummons({ ...project, bonds: (project.bonds ?? []).filter((b) => b.key !== bond.key) });
     const checkCtx = { ...t, officialNames: new Set(Object.values(t.bonds).map((r) => r.name)), spawned };
     const { problems, proposal } = checkReply(parsed.data, { bond, summons: project.summons ?? [], checkCtx });
@@ -904,7 +904,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return { ok: true, proposal: proposalView(next, record), rows: proposalRows(next) };
   }
 
-  /** 旧的方案没有存讨论：把方案本身写回成 AI 的回答，好接着说。 */
+  /** 旧方案未保存讨论：把方案本身写回为 AI 的回答，以便继续讨论。 */
   function planAsReply(rec, bond) {
     const plan = {
       summary: rec.summary ?? '',
@@ -916,7 +916,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return `\`\`\`json\n${JSON.stringify(plan)}\n\`\`\``;
   }
 
-  /** 接着哪段讨论说：待批准的方案（id），或者浏览器手里的那段（AI 的回答没成方案时）。 */
+  /** 接续的讨论：待批准的方案（id），或浏览器持有的讨论（AI 的回答未形成方案时）。 */
   function talkBase(project, body) {
     const bond = findBond(project, String(body.key));
     const feedback = String(body.feedback ?? '').trim().slice(0, THREAD_LIMITS.feedbackMax);
@@ -953,7 +953,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       balance: p.balance,
       editorNotes: p.editorNotes,
       text: p.text ?? '',
-      // 讨论记录：作者说的话、AI 说的话（第一条是给出第一版方案的回答）
+      // 讨论记录：作者的话、AI 的话（第一条是给出第一版方案的回答）
       discussion: threadView(p.thread),
       replacedBy: p.replacedBy ?? null,
     };
@@ -961,7 +961,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 朋友的建议 ----
 
-  /** 朋友在 /editor/ 看到的内容：只有名字和说明，没有任何官方文件。 */
+  /** 朋友在 /editor/ 看到的内容：只有名字和说明，不含任何官方文件。 */
   function guestView() {
     const p = currentProject();
     if (!p || !install) return null;
@@ -990,7 +990,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
           diyMembers: b.diyMembers.map((id) => names.get(id) ?? id),
           desc: describeBond(b, itemName, summonName),
         })),
-        // 改了效果的官方盟约：说明是游戏里会显示的那段（官方原文 + 新效果）
+        // 改了效果的官方盟约：说明为游戏中显示的文字（官方原文 + 新效果）
         ...(p.bondAddons ?? []).filter((a) => t.bonds[a.bond]).map((a) => {
           const record = t.bonds[a.bond];
           const join = (p.joins ?? []).find((j) => j.bond === a.bond);
@@ -1020,7 +1020,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 官方内容改动的引用：改动的 key 里可能有描述文字，给朋友的只是一段摘要。 */
+  /** 官方内容改动的引用：改动的 key 中可能含描述文字，提供给朋友的只是一段摘要。 */
   function guestChangeRef(key) {
     return `c${crypto.createHash('sha256').update(key).digest('hex').slice(0, 16)}`;
   }
@@ -1091,7 +1091,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
-  /** 待处理的全留着；处理过的只留最近 50 条。 */
+  /** 保留全部待处理的建议，已处理的只保留最近 50 条。 */
   function trimProposals(list) {
     const decided = list.filter((x) => x.status !== 'pending');
     const drop = new Set(decided.slice(0, Math.max(0, decided.length - 50)));
@@ -1109,7 +1109,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return { baseUrl: a.baseUrl ?? '', model: a.model ?? '', hasKey: !!a.apiKey?.value, presets: AI_PRESETS, secure: !!secrets };
   }
 
-  /** 积木的 AI 兜底：浏览器把要翻译的行和能引用的名字传过来（和积木编辑器手里的一样）。 */
+  /** 积木的 AI 兜底：浏览器传入要翻译的行和可引用的名字（与积木编辑器中的一致）。 */
   function blocksInput(body) {
     const rows = (v, k = 'id') => (Array.isArray(v) ? v : []).slice(0, BLOCK_AI_LIMITS.names)
       .filter((r) => r && typeof r[k] === 'string').map((r) => ({ [k]: r[k], name: String(r.name ?? r[k]) }));
@@ -1128,7 +1128,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       bonds: (id) => bondIds.has(id), chess: (id) => chessIds.has(id), tokens: ids(o.summons, 'key'),
       items: Object.fromEntries(o.items.map((x) => [x.id, x])),
     };
-    // 接着讨论：之前的讨论（浏览器手里的）和作者这次说的话
+    // 继续讨论：之前的讨论（浏览器持有）和作者本次的话
     let talk = null;
     if (body.feedback != null) {
       const feedback = String(body.feedback).trim().slice(0, THREAD_LIMITS.feedbackMax);
@@ -1140,7 +1140,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return { task: blocksTask(o), check, talk };
   }
 
-  /** AI 的回答：没有 JSON 时是在说话；有的话逐条检查。都带上接好的讨论，浏览器接着说时传回来。 */
+  /** AI 的回答：没有 JSON 时为对话，有 JSON 时逐条检查。结果都带上接好的讨论，浏览器继续讨论时传回。 */
   function blocksAnswer(reply, check, talk = null) {
     const thread = extendThread(talk?.thread, talk?.feedback, reply);
     const more = { thread, discussion: threadView(thread), said: replyProse(reply) };
@@ -1161,7 +1161,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 新召唤物 ----
 
-  /** 可以借用的官方召唤物外观：原版美术清单里的 tokens，名字取任意一个游戏版本里的召唤物记录。 */
+  /** 可借用的官方召唤物外观：原版美术清单中的 tokens，名字取任一游戏版本中的召唤物记录。 */
   function summonOptions(project) {
     const names = {};
     for (const v of install.versions) for (const [id, r] of Object.entries(install.table(v.id, 'tokens'))) if (r?.name && !names[id]) names[id] = r.name;
@@ -1176,7 +1176,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       rangeView: RANGE_VIEW,
       rangeFar: RANGE_FAR,
       rangePresets: RANGE_PRESETS,
-      // 每种攻击方式的默认范围（“用攻击方式的默认范围”时画在编辑器里）
+      // 每种攻击方式的默认范围（选择“用攻击方式的默认范围”时在编辑器中绘制）
       styleRanges: Object.fromEntries(Object.entries(ATTACK_STYLES).map(([id, st]) => [id, st.record.rangeGrid])),
     };
   }
@@ -1223,7 +1223,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       editorVersion: EDITOR_VERSION,
       install: install ? { ...install.summary(), missing: !fs.existsSync(path.join(install.root, 'package.json')) } : null,
       installError,
-      // “干员”不是一张官方数据表：列出商店和自选干员，用来编辑特质
+      // “干员”不是官方数据表：列出商店和自选干员，用于编辑特质
       kinds: KIND_ORDER.flatMap((k) => [{ kind: k, label: KINDS[k].label }, ...(k === 'bond' ? [{ kind: 'operator', label: '干员' }] : [])]),
       ...(() => {
         const { projects, broken } = store.scan();
@@ -1273,7 +1273,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/original/download': (body) => {
       try {
         const info = downloader.start({ kind: String(body.kind ?? ''), parentDir: String(body.parentDir ?? '').trim(), useMirror: !!body.mirror });
-        // 下载原版时选的加速，之后下载美术和音频也沿用
+        // 下载原版时选择的加速，之后下载美术和音频时沿用
         config.mirror = !!body.mirror;
         saveConfig();
         return info;
@@ -1288,7 +1288,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const gameVersion = body.gameVersion || install.defaultVersion;
       install.version(gameVersion);
       const created = store.create({ name: String(body.name || '').trim() || '未命名插件', gameVersion });
-      // 新工程先问作者想做什么（可以跳过）
+      // 新工程先询问作者想做什么（可以跳过）
       const p = store.save({ ...created, plan: { stage: 'ask' } });
       config.currentProject = p.id;
       saveConfig();
@@ -1307,7 +1307,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = projectFor(url.searchParams.get('id'));
       return versionPreview(p, String(url.searchParams.get('to') ?? ''));
     },
-    // 换游戏版本：copy 为假就改这个工程本身（工程里的东西一样不删，换回去就和原来一样）；为真就拷贝一份新工程，拷贝用新版本
+    // 切换游戏版本：copy 为假时修改该工程本身（工程内容不删除，换回后与原来一致）；为真时拷贝为新工程，拷贝使用新版本
     'POST /api/project/version': (body) => {
       const p = projectFor(body.id);
       const target = targetVersion(String(body.to ?? ''));
@@ -1437,7 +1437,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/ai/reply': (body) => {
       const project = requireProject();
-      // 带着作者的话：是接着讨论粘贴回来的回答
+      // 带有作者的话：为继续讨论时粘贴回来的回答
       if (body.feedback) {
         const base = talkBase(project, body);
         const out = addProposal(project, base.bond, String(body.reply ?? ''), { source: 'paste', text: base.text }, base);
@@ -1447,7 +1447,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const out = addProposal(project, bond, String(body.reply ?? ''), { source: 'paste', text: bond.intent });
       return { ...out, state: state() };
     },
-    // 接着讨论：复制给聊天 AI 的追问（full：开了新对话时用的完整版）
+    // 继续讨论：复制给聊天 AI 的追问（full：开启新对话时使用的完整版）
     'POST /api/ai/talk/task': (body) => {
       const project = requireProject();
       const base = talkBase(project, body);
@@ -1535,7 +1535,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
       return decide(p, record.id, 'rejected');
     },
-    // 把朋友对某个新盟约的建议加进“用自己的话写效果”，房主再交给 AI
+    // 把朋友对某个新盟约的建议加入“用自己的话写效果”，由房主再交给 AI
     'POST /api/proposals/to-ai': (body) => {
       let p = requireProject();
       const record = (p.proposals ?? []).find((x) => x.id === body.id);
@@ -1555,7 +1555,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/plugins/show': (body) => shelfCall(() => shelf.show({ id: body.id ? String(body.id) : undefined, entry: body.entry ? String(body.entry) : undefined })),
     'GET /api/room': async () => ({ ...room.info(), game: await game.refresh() }),
     'POST /api/room/start': async (body) => {
-      // 开房时游戏还没开就顺手启动
+      // 开房时游戏未启动则一并启动
       const g = await game.refresh();
       if (!['running', 'starting', 'external'].includes(g.status)) {
         if (!install) throw new HttpError(409, '还没有选择原版的安装目录。');
@@ -1714,7 +1714,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(project);
       return { state: state(), view: rosterView(project) };
     },
-    // 盟约成员拖到另一行：这名干员在整个工程里换成商店干员或自选干员，所有盟约的名单一起换
+    // 盟约成员拖到另一行：该干员在整个工程中换成商店干员或自选干员，所有盟约的名单同步更新
     'POST /api/roster/switch': (body) => {
       const p = requireProject();
       const charId = String(body.charId ?? '');
@@ -1733,7 +1733,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
       const roster = setRoster(p, { [to]: { [charId]: true } }, official);
       const { project, moved } = moveMemberSide(roster, charId, to);
-      // 换过去以后有问题（比如这一期的商店没有这一阶）就不换
+      // 切换后有问题（例如该版本的商店没有这一阶）时不切换
       const bad = projectTables(project, install).roster.problems.find((x) => x.charId === charId);
       if (bad) throw new HttpError(400, bad.message);
       store.save(project);
@@ -1754,7 +1754,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(project);
       return { state: state(), view: operatorView(project, String(body.charId)) };
     },
-    // 干员页里加入 / 退出一个盟约（官方的、新盟约都行）。官方成员退出 = 在插件里把它从这个盟约移出
+    // 干员页中加入 / 退出一个盟约（官方盟约或新盟约）。官方成员退出 = 在插件中把它移出该盟约
     'POST /api/operator/bond': (body) => {
       const p = requireProject();
       const charId = String(body.charId);
@@ -1825,7 +1825,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     },
     'POST /api/plan/skip': () => {
       const p = requireProject();
-      // 已经有待办时只是关掉向导，待办留着
+      // 已有待办时只关闭向导，保留待办
       const next = { ...p, plan: p.plan?.todos?.length ? { ...p.plan, stage: 'todo' } : null };
       store.save(next);
       return { state: state() };
@@ -1913,7 +1913,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       for await (const chunk of req) {
         size += chunk.length;
         if (size > 1024 * 1024) {
-          // 剩下的内容不读了：回完就断开这条连接，否则没读完的部分会被当成下一个请求
+          // 不再读取剩余内容：回复后断开连接，否则未读完的部分会被当作下一个请求
           res.setHeader('connection', 'close');
           throw new HttpError(413, '请求太大');
         }
@@ -1952,7 +1952,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   const allowedHosts = new Set();
   const server = http.createServer(async (req, res) => {
     try {
-      // 只接受本机地址访问，防止网页通过 DNS 重绑定调用接口
+      // 只接受本机地址的访问，防止网页通过 DNS 重绑定调用接口
       const hostHeader = String(req.headers.host ?? '').toLowerCase();
       if (!allowedHosts.has(hostHeader)) throw new HttpError(403, '只允许本机访问');
       const url = new URL(req.url ?? '/', `http://${hostHeader}`);
@@ -1989,7 +1989,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       await assets.cancel();
       await room.close();
       await game.stop();
-      // 浏览器里开着的页面可能还连着：空闲的连接马上断，两秒后还没断的强制断开，免得关不掉
+      // 浏览器中打开的页面可能仍在连接：空闲连接立即断开，两秒后仍未断开的强制断开，避免无法关闭
       await new Promise((resolve) => {
         server.close(() => resolve());
         server.closeIdleConnections();
@@ -2006,7 +2006,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   };
 }
 
-/** 开房的出错变成 400，带上白话说明。 */
+/** 开房出错时返回 400，附带白话说明。 */
 function roomCall(fn) {
   try {
     return fn();
@@ -2016,10 +2016,10 @@ function roomCall(fn) {
   }
 }
 
-/** 路由自己写完了响应（图片等）。 */
+/** 路由已自行写完响应（图片等）。 */
 const SENT = Symbol('sent');
 
-/** 编辑器自己发现的问题，格式和原版检查器的一样。key：newbond|<盟约>|<哪一部分>、newsummon|…，或改动的键。 */
+/** 编辑器自行发现的问题，格式与原版检查器一致。key：newbond|<盟约>|<部分>、newsummon|…，或改动的键。 */
 function editorIssue(x, level) {
   if (x.key.startsWith('settings|')) {
     return { code: 'EDITOR_SETTINGS', level, where: 'settings', message: x.message, fix: '点击顶栏的“工程设置”填写。', detail: '' };
@@ -2040,7 +2040,7 @@ function send(res, status, body, type) {
   res.end(body);
 }
 
-/** 字段在记录里的位置说明：召唤物的不同变体、技能等。 */
+/** 字段在记录中的位置说明：召唤物的不同变体、技能等。 */
 function whereOf(cat, p) {
   const i = p.indexOf('variants');
   if (i >= 0 && typeof p[i + 1] === 'string') {
@@ -2053,7 +2053,7 @@ function whereOf(cat, p) {
   return '';
 }
 
-/** 详情页的描述（应用了描述替换后的当前文字）。 */
+/** 详情页的描述（应用描述替换后的当前文字）。 */
 function describeCurrent(kind, patched, detail) {
   return detail.descriptions.map((d, i) => {
     const source = i === 0 ? patched.desc ?? d.text : d.text;

@@ -1,5 +1,5 @@
-// 积木编辑器的“从说明文字读”：粘贴官方说明（或自己的话），先按规则拆成积木，认不出的行可以交给 AI；
-// 读出来的效果先列出来让作者勾选，点“放上画布”才加进去。
+// 积木编辑器的“从说明文字读”：粘贴官方说明（或自己的描述），先按规则拆分为积木，无法识别的行可以交给 AI；
+// 读出的效果先列出供作者勾选，点击“放上画布”后才加入。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -10,7 +10,7 @@ import { ruleText, checkRule } from './core/rules/ir.js';
 
 const html = htm.bind(h);
 
-/** 普通和精锐两段说明：一行对一行合成一条（只差数字时），合不上的按普通的数并提醒。 */
+/** 普通和精锐两段说明：逐行合并为一条（只有数字不同时），无法合并的按普通的数值处理并提醒。 */
 function readBoth(normal, elite, ctx) {
   const a = parseText(normal, ctx);
   if (!elite.trim()) return { rules: a.rules.map((rule) => ({ rule, from: 'parse' })), rest: a.rest, notes: [] };
@@ -40,8 +40,8 @@ function readBoth(normal, elite, ctx) {
 /**
  * @param {{ attach: string, seed?: { normal: string, elite?: string, adopt?: string }, ctx: any, check: any,
  *   aiInput: any, onAdd: (rules: any[]) => string|null, onClose: () => void }} props
- *   ctx：解析和显示用（names、bondByName…）；check：checkRule 的资料；aiInput：交给 AI 的名字清单；
- *   onAdd 返回 null 表示放上了，否则是放不上的原因
+ *   ctx：用于解析和显示（names、bondByName…）；check：checkRule 所需的资料；aiInput：交给 AI 的名字清单；
+ *   onAdd 返回 null 表示已放上，否则为无法放上的原因
  */
 export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) {
   const [normal, setNormal] = useState(seed?.normal ?? '');
@@ -55,8 +55,8 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
   const [pkg, setPkg] = useState(null);
   const [copied, setCopied] = useState(false);
   const [reply, setReply] = useState('');
-  const [bad, setBad] = useState(null); // AI 回答没法用时：{ text, reply }
-  // 跟 AI 的讨论：{ thread, discussion, sent（交给 AI 的那几行，接着说时还是这几行）, problems }
+  const [bad, setBad] = useState(null); // AI 的回答无法使用时：{ text, reply }
+  // 与 AI 的讨论：{ thread, discussion, sent（交给 AI 的行，继续讨论时仍为这些行）, problems }
   const [talk, setTalk] = useState(null);
   const box = useRef(null);
   useEffect(() => { api.aiSettings().then(setSettings).catch(() => {}); }, []);
@@ -83,7 +83,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     setTalk(null);
   };
 
-  // 交给 AI 的行：没认出来的那些；直接整段交给 AI 时是写的每一行
+  // 交给 AI 的行：未识别的行；整段交给 AI 时为写下的每一行
   const allLines = () => {
     const rows = (t) => t.split(/\n+/).map((x) => x.trim()).filter(Boolean);
     const nl = rows(normal);
@@ -92,7 +92,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     return nl.length === el.length ? nl.map((l, i) => `${l}（精锐：${el[i]}）`) : [...nl, ...el.map((l) => `精锐：${l}`)];
   };
   const input = (base = found) => ({ ...aiInput, attach, lines: base?.rest ?? [] });
-  // 整段交给 AI：先清空认出来的，所有行都算“没认出来”
+  // 整段交给 AI：先清空已识别的效果，所有行都视为“未识别”
   const whole = () => {
     const base = { rows: [], rest: allLines(), unsupported: [], notes: [], whole: true };
     setFound(base);
@@ -101,7 +101,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     setTalk(null);
     return base;
   };
-  // AI 的回答：只说话时记进讨论；给了结果时换掉上一版 AI 读出来的（接着讨论时 base 已经去掉了上一版）
+  // AI 的回答：只是对话时记入讨论；给出结果时替换上一版由 AI 读出的效果（继续讨论时 base 已去掉上一版）
   const takeAi = (out, base = found, sent = base?.rest ?? []) => {
     if (out.thread) setTalk({ thread: out.thread, discussion: out.discussion ?? [], sent, problems: out.error ? [out.error] : [] });
     if (out.talk) {
@@ -148,7 +148,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
     setTimeout(async () => setCopied(await copyText(out.package, box.current?.querySelector('textarea.ai-package'))), 0);
   });
   const checkPasted = () => run('check', async () => takeAi(await api.aiBlocksReply(input(), reply)));
-  // 接着讨论：还是那几行，带上之前的讨论
+  // 继续讨论：仍为这些行，带上之前的讨论
   const followBase = () => ({ ...found, rows: found.rows.filter((r) => r.from !== 'ai'), rest: talk.sent, unsupported: [], notes: [] });
   const talkInput = (feedback, extra = {}) => ({ ...aiInput, attach, lines: talk.sent, thread: talk.thread, feedback, ...extra });
   const followed = (out) => {

@@ -1,4 +1,4 @@
-// 上传图片的处理：去背景、找主体、自动摆放（src/core/image.js，界面和这里共用）。
+// 上传图片的处理：去背景、识别主体、自动摆放（src/core/image.js，界面与此处共用）。
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -18,7 +18,7 @@ import {
   zoomAt,
 } from '../src/core/image.js';
 
-/** w×h 的 RGBA 像素，color(x, y) 给每个点上色。 */
+/** w×h 的 RGBA 像素，color(x, y) 为每个点上色。 */
 function pixels(w, h, color) {
   const px = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) {
@@ -30,7 +30,7 @@ const WHITE = [255, 255, 255, 255];
 const RED = [210, 40, 40, 255];
 const alpha = (px, w, x, y) => px[(y * w + x) * 4 + 3];
 
-/** 白底上的红色方块（20..60 × 30..90），方块中间挖一个白色的“窗口”（35..45 × 50..60）。 */
+/** 白底上的红色方块（20..60 × 30..90），方块中间挖出一个白色的“窗口”（35..45 × 50..60）。 */
 const W = 100;
 const H = 120;
 const figure = pixels(W, H, (x, y) => {
@@ -66,7 +66,7 @@ test('keyOut：去掉和边缘连着的背景，主体中间同样颜色的地�
 });
 
 test('keyOut：容差内全透明，渐变带里半透明并去掉混进来的背景色', () => {
-  // 一行像素：白 → 粉（白和红混一半）→ 红
+  // 一行像素：白 → 粉（白与红各半）→ 红
   const pink = [Math.round((255 + 210) / 2), Math.round((255 + 40) / 2), Math.round((255 + 40) / 2), 255];
   const row = pixels(3, 1, (x) => [WHITE, pink, RED][x]);
   const out = keyOut(row, 3, 1, { color: { r: 255, g: 255, b: 255 }, tolerance: 0.1, softness: 0.4 });
@@ -96,7 +96,7 @@ test('autoPlace：召唤物的主体整个在菱形里且尽量大；照片和�
     return visibleAt('summon', u, w);
   };
   for (const [x, y] of [[20, 30], [60, 30], [20, 90], [60, 90]]) assert.ok(corner(x, y), `外框的角 (${x}, ${y}) 在菱形里`);
-  // 尽量大：再放大 10% 角就出去了
+  // 尽量放大：再放大 10% 角就会超出
   const bigger = { ...v, side: v.side * 0.9 };
   const u = 0.5 + (60 - bigger.cx) / bigger.side;
   const w = 0.5 + (90 - bigger.cy) / bigger.side;
@@ -113,7 +113,7 @@ test('placement / sourcePoint / zoomAt：画布和原图的坐标对得上，缩
   const v = { cx: 40, cy: 60, side: 80 };
   const p = placement(v, W, H, OUTPUT_SIZE);
   assert.equal(p.scale, OUTPUT_SIZE / 80);
-  // 原图 (40, 60) 画在画布正中
+  // 原图 (40, 60) 绘制在画布正中
   assert.equal(p.x + 40 * p.scale, OUTPUT_SIZE / 2);
   assert.equal(p.y + 60 * p.scale, OUTPUT_SIZE / 2);
   assert.deepEqual(sourcePoint(v, 0.5, 0.5), { x: 40, y: 60 });

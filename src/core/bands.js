@@ -1,5 +1,5 @@
-// 官方策略在插件里的新效果：官方效果照旧（数值在“数值”里改），再用积木加效果。
-// 新效果交给插件自带的通用解释器（战斗 / 备战），只在玩家选了这个策略时生效；说明文字后面接上新效果的白话。
+// 官方策略在插件中的新效果：官方效果保持不变（数值在“数值”中修改），再用积木添加效果。
+// 新效果交给插件自带的通用解释器（战斗 / 备战），只在玩家选择该策略时生效；说明文字后面接上新效果的白话。
 import { checkRule, ruleText, splitRules } from './rules/ir.js';
 import { lowerBandRules } from './rules/lower.js';
 import { replaceLiteral } from './desc.js';
@@ -15,7 +15,7 @@ export function normalizeBandAddon(a) {
   return { band: String(a?.band ?? ''), rules: untier(rules), ...(loose ? { loose: untier(loose) } : {}) };
 }
 
-/** 在工程里改官方策略的新效果（没有新效果时删掉这一条）。 */
+/** 在工程中修改官方策略的新效果（没有新效果时删除这一条）。 */
 export function setBandAddon(project, band, patch) {
   const list = project.bandAddons ?? [];
   const i = list.findIndex((a) => a.band === band);
@@ -24,7 +24,7 @@ export function setBandAddon(project, band, patch) {
   return { ...project, bandAddons, updatedAt: new Date().toISOString() };
 }
 
-/** 官方策略记录，应用了工程里对它描述文字的修改。 */
+/** 官方策略记录，已应用工程中对其描述文字的修改。 */
 export function editedBand(project, id, record) {
   const out = { ...record };
   for (const c of project.changes ?? []) {
@@ -34,7 +34,7 @@ export function editedBand(project, id, record) {
   return out;
 }
 
-/** 说明文字后面接的新效果（每条一行）。 */
+/** 说明文字后面接上的新效果（每条一行）。 */
 export function bandRuleLines(a, names) {
   return (a?.rules ?? []).map((r) => ruleText(r, names));
 }
@@ -60,7 +60,7 @@ export function checkBandAddon(a, ctx) {
 }
 
 /**
- * 工程里所有官方策略的新效果 → 插件的几部分。
+ * 工程中所有官方策略的新效果 → 插件的各部分。
  * @param {{ bandAddons?: BandAddon[] }} project
  * @param {{ bands: Record<string, any>, bonds?: Record<string, any>, items?: Record<string, any>, isBond?: (id: string) => boolean, names: any }} ctx
  */
@@ -78,7 +78,7 @@ export function buildBands(project, ctx) {
     if (check.problems.length) continue;
     battle.push(...check.lowered.battle);
     prep.push(...check.lowered.prep);
-    // 说明：在工程里对这条记录描述文字的修改之上接
+    // 说明：在工程对该记录描述文字的修改基础上追加
     const record = editedBand(project, a.band, ctx.bands[a.band]);
     const more = bandRuleLines(a, ctx.names).join('\n');
     for (const f of ['desc', 'descRaw']) {

@@ -1,5 +1,5 @@
-// 设置类表单的自动保存：和编辑页一样改了就存，不用找“保存”键。
-// 输入框在改完（离开输入框或按回车，也就是 change 事件）时保存；选项、按钮立刻保存。出错就在原地说明，改对了再存。
+// 设置类表单的自动保存：与编辑页相同，修改后即保存，无需寻找“保存”键。
+// 输入框在修改完成（离开输入框或按回车，即 change 事件）时保存；选项、按钮立即保存。出错时在原位说明，改正后再保存。
 import { h } from 'preact';
 import { useState, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -13,7 +13,7 @@ const html = htm.bind(h);
 export function useAutoSave(save) {
   const [status, setStatus] = useState('idle');
   const [error, setError] = useState(null);
-  // 连着改了几处：只认最后一次保存的结果
+  // 连续修改多处：只采用最后一次保存的结果
   const seq = useRef(0);
   const commit = async (value) => {
     const n = ++seq.current;

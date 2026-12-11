@@ -1,11 +1,12 @@
 // AI 兜底：规则解析无法识别的说明行，交给 AI 翻译为积木（规则 IR）。
 // 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
-import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho } from './vocab.js';
+import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });
 
-const keyList = (o, f = (v) => (typeof v === 'string' ? v : v.label)) => Object.entries(o).map(([k, v]) => `\`${k}\`（${f(v)}）`).join('、');
+const SIDE_NOTE = { battle: '，只能用在战斗里', prep: '，只能用在备战阶段', both: '' };
+const keyList = (o, f = (v) => `${optionLabel(v)}${SIDE_NOTE[optionSide(v)] ?? ''}`) => Object.entries(o).map(([k, v]) => `\`${k}\`（${f(v)}）`).join('、');
 
 function paramDoc(name, d) {
   const range = d.min != null ? `，${d.min}–${d.max}` : '';
@@ -19,13 +20,18 @@ function paramDoc(name, d) {
   return `\`${name}\`：${type}${range}${many}${when}，默认 ${JSON.stringify(d.def)}${d.hint ? `（${d.hint}）` : ''}`;
 }
 
+/** 积木的句子：按参数换说法的积木列出每种说法。 */
+const sentences = (d) => (typeof d.text === 'string'
+  ? `“${d.text}”`
+  : Object.entries(d.text).filter(([k]) => k !== 'by').map(([v, t]) => `${d.text.by}=${v} 时“${t}”`).join('，'));
+
 function blockLines(table, { skip = () => false } = {}) {
   return Object.entries(table)
     .filter(([k, d]) => !skip(k, d))
     .map(([k, d]) => {
       const ps = Object.entries(d.params ?? {}).map(([n, p]) => `      - ${paramDoc(n, p)}`);
       if (d.who) ps.unshift(`      - \`who\`：触发者，默认 \`${d.who}\`，能选 ${subjectWho(k).map((w) => `\`${w}\``).join('、')}`);
-      return [`  - \`${k}\`：“${d.text}”${d.side ? `（${d.side === 'battle' ? '战斗' : d.side === 'prep' ? '备战' : '战斗和备战都行'}）` : ''}${d.hint ? `，${d.hint}` : ''}`, ...ps].join('\n');
+      return [`  - \`${k}\`：${sentences(d)}${d.side ? `（${d.side === 'battle' ? '战斗' : d.side === 'prep' ? '备战' : '战斗和备战都行'}）` : ''}${d.hint ? `，${d.hint}` : ''}`, ...ps].join('\n');
     })
     .join('\n');
 }

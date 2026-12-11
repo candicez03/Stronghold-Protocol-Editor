@@ -8,7 +8,7 @@
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（仅供编辑界面使用）
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -69,7 +69,28 @@ function params(defs, src) {
   return out;
 }
 
-export function normalizeCond(c) {
+/**
+ * 合并前的积木 → 现在的写法。旧工程和 AI 的回答里可能还有旧写法，规整时换掉；只增不删。
+ * 键为旧积木，值把旧参数换成新积木的参数（新积木的规整再补齐默认值）。
+ */
+export const LEGACY = Object.freeze({
+  if: {
+    roundFrom: (c) => ({ ...c, t: 'round', mode: 'from' }),
+    roundEvery: (c) => ({ ...c, t: 'round', mode: 'every' }),
+    isElite: (c) => ({ ...c, t: 'state', state: 'elite' }),
+    equipped: (c) => ({ ...c, t: 'state', state: 'equipped' }),
+    blocking: (c) => ({ ...c, t: 'state', state: 'blocking' }),
+    onlyOne: (c) => ({ ...c, t: 'onBoard', cmp: 'only', n: 1 }),
+  },
+  do: {
+    randomItem: (a) => ({ ...a, t: 'item', source: 'random' }),
+    randomChess: (a) => ({ ...a, t: 'chess', source: 'random' }),
+  },
+});
+const upgrade = (kind, x) => (x && LEGACY[kind][x.t] ? LEGACY[kind][x.t](x) : x);
+
+export function normalizeCond(c0) {
+  const c = upgrade('if', c0);
   const def = CONDITIONS[c?.t];
   return def ? { t: c.t, ...params(def.params, c) } : null;
 }
@@ -80,6 +101,7 @@ function normalizeStep(s, depth = 0) {
     if (!cond || depth >= RULE_LIMITS.depth) return null;
     return { t: 'if', cond, do: (Array.isArray(s.do) ? s.do : []).map((x) => normalizeStep(x, depth + 1)).filter(Boolean).slice(0, RULE_LIMITS.steps) };
   }
+  s = upgrade('do', s);
   const def = ACTIONS[s?.t];
   if (!def) return null;
   const out = { t: s.t, ...params(def.params, s) };
@@ -204,9 +226,10 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
 
 const bondName = (id, names) => (!id || id === 'this' ? `【${names.thisBond}】` : `【${names.bond(id)}】`);
 
-function fill(text, p, names) {
+function fill(text, p, names, defs = {}) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
     const v = p[k];
+    if (defs[k]?.type === 'enum' && k !== 'per') return optionLabel(defs[k].options[v]);
     switch (k) {
       // 对象为召唤物时写出具体种类
       case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
@@ -228,12 +251,12 @@ function fill(text, p, names) {
 export function triggerText(when, names = defaultNames, every = 1) {
   const def = TRIGGERS[when.t];
   if (!def) return '';
-  return every > 1 && def.every ? fill(def.every, { ...when, every }, { ...defaultNames, ...names }) : fill(def.text, when, { ...defaultNames, ...names });
+  return every > 1 && def.every ? fill(def.every, { ...when, every }, { ...defaultNames, ...names }, def.params) : fill(textOf(def, when), when, { ...defaultNames, ...names }, def.params);
 }
 
 export function condText(c, names = defaultNames) {
   const def = CONDITIONS[c.t];
-  return def ? fill(def.text, c, { ...defaultNames, ...names }) : '';
+  return def ? fill(textOf(def, c), c, { ...defaultNames, ...names }, def.params) : '';
 }
 
 /** 一个动作的白话。 */
@@ -271,13 +294,16 @@ export function actionText(a, names = defaultNames) {
     }
     case 'price': return `${WHO[a.who].label}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
-    case 'item': return `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
-    case 'randomItem': return `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`;
-    case 'randomChess': return `获得1名${a.bond ? bondName(a.bond, N) : ''}干员（${ACTIONS.randomChess.params.tier.options[a.tier]}）`;
+    case 'item': return a.source === 'random'
+      ? `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`
+      : `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
+    case 'chess': return a.source === 'random'
+      ? `获得1名${a.bond ? bondName(a.bond, N) : ''}干员（${ACTIONS.chess.params.tier.options[a.tier]}）`
+      : `获得1名${N.chess(a.chess) || '（未选择干员）'}`;
     case 'official': return a.text || '官方效果';
     default: {
       const def = ACTIONS[a.t];
-      return def ? fill(def.text, a, N) : '';
+      return def ? fill(textOf(def, a), a, N, def.params) : '';
     }
   }
 }
@@ -290,13 +316,13 @@ export function ruleText(rule, names = defaultNames) {
   let head = triggerText(rule.when, N, every);
   let list = rule.if;
   // “第4回合”+“每回合开始时”读作“第4回合开始时”
-  const r1 = list.find((c) => c.t === 'round');
+  const r1 = list.find((c) => c.t === 'round' && c.mode === 'at');
   if (r1 && rule.when.t === 'roundStart') {
     head = `第${r1.n}回合开始时`;
     list = list.filter((c) => c !== r1);
   }
   // “第3回合起”+“每回合开始时”读作“第3回合起，每回合开始时”
-  const r3 = list.find((c) => c.t === 'roundFrom');
+  const r3 = list.find((c) => c.t === 'round' && c.mode === 'from');
   if (r3 && rule.when.t === 'roundStart' && !r1) {
     head = `第${r3.n}回合起，每回合开始时`;
     list = list.filter((c) => c !== r3);
@@ -351,6 +377,7 @@ export function checkRule(rule, ctx) {
     const def = CONDITIONS[c.t];
     if (def.side !== 'both' && def.side !== side) problems.push(`条件“${condText(c)}”用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
     if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
+    optionSides(def, c, side, problems);
   }
   for (const f of flat) {
     const a = f.act;
@@ -360,13 +387,14 @@ export function checkRule(rule, ctx) {
       continue;
     }
     if (def.run.length === 1 && def.run[0] === 'official') problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
+    optionSides(def, a, side, problems);
     if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
       if (!a.token) problems.push('尚未选择召唤物。');
       else if (ctx.tokens && !ctx.tokens.has(a.token)) problems.push(`召唤物“${a.token}”已经被删掉了。`);
     }
-    if (a.t === 'item' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
-    if (a.t === 'chess' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
+    if (a.t === 'item' && a.source === 'pick' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
+    if (a.t === 'chess' && a.source === 'pick' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
     for (const b of [a.bond, a.value?.layer?.bond].flat()) {
       if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
@@ -376,6 +404,16 @@ export function checkRule(rule, ctx) {
   }
   if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能沿用官方特质，这条效果由编辑器的脚本实现。');
   return { problems: [...new Set(problems)], warnings: [...new Set(warnings)], side };
+}
+
+/** 只能用在战斗里或备战阶段的选项（vocab.js 中写成 { label, side } 的 enum 选项）。 */
+function optionSides(def, obj, side, problems) {
+  for (const [k, d] of Object.entries(def.params ?? {})) {
+    if (d.type !== 'enum') continue;
+    const o = d.options[obj[k]];
+    const s = optionSide(o);
+    if (s !== 'both' && s !== side) problems.push(`“${optionLabel(o)}”只能用在${s === 'battle' ? '战斗里' : '备战阶段'}。`);
+  }
 }
 
 /** 一条效果属于战斗还是备战。 */

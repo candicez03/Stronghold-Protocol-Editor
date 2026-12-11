@@ -40,7 +40,7 @@ export function bondEffectToRule(e) {
     case 'funds': return normalizeRule({ ...base, when: { t: 'roundStart' }, do: [{ t: 'funds', value: V(e.value) }] });
     case 'income': return normalizeRule({ ...base, when: { t: 'income' }, do: [{ t: 'funds', value: V(e.value) }] });
     case 'layers': return normalizeRule({ ...base, when: { t: 'roundStart' }, do: [{ t: 'layers', which: 'this', value: V(e.value), needActive: 'yes' }] });
-    case 'item': return normalizeRule({ ...base, when: { t: 'roundStart' }, if: [{ t: 'round', n: e.round }], do: [{ t: 'item', item: e.item, count: V(1) }] });
+    case 'item': return normalizeRule({ ...base, when: { t: 'roundStart' }, if: [{ t: 'round', mode: 'at', n: e.round }], do: [{ t: 'item', item: e.item, count: V(1) }] });
     default: return null;
   }
 }
@@ -56,7 +56,7 @@ export function flatToBondEffect(f) {
   const conds = f.if;
   const tier = f.tier ?? 1;
   const only = (...ts) => conds.every((c) => ts.includes(c.t));
-  if (conds.some((c) => c.t !== 'round') || (conds.length && !(when.t === 'roundStart' && act.t === 'item'))) return null;
+  if (conds.some((c) => c.t !== 'round' || c.mode !== 'at') || (conds.length && !(when.t === 'roundStart' && act.t === 'item'))) return null;
   if (f.limit) return null;
   const p = plainValue(act.value);
   switch (act.t) {
@@ -87,7 +87,7 @@ export function flatToBondEffect(f) {
       return when.t === 'roundStart' && act.which === 'this' && act.needActive === 'yes' && p != null && Number.isInteger(p) && p >= 1 && !conds.length ? { tier, kind: 'layers', value: p } : null;
     case 'item': {
       const r = conds.find((c) => c.t === 'round');
-      return when.t === 'roundStart' && plainValue(act.count) === 1 && r && conds.length === 1 ? { tier, kind: 'item', item: act.item, round: r.n } : null;
+      return when.t === 'roundStart' && act.source === 'pick' && plainValue(act.count) === 1 && r && conds.length === 1 ? { tier, kind: 'item', item: act.item, round: r.n } : null;
     }
     default: return null;
   }

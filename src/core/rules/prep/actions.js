@@ -20,19 +20,15 @@ export const PREP_ACTIONS = {
   },
   item(a, x, k) {
     const n = Math.floor(k.value(a.count, x));
-    for (let i = 0; i < n; i++) x.ctx.grantItem(a.item, { requirePool: false });
-  },
-  randomItem(a, x, k) {
-    const n = Math.floor(k.value(a.count, x));
     for (let i = 0; i < n; i++) {
-      const id = x.ctx.rollItem({ maxTier: x.ctx.shopLevel() });
-      if (id) x.ctx.grantItem(id);
+      if (a.source === 'random') {
+        const id = x.ctx.rollItem({ maxTier: x.ctx.shopLevel() });
+        if (id) x.ctx.grantItem(id);
+      } else x.ctx.grantItem(a.item, { requirePool: false });
     }
   },
-  chess(a, x) {
-    x.ctx.grantChess(a.chess, { requirePool: false });
-  },
-  randomChess(a, x, k) {
+  chess(a, x, k) {
+    if (a.source !== 'random') return void x.ctx.grantChess(a.chess, { requirePool: false });
     const opts = { bond: a.bond || undefined };
     if (a.tier === 'shop') opts.maxTier = x.ctx.shopLevel();
     if (a.tier === 'same' && x.piece) opts.tier = k.rec(x.ctx, x.piece).tier;

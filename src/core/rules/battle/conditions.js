@@ -23,20 +23,13 @@ export const BATTLE_CONDITIONS = {
   has(c, ctx, k) {
     return k.targets(c.who, ctx).some((u) => k.hasStatus(u, c.status));
   },
-  isElite(c, ctx, k) {
-    return k.targets(c.who, ctx).some(k.isElite);
-  },
-  equipped(c, ctx, k) {
-    return k.targets(c.who, ctx).some(k.isEquipped);
-  },
-  blocking(c, ctx, k) {
-    return k.targets(c.who, ctx).some((u) => Array.isArray(u.blocking) && u.blocking.length > 0);
+  state(c, ctx, k) {
+    const test = c.state === 'elite' ? k.isElite : c.state === 'equipped' ? k.isEquipped : (u) => Array.isArray(u.blocking) && u.blocking.length > 0;
+    return k.targets(c.who, ctx).some(test);
   },
   onBoard(c, ctx, k) {
-    return k.targets(c.who, ctx).length >= c.n;
-  },
-  onlyOne(c, ctx, k) {
-    return k.targets(c.who, ctx).length === 1;
+    const n = k.targets(c.who, ctx).length;
+    return c.cmp === 'only' ? n === c.n : n >= c.n;
   },
   sameRow(c, ctx, k) {
     const s = ctx.subject;

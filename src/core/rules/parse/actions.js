@@ -92,7 +92,7 @@ const ACTIONS = [
       return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
     },
   },
-  { re: re('^获得{N}件随机装备$'), build: (m, { value, notes }) => (notes.shopCap ? [{ t: 'randomItem', count: value(int(m[1])) }] : undefined) },
+  { re: re('^获得{N}件随机装备$'), build: (m, { value, notes }) => (notes.shopCap ? [{ t: 'item', source: 'random', count: value(int(m[1])) }] : undefined) },
   {
     re: /^获得一次特殊刷新，下次刷新至少出现一名(.+?)干员$/,
     build(m, { bond }) {

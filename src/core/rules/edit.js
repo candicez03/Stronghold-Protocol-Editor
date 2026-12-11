@@ -48,7 +48,7 @@ export function getStep(rules, { rule, path }) {
 
 /** 新的动作积木（'if' 为“如果”块）。side：所属的一侧，“如果”块的默认条件据此选择。 */
 export function makeStep(key, side = 'battle') {
-  if (key === 'if') return { t: 'if', cond: defaults('if', side === 'prep' ? 'roundFrom' : 'chance'), do: [] };
+  if (key === 'if') return { t: 'if', cond: defaults('if', side === 'prep' ? 'round' : 'chance'), do: [] };
   return defaults('do', key);
 }
 

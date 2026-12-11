@@ -64,9 +64,16 @@ function param(def, v) {
   }
 }
 
-function params(defs, src) {
+/**
+ * 按词表规整参数。不适用的参数不保存：when 不满足的，以及只在另一边（战斗 / 备战）有意义的（side 为效果所在的一边，不知道时都保留）。
+ */
+function params(defs, src, side) {
   const out = {};
   for (const [k, def] of Object.entries(defs ?? {})) out[k] = param(def, src?.[k]);
+  for (const [k, def] of Object.entries(defs ?? {})) {
+    if (def.when && !Object.entries(def.when).every(([wk, wv]) => out[wk] === wv)) delete out[k];
+    else if (def.side && side && side !== 'both' && def.side !== side) delete out[k];
+  }
   return out;
 }
 
@@ -86,26 +93,33 @@ export const LEGACY = Object.freeze({
   do: {
     randomItem: (a) => ({ ...a, t: 'item', source: 'random' }),
     randomChess: (a) => ({ ...a, t: 'chess', source: 'random' }),
+    // 战斗里的加层数：盟约列表中的 ownActive 是“自身已激活的盟约”
+    battleLayers(a) {
+      const list = [a.bond ?? 'this'].flat();
+      if (list.includes('ownActive')) return { ...a, t: 'layers', which: 'ownActive', bond: [] };
+      if (list.length === 1 && list[0] === 'this') return { ...a, t: 'layers', which: 'this', bond: [] };
+      return { ...a, t: 'layers', which: 'pick', bond: list };
+    },
   },
 });
 const upgrade = (kind, x) => (x && LEGACY[kind][x.t] ? LEGACY[kind][x.t](x) : x);
 
-export function normalizeCond(c0) {
+export function normalizeCond(c0, side) {
   const c = upgrade('if', c0);
   const def = CONDITIONS[c?.t];
-  return def ? { t: c.t, ...params(def.params, c) } : null;
+  return def ? { t: c.t, ...params(def.params, c, side) } : null;
 }
 
-function normalizeStep(s, depth = 0) {
+function normalizeStep(s, depth = 0, side) {
   if (s?.t === 'if') {
-    const cond = normalizeCond(s.cond);
+    const cond = normalizeCond(s.cond, side);
     if (!cond || depth >= RULE_LIMITS.depth) return null;
-    return { t: 'if', cond, do: (Array.isArray(s.do) ? s.do : []).map((x) => normalizeStep(x, depth + 1)).filter(Boolean).slice(0, RULE_LIMITS.steps) };
+    return { t: 'if', cond, do: (Array.isArray(s.do) ? s.do : []).map((x) => normalizeStep(x, depth + 1, side)).filter(Boolean).slice(0, RULE_LIMITS.steps) };
   }
   s = upgrade('do', s);
   const def = ACTIONS[s?.t];
   if (!def) return null;
-  const out = { t: s.t, ...params(def.params, s) };
+  const out = { t: s.t, ...params(def.params, s, side) };
   // 对象为“召唤物”时需要选择具体种类
   if (out.who === 'summons' && !('token' in out)) out.token = String(s.token ?? '');
   return out;
@@ -128,8 +142,8 @@ export function normalizeRule(r, i = 0) {
   const out = {
     id: String(r.id || `r${i + 1}`).slice(0, 16),
     when,
-    if: (Array.isArray(r.if) ? r.if : []).map(normalizeCond).filter(Boolean).slice(0, RULE_LIMITS.conds),
-    do: (Array.isArray(r.do) ? r.do : []).map((s) => normalizeStep(s)).filter(Boolean).slice(0, RULE_LIMITS.steps),
+    if: (Array.isArray(r.if) ? r.if : []).map((c) => normalizeCond(c, tdef.side)).filter(Boolean).slice(0, RULE_LIMITS.conds),
+    do: (Array.isArray(r.do) ? r.do : []).map((s) => normalizeStep(s, 0, tdef.side)).filter(Boolean).slice(0, RULE_LIMITS.steps),
   };
   if (r.tier != null) out.tier = Math.max(1, Math.trunc(num(r.tier, 1)));
   const lim = {};
@@ -226,7 +240,7 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
   return out;
 }
 
-const bondName = (id, names) => (!id || id === 'this' ? `【${names.thisBond}】` : `【${names.bond(id)}】`);
+const bondName = (id, names) => (id === 'core' ? '核心盟约' : !id || id === 'this' ? `【${names.thisBond}】` : `【${names.bond(id)}】`);
 
 function fill(text, p, names, defs = {}) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
@@ -284,15 +298,17 @@ export function actionText(a, names = defaultNames) {
       const where = a.place === 'left' ? '（地图最左侧）' : a.place === 'around' ? '（触发者周围）' : '';
       return `场上出现${a.count > 1 ? `${a.count}个` : ''}“${N.token(a.token) || '（未选择召唤物）'}”${where}${grow.length ? `，【${N.thisBond}】每有1层使其${grow.join('、')}` : ''}`;
     }
-    case 'battleLayers': return `使${[a.bond].flat().includes('ownActive') ? '自身已激活的盟约' : `已激活的${[a.bond].flat().map((b) => bondName(b, N)).join('')}`}${a.temp === 'yes' ? '临时' : ''}层数+${valueText(a.value, { names: N })}${a.cap ? `（每场战斗至多${a.cap}层）` : ''}`;
     case 'layers': {
-      const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（未选择盟约）') : a.which === 'this' ? bondName('this', N) : LAYER_BONDS[a.which];
+      const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（未选择盟约）') : a.which === 'this' ? bondName('this', N)
+        : a.which === 'units' ? `${WHO[a.who]?.label ?? ''}各自的已激活盟约` : optionLabel(LAYER_BONDS[a.which]);
       const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
-      const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors', 'frontAll', 'benchEach', 'core', 'extra'].includes(a.which);
+      const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors', 'frontAll', 'benchEach', 'core', 'extra', 'units'].includes(a.which);
       const dir = '';
       const which = a.which === 'neighbors' ? `自身和${a.dir === 'behind' ? '身后' : '身前'}一格干员各自的已激活盟约` : which0;
       const vt = valueText(a.value, { names: N });
-      return `使${a.needActive === 'yes' && !already ? '已激活的' : ''}${which}${dir}层数${/^[\d.]/.test(vt) ? '+' + vt : '：' + vt}${active}`;
+      const temp = a.temp === 'yes' ? '临时' : '';
+      const cap = a.cap ? `（每场战斗至多${a.cap}层）` : '';
+      return `使${a.needActive !== 'no' && !already ? '已激活的' : ''}${which}${dir}${temp}层数${/^[\d.]/.test(vt) ? '+' + vt : '：' + vt}${active}${cap}`;
     }
     case 'price': return `${WHO[a.who].label}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
@@ -398,7 +414,7 @@ export function checkRule(rule, ctx) {
     if (a.t === 'item' && a.source === 'pick' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
     if (a.t === 'chess' && a.source === 'pick' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
     for (const b of [a.bond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
-      if (b && b !== 'this' && b !== 'ownActive' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
+      if (b && b !== 'this' && b !== 'ownActive' && b !== 'core' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');
     if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('“获得的弹药量”只在“开启技能时”有效。');

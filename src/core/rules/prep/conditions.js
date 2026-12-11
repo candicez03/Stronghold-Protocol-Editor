@@ -135,8 +135,8 @@ export const PREP_LAYER_BONDS = {
   this(a, x) {
     return x.rule.owner.kind === 'bond' ? [x.rule.owner.bond] : [];
   },
-  pick(a) {
-    return a.bond || [];
+  pick(a, x, k) {
+    return (a.bond || []).map((b) => k.bondOf(b, x.rule)).filter(Boolean);
   },
   own(a, x, k) {
     return k.bondsOfPiece(x.ctx, x.piece);

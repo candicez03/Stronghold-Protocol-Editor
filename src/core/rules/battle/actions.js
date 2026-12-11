@@ -120,18 +120,12 @@ export const BATTLE_ACTIONS = {
     const R = battle.rect;
     battle.fx('coldWind', { x: (R.c0 + R.c1) / 2, y: (R.r0 + R.r1) / 2, playerId: ctx.ps.playerId, n, duration: a.sec });
   },
-  battleLayers(a, ctx, k) {
-    // 多个盟约各加一份；上限按每个盟约分别计算。'ownActive'：触发者自身的盟约（只加已激活的）
+  layers(a, ctx, k) {
+    // 加给哪些盟约见 BATTLE_LAYER_BONDS；同一个盟约可能出现几次（几名干员都属于它），每次都加。上限按每个盟约分别计算
     const { ps, rule, subject } = ctx;
-    const list = [];
-    for (const b0 of Array.isArray(a.bond) ? a.bond : [a.bond]) {
-      if (b0 === 'ownActive') {
-        for (const x of k.bondsOf(subject)) if (list.indexOf(x) < 0) list.push(x);
-      } else if (list.indexOf(b0) < 0) list.push(b0);
-    }
+    const pick = k.H.layerBonds[a.which];
     const used = k.state.used;
-    for (const b0 of list) {
-      const bond = k.bondOf(b0, ctx);
+    for (const bond of pick ? pick(a, ctx, k) : []) {
       if (!bond || k.tierOf(ps, bond) <= 0) continue;
       let v = Math.floor(k.value(a.value, ctx));
       if (a.cap > 0) {
@@ -146,5 +140,51 @@ export const BATTLE_ACTIONS = {
   },
   dp(a, ctx, k) {
     k.battle.addDp(ctx.ps.playerId, Math.floor(k.value(a.value, ctx)));
+  },
+};
+
+/**
+ * 战斗中加层数加给哪些盟约（vocab.js 的 LAYER_BONDS 中能用在战斗里的）：(a, ctx, k) → 盟约 id 列表（只加已激活的，由 layers 判断）。
+ */
+export const BATTLE_LAYER_BONDS = {
+  this(a, ctx) {
+    return ctx.owner.kind === 'bond' ? [ctx.owner.bond] : [];
+  },
+  pick(a, ctx, k) {
+    return (a.bond || []).map((b) => k.bondOf(b, ctx));
+  },
+  ownActive(a, ctx, k) {
+    return ctx.subject ? k.bondsOf(ctx.subject) : [];
+  },
+  top(a, ctx, k) {
+    let best = null;
+    for (const b of k.activeBonds(ctx.ps)) if (!best || k.layersOf(ctx.ps, b) > k.layersOf(ctx.ps, best)) best = b;
+    return best ? [best] : [];
+  },
+  random(a, ctx, k) {
+    const act = k.activeBonds(ctx.ps);
+    return act.length ? [act[Math.floor(k.battle.rng() * act.length) % act.length]] : [];
+  },
+  allActive(a, ctx, k) {
+    return k.activeBonds(ctx.ps);
+  },
+  neighbors(a, ctx, k) {
+    const s = ctx.subject;
+    if (!s) return [];
+    const other = k.ahead(s, a.dir === 'behind' ? -1 : 1);
+    let out = k.bondsOf(s);
+    for (const u of other) out = out.concat(k.bondsOf(u));
+    return out;
+  },
+  units(a, ctx, k) {
+    let out = [];
+    for (const u of k.targets(a.who, ctx)) out = out.concat(k.bondsOf(u));
+    return out;
+  },
+  core(a, ctx, k) {
+    return k.activeBonds(ctx.ps).filter(k.isCore);
+  },
+  extra(a, ctx, k) {
+    return k.activeBonds(ctx.ps).filter((b) => !k.isCore(b));
   },
 };

@@ -40,6 +40,14 @@ export function installRules(battle, RULES, hooks) {
     const raw = typeof battle.effectiveBondLayers === 'function' ? battle.effectiveBondLayers(ps.playerId, bond) : b && b.layers;
     return Math.max(0, Number(raw) || 0);
   }
+  function activeBonds(ps) {
+    return Object.keys((ps && ps.bonds) || {}).filter((b) => tierOf(ps, b) > 0);
+  }
+  /** 核心盟约（原版数据的 isCore）。 */
+  function isCore(bond) {
+    const r = battle.data && typeof battle.data.rawBond === 'function' ? battle.data.rawBond(bond) : null;
+    return !!(r && r.isCore);
+  }
   function playerOf(id) {
     for (const ps of battle.players) if (ps.playerId === id) return ps;
     return null;
@@ -156,11 +164,13 @@ export function installRules(battle, RULES, hooks) {
     let n = elite && v.elite != null ? v.elite : Number(v.n) || 0;
     if (v.layer) {
       // 多个盟约时只计已激活的盟约，层数合计（与官方“【A】【B】每叠加3层”相同）
-      const list = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      // 'core'：已激活的核心盟约的层数合计
+      const raw = Array.isArray(v.layer.bond) ? v.layer.bond : [v.layer.bond];
+      const list = raw[0] === 'core' ? activeBonds(ctx.ps).filter(isCore) : raw;
       let sum = 0;
       for (const b0 of list) {
         const bond = bondOf(b0, ctx);
-        if (list.length > 1 && tierOf(ctx.ps, bond) <= 0) continue;
+        if ((list.length > 1 || raw[0] === 'core') && tierOf(ctx.ps, bond) <= 0) continue;
         sum += layersOf(ctx.ps, bond);
       }
       n += v.layer.add * Math.floor(sum / (v.layer.every || 1));
@@ -273,7 +283,7 @@ export function installRules(battle, RULES, hooks) {
   /** 处理器使用的接口 */
   const k = {
     battle, hooks: hooks || {}, state, edgeTiles,
-    tierOf, layersOf, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, alive, mine, ownOps, ownTokens, ahead, hasStatus,
+    H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, alive, mine, ownOps, ownTokens, ahead, hasStatus,
     tileDist, inRange, anchors,
     matches, targets, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
   };

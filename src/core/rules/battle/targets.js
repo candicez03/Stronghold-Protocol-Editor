@@ -77,6 +77,21 @@ export const BATTLE_WHO = {
       return k.mine(u, ctx) && u.kind === 'op' && k.isEquipped(u);
     },
   },
+  selfFront: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => [s].concat(k.ahead(s, 1)));
+    },
+  },
+  selfBehind: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => [s].concat(k.ahead(s, -1)));
+    },
+  },
+  selfAround4: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => [s].concat(k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 4) === 1)));
+    },
+  },
   around4: {
     pick(ctx, k) {
       return k.relative(ctx, (s) => k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 4) === 1));

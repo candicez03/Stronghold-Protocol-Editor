@@ -40,10 +40,10 @@ const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} 
 const ACTIONS = [
   {
     // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
-    re: re(`^${BONDS}(?:盟约)?每叠加(\\d+)层，本干员(.+)$`),
+    re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，本干员(.+)$`),
     side: 'battle',
     build(m, { bonds }) {
-      const ids = bonds(namesIn(m[1]));
+      const ids = m[1] === '核心盟约' ? ['core'] : bonds(namesIn(m[1]));
       if (!ids) return null;
       const every = Number(m[2]);
       const layered = (n) => ({ n: 0, layer: { add: n, every, bond: ids.length > 1 ? ids : ids[0] } });
@@ -54,6 +54,19 @@ const ACTIONS = [
         out.push(...got);
       }
       return out;
+    },
+  },
+  {
+    // “【阿戈尔】盟约每叠加20层，使自身及周围四格的干员攻击力+1%，持续30秒”
+    re: re(`^${BONDS}盟约每叠加(\\d+)层，使(自身及周围四格的干员|自身及身前一格的?干员|自身及身后一格的?干员)(.+?)，持续(\\d+)秒$`),
+    side: 'battle',
+    build(m, { bonds }) {
+      const ids = bonds(namesIn(m[1]));
+      if (!ids) return null;
+      const who = m[3].includes('周围') ? 'selfAround4' : m[3].includes('身前') ? 'selfFront' : 'selfBehind';
+      const layered = (n) => ({ n: 0, layer: { add: n, every: Number(m[2]), bond: ids.length > 1 ? ids : ids[0] } });
+      const got = statSteps(m[4], who, layered);
+      return got ? got.map((b) => ({ ...b, dur: 'sec', sec: Number(m[5]) })) : null;
     },
   },
   { re: /^所有干员(.+)$/, build: (m) => statSteps(m[1], 'allies', plain) ?? undefined },
@@ -140,7 +153,7 @@ const LAYERS = [
       if (!ids) return null;
       if (side === 'battle') {
         if (!already || value(1).per) return null;
-        return { t: 'battleLayers', bond: ids, value: value(Number(m[3])), temp: m[2] ? 'yes' : 'no', cap: notes.battleCap ?? 0 };
+        return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), temp: m[2] ? 'yes' : 'no', cap: notes.battleCap ?? 0 };
       }
       if (m[2]) return null;
       return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), needActive: already || !notes.noActive ? 'yes' : 'no' };
@@ -149,7 +162,7 @@ const LAYERS = [
   {
     re: /^自身已激活的盟约层数\+(\d+)$/,
     build(m, { side, value, notes }) {
-      if (side === 'battle') return value(1).per ? null : { t: 'battleLayers', bond: ['ownActive'], value: value(Number(m[1])), temp: 'no', cap: notes.battleCap ?? 0 };
+      if (side === 'battle') return value(1).per ? null : { t: 'layers', which: 'ownActive', value: value(Number(m[1])), temp: 'no', cap: notes.battleCap ?? 0 };
       return { t: 'layers', which: 'ownActive', value: value(Number(m[1])), needActive: 'yes' };
     },
   },
@@ -158,9 +171,14 @@ const LAYERS = [
   { re: /^自身正前方的所有干员所属已激活盟约分别各?层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'frontAll', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^(?:当前)?所有已激活的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'allActive', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^自身所属的?盟约层数\+(\d+)$/, side: 'prep', build: (m, { value, notes }) => ({ t: 'layers', which: 'own', value: value(Number(m[1])), needActive: notes.noActive ? 'no' : 'yes' }) },
-  { re: /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'top', value: value(Number(m[1])), needActive: 'yes' }) },
+  { re: /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/, build: (m, { value, notes }) => ({ t: 'layers', which: 'top', value: value(Number(m[1])), needActive: 'yes', cap: notes.battleCap ?? 0 }) },
   {
-    re: /^自身及身(前|后)一格干员的?已激活的?盟约(?:分别各?)?层数\+(\d+)$/,
+    re: /^(自身及身后一格|身后一格|自身及身前一格|身前一格)干员已激活的盟约层数\+(\d+)$/,
+    side: 'battle',
+    build: (m, { value, notes }) => ({ t: 'layers', which: 'units', who: { 自身及身后一格: 'selfBehind', 身后一格: 'behind', 自身及身前一格: 'selfFront', 身前一格: 'front' }[m[1]], value: value(Number(m[2])), cap: notes.battleCap ?? 0 }),
+  },
+  {
+    re: /^自身以?及身(前|后)一格干员的?已激活的?盟约(?:分别各?)?层数\+(\d+)$/,
     side: 'prep',
     build: (m, { value }) => ({ t: 'layers', which: 'neighbors', dir: m[1] === '前' ? 'front' : 'behind', value: value(Number(m[2])), needActive: 'yes' }),
   },

@@ -213,7 +213,7 @@ test('战斗解释器：动作调用原版接口（状态、伤害、治疗、�
       on('sp', { t: 'sp', who: 'self', value: { n: 5 } }),
       on('sh', { t: 'shield', who: 'self', value: { n: 2 } }),
       on('dp', { t: 'dp', value: { n: 2 } }),
-      on('ly', { t: 'battleLayers', bond: ['yan'], value: { n: 3 }, cap: 4 }),
+      on('ly', { t: 'layers', which: 'pick', bond: ['yan'], value: { n: 3 }, cap: 4 }),
       on('tl', { t: 'battleLayers', bond: ['yan'], value: { n: 1 }, temp: 'yes' }),
       on('own', { t: 'battleLayers', bond: ['ownActive'], value: { n: 1 } }),
       on('rp', { t: 'buff', who: 'self', stat: 'respawnPct', value: { n: -0.1 }, dur: 'battle' }),
@@ -238,6 +238,42 @@ test('战斗解释器：动作调用原版接口（状态、伤害、治疗、�
     const mods = (k) => calls(log, 'buff').find((x) => x[1] === `sp-editor:r:${k}`)[2];
     assert.ok(near(mods('rp').redeployMul, 0.9));
     assert.deepEqual(mods('ig'), { defIgnorePct: 0.3, resIgnorePct: 0.3 });
+  }));
+
+test('战斗解释器：加层数加给最多、核心、附加、随机、所有已激活、相邻、这些干员各自的盟约，上限按盟约分别计算；本干员和身前、身后、周围四格；核心盟约的层数', () =>
+  both(({ setup }) => {
+    const on = (id, a) => ({ id, when: { t: 'deploy', who: 'self' }, do: [a] });
+    const rules = flatRules(
+      { kind: 'char', char: 'cs' },
+      on('top', { t: 'layers', which: 'top', value: { n: 1 } }),
+      on('core', { t: 'layers', which: 'core', value: { n: 2 } }),
+      on('extra', { t: 'layers', which: 'extra', value: { n: 3 } }),
+      on('units', { t: 'layers', which: 'units', who: 'selfBehind', value: { n: 4 } }),
+      on('nb', { t: 'layers', which: 'neighbors', dir: 'front', value: { n: 5 } }),
+      on('rnd', { t: 'layers', which: 'random', value: { n: 6 } }),
+      on('all', { t: 'layers', which: 'allActive', value: { n: 7 } }),
+      on('cap', { t: 'layers', which: 'units', who: 'selfAround4', value: { n: 8 }, cap: 10 }),
+      on('tmp', { t: 'layers', which: 'core', value: { n: 9 }, temp: 'yes' }),
+      on('cv', { t: 'dp', value: { n: 0, layer: { bond: 'core', add: 1, every: 5 } } }),
+      ...['selfFront', 'selfBehind', 'selfAround4'].map((who, i) => on(who, { t: 'heal', who, value: { n: (i + 1) / 100 } })),
+    );
+    const ps = [{ playerId: 'p1', bonds: { yan: { active: true, tier: 1, layers: 10 }, lat: { active: true, tier: 1, layers: 20 }, kj: { active: false, tier: 0, layers: 30 } } }];
+    const s = op({ id: 's', charId: 'cs', r: 1, c: 1, bonds: ['yan'] });
+    const f = op({ id: 'f', r: 1, c: 2, bonds: ['lat'] });
+    const bk = op({ id: 'bk', r: 1, c: 0, bonds: ['kj', 'lat'] });
+    const d = op({ id: 'd', r: 2, c: 2, bonds: ['yan'] });
+    const battle = setup(rules, { players: ps, core: ['yan'], units: [s, f, bk, d] });
+    battle.emit('deploy', { unit: s, initial: true });
+    assert.deepEqual(
+      calls(battle.log, 'layers').map(([, bond, n]) => bond + n),
+      ['lat1', 'yan2', 'lat3', 'yan4', 'lat4', 'yan5', 'lat5', 'yan6', 'yan7', 'lat7', 'yan8', 'lat8', 'lat2'],
+      '未激活的【谢拉格】不加；周围四格有两名【拉特兰】干员，上限 10 时第二次只加 2',
+    );
+    assert.deepEqual(calls(battle.log, 'tempLayers'), [['p1', 'yan', 9]]);
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 2]], '核心盟约【炎】10 层，每 5 层 +1');
+    const heal = {};
+    for (const [id, amount] of calls(battle.log, 'heal')) (heal[Math.round(amount)] ??= []).push(id);
+    assert.deepEqual(heal, { 1: ['s', 'f'], 2: ['s', 'bk'], 3: ['s', 'f', 'bk'] });
   }));
 
 test('战斗解释器：弹药、补充弹药、复活、再部署、寒风', () =>
@@ -505,12 +541,14 @@ test('备战解释器：购买价格只读不改计数，按对象和条件改�
   }));
 
 test('词表与战斗处理器表一致：run 含 script 的战斗积木都有处理器，处理器都对应词表中的积木', async () => {
-  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER } = await import('../src/core/rules/vocab.js');
+  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER, LAYER_BONDS, optionSide } = await import('../src/core/rules/vocab.js');
   const { BATTLE_HANDLERS } = await import('../src/core/rules/battle/index.js');
   const H = BATTLE_HANDLERS;
   const script = (def) => def.run.includes('script');
   const battleSide = (def) => def.side === 'battle' || def.side === 'both';
   for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'battle') assert.equal(k in H.act, script(def), `动作 ${k}`);
+  for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'both' && script(def)) assert.ok(k in H.act, `两边都能用的动作 ${k}`);
+  for (const [k, o] of Object.entries(LAYER_BONDS)) assert.equal(!!H.layerBonds[k], optionSide(o) !== 'prep', `加层数的盟约 ${k}`);
   for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'battle') assert.equal(k in H.trig, script(def), `触发 ${k}`);
   for (const [k, def] of Object.entries(CONDITIONS)) if (battleSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
   for (const [k, def] of Object.entries(WHO)) if (battleSide(def)) assert.ok(H.who[k]?.pick, `对象 ${k}`);
@@ -529,7 +567,7 @@ test('词表与战斗处理器表一致：run 含 script 的战斗积木都有�
 });
 
 test('词表与备战处理器表一致：run 含 script 的备战积木都有处理器，处理器都对应词表中的积木', async () => {
-  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER, LAYER_BONDS } = await import('../src/core/rules/vocab.js');
+  const { ACTIONS, TRIGGERS, CONDITIONS, WHO, VALUE_PER, LAYER_BONDS, optionSide } = await import('../src/core/rules/vocab.js');
   const { PREP_HANDLERS } = await import('../src/core/rules/prep/index.js');
   const H = PREP_HANDLERS;
   const script = (def) => def.run.includes('script');
@@ -537,7 +575,8 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'prep') assert.equal(k in H.act, script(def), `动作 ${k}`);
   for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'prep') assert.equal(k in H.trig, script(def), `触发 ${k}`);
   for (const [k, def] of Object.entries(CONDITIONS)) if (prepSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
-  for (const k of Object.keys(LAYER_BONDS)) assert.ok(H.layerBonds[k], `加层数的盟约 ${k}`);
+  for (const [k, def] of Object.entries(ACTIONS)) if (def.side === 'both' && script(def)) assert.ok(k in H.act, `两边都能用的动作 ${k}`);
+  for (const [k, o] of Object.entries(LAYER_BONDS)) assert.equal(!!H.layerBonds[k], optionSide(o) !== 'battle', `加层数的盟约 ${k}`);
   // 备战中能当触发者的对象都能判断
   for (const [k, def] of Object.entries(WHO)) if (def.subject && prepSide({ side: def.subjectSide ?? def.side })) assert.ok(H.who[k], `对象 ${k}`);
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);

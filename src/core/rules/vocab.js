@@ -13,6 +13,7 @@
 //   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下方 VALUE）
 //   enum 的选项可以写成 { label, side }：side 表示这个选项只能用在战斗里或备战阶段（检查时报问题）
 //   when：{ 参数: 值 } 只有满足时才有这个参数（积木上才显示）
+//   side：这个参数只在战斗里或备战阶段有意义（同时能用在两边的积木，另一边的效果里不显示）
 //
 // 积木的句子（text）通常是一个字符串，{参数} 处填参数；同一块积木按某个参数换说法时写成
 //   { by: '参数', 值1: '句子1', 值2: '句子2' }，用 textOf() 取出当前的句子。
@@ -70,6 +71,9 @@ export const WHO = Object.freeze({
   around8: { label: '周围8格的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   front: { label: '身前一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身前；作为动作的对象时看触发者身前' },
   behind: { label: '身后一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身后；作为动作的对象时看触发者身后' },
+  selfFront: { label: '自身和身前一格的干员', side: 'battle' },
+  selfBehind: { label: '自身和身后一格的干员', side: 'battle' },
+  selfAround4: { label: '自身和周围4格的干员', side: 'battle' },
   alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
   source: { label: '伤害来源', side: 'battle' },
@@ -212,18 +216,19 @@ export const PLACES = Object.freeze({ near: '离自己的干员最近的空位',
 /** 召唤物位置的补充说明（选项保持简短，说明给 AI 和积木的提示）。 */
 export const PLACE_HINTS = Object.freeze({ left: '从中间的行向两边排开，2 个时在中间两排' });
 
-/** 盟约层数的获得者（备战）。 */
+/** 加层数加给哪些盟约。写成 { label, side } 的只能用在战斗里或备战阶段。 */
 export const LAYER_BONDS = Object.freeze({
   this: '本盟约',
   pick: '指定的盟约',
-  own: '自身所属的盟约',
+  own: { label: '自身所属的盟约', side: 'prep' },
   ownActive: '自身已激活的盟约',
   top: '层数最多的已激活盟约',
   random: '随机一个已激活的盟约',
   allActive: '所有已激活的盟约',
   neighbors: '自身和相邻一格干员各自的已激活盟约',
-  frontAll: '自身正前方所有干员各自的已激活盟约',
-  benchEach: '整备区每名干员各自的已激活盟约',
+  frontAll: { label: '自身正前方所有干员各自的已激活盟约', side: 'prep' },
+  benchEach: { label: '整备区每名干员各自的已激活盟约', side: 'prep' },
+  units: { label: '这些干员各自的已激活盟约', side: 'battle' },
   core: '已激活的核心盟约',
   extra: '已激活的附加盟约',
 });
@@ -262,18 +267,20 @@ export const ACTIONS = Object.freeze({
     },
   },
   wind: { cat: 'fight', side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'sec', min: 0.1, max: 30, def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
-  battleLayers: { cat: 'layers', side: 'battle', text: '使已激活的{bond}层数+{value}', run: ['dsl', 'script'], params: { bond: { type: 'bond', def: 'this', many: true }, value: { type: 'value', def: 1 }, temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no' }, cap: { type: 'int', min: 0, max: 999, def: 0, hint: '每场战斗至多加几层，0 是不限' } } },
   dp: { cat: 'support', side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
   // 备战
   funds: { cat: 'funds', side: 'prep', text: '获得{value}资金', run: ['dsl', 'script'], params: { value: { type: 'value', def: 2 } } },
   nextFunds: { cat: 'funds', side: 'prep', text: '下个休整期额外获得{value}资金', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
   setIncome: { cat: 'funds', side: 'prep', text: '这回合的收入改为{value}', run: ['dsl', 'script'], params: { value: { type: 'value', def: 0 } } },
   layers: {
-    cat: 'layers', side: 'prep', text: '使{which}层数+{value}', run: ['official', 'dsl', 'script'],
+    cat: 'layers', side: 'both', text: '使{which}层数+{value}', run: ['official', 'dsl', 'script'],
     params: {
       which: { type: 'enum', options: LAYER_BONDS, def: 'this' }, bond: { type: 'bond', def: '', when: { which: 'pick' }, many: true },
+      who: { type: 'who', def: 'behind', when: { which: 'units' } },
       dir: { type: 'enum', options: { front: '身前', behind: '身后' }, def: 'front', when: { which: 'neighbors' } },
-      value: { type: 'value', def: 2 }, needActive: { type: 'enum', options: { yes: '盟约要已激活', no: '无需激活盟约' }, def: 'yes' },
+      value: { type: 'value', def: 2 }, needActive: { type: 'enum', options: { yes: '盟约要已激活', no: '无需激活盟约' }, def: 'yes', side: 'prep' },
+      temp: { type: 'enum', options: { no: '固定层数', yes: '临时层数' }, def: 'no', side: 'battle' },
+      cap: { type: 'int', min: 0, max: 999, def: 0, side: 'battle', hint: '每场战斗至多加几层，0 是不限' },
     },
   },
   item: {
@@ -307,7 +314,7 @@ export const ACTIONS = Object.freeze({
 /**
  * 数值表达式：{ n, layer?, per?, max?, elite? }
  *   n      基础值
- *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再增加 add（“受层数影响”）
+ *   layer  { add, every = 1, bond = 'this' }：盟约每叠加 every 层再增加 add（“受层数影响”）；bond 为 'core' 时是已激活的核心盟约的层数合计
  *   per    { add, what, every = 1, bond? }：每有 every 个 what 再增加 add（what：VALUE_PER 的键）
  *          bond：只数这个盟约的干员（VALUE_PER 中带 bond 的项；'this' 为本盟约，'top' 为层数最多的已激活盟约）
  *   max    上限（0 或不写表示不限）

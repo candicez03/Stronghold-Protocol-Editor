@@ -41,7 +41,7 @@ test('合并的积木：旧工程里合并前的写法规整成现在的积木�
     if: [{ t: 'roundFrom', n: 3 }, { t: 'isElite', who: 'self' }],
     do: [{ t: 'randomItem', count: { n: 2 } }, { t: 'randomChess', bond: 'yan', tier: 'same' }],
   });
-  assert.deepEqual(r.if, [{ t: 'round', mode: 'from', n: 3, from: 2 }, { t: 'state', who: 'self', state: 'elite' }]);
+  assert.deepEqual(r.if, [{ t: 'round', mode: 'from', n: 3 }, { t: 'state', who: 'self', state: 'elite' }]);
   assert.deepEqual(r.do.map((a) => [a.t, a.source]), [['item', 'random'], ['chess', 'random']]);
   assert.equal(ruleText(r), '第3回合起，每回合开始时，本干员是精锐时，获得2件随机装备（不高于调度中心等级）；获得1名【yan】干员（同等阶）');
   const b = normalizeRule({ id: 'b', when: { t: 'attack', who: 'self' }, if: [{ t: 'onlyOne', who: 'members' }, { t: 'roundEvery', n: 2, from: 1 }, { t: 'blocking', who: 'self' }], do: [{ t: 'dp', value: 1 }] });
@@ -316,7 +316,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   const text = (r) => ruleText(r, { bond: (id) => ({ testShip: '测试盟约', otherShip: '另一个' })[id] ?? id, item: () => '短剑' });
   // 备战：时机、层数、无需激活、整备区、每有…、上限
   assert.equal(text(one('<休整期结束时>使已激活的【测试盟约】层数+4')), '休整期结束时，使已激活的【测试盟约】层数+4');
-  assert.deepEqual(one('<获得时>【测试盟约】【另一个】层数+5（无需激活盟约）').do[0], { t: 'layers', which: 'pick', bond: ['testShip', 'otherShip'], dir: 'front', value: { n: 5 }, needActive: 'no' });
+  assert.deepEqual(one('<获得时>【测试盟约】【另一个】层数+5（无需激活盟约）').do[0], { t: 'layers', which: 'pick', bond: ['testShip', 'otherShip'], value: { n: 5 }, needActive: 'no' });
   assert.deepEqual(one('<获得时>【测试盟约】层数+6、【另一个】层数+3（无需激活盟约）').do.map((s) => [s.bond, s.value.n]), [[['testShip'], 6], [['otherShip'], 3]]);
   const top = one('<休整期结束时>当前激活且层数最多的盟约层数+2，此干员在整备区时也有效');
   assert.deepEqual(top.if, [{ t: 'inBench' }]);
@@ -331,9 +331,9 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(attr.do[0].value, { n: 0, layer: { add: 0.01, every: 3, bond: ['testShip', 'otherShip'] } });
   assert.match(text(attr), /【测试盟约】【另一个】每叠加3层\+1%/);
   const sk = one('<战斗中>每次开启技能时使已激活的【测试盟约】层数+1（每回合至多叠加5层）');
-  assert.deepEqual([sk.when, sk.do[0].t, sk.do[0].cap], [{ t: 'skillStart', who: 'self' }, 'battleLayers', 5]);
+  assert.deepEqual([sk.when, sk.do[0].t, sk.do[0].cap], [{ t: 'skillStart', who: 'self' }, 'layers', 5]);
   assert.deepEqual(one('<战斗中>首次开启技能时，使已激活的【测试盟约】层数+5').if, [{ t: 'first', per: 'battle' }]);
-  assert.deepEqual(one('<战斗中>开启技能时，使自身已激活的盟约层数+2（每场作战至多6层）').do[0].bond, ['ownActive']);
+  assert.deepEqual(one('<战斗中>开启技能时，使自身已激活的盟约层数+2（每场作战至多6层）').do[0].which, 'ownActive');
   assert.deepEqual(one('攻击力和生命值+20%').do.map((s) => [s.stat, s.value.n]), [['atkPct', 0.2], ['hpPct', 0.2]]);
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
@@ -350,7 +350,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(parseLine('【不稳定要素】', band), []);
   assert.deepEqual(parseLine('在<测试盟约>部分干员缺席时体验可能不完整', band), []);
   const r3 = one('【不稳定要素】第3回合获得1件特殊装备<突变细胞>', band);
-  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', mode: 'at', n: 3, from: 2 }], 'item_c']);
+  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', mode: 'at', n: 3 }], 'item_c']);
   const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
   assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
   // 多行：识别出的编号，无法识别的列出
@@ -388,7 +388,7 @@ test('官方说明的其他写法：<被击倒时>、两个时机并列、期数
     return r;
   };
   const [death] = got('<被击倒时>使已激活的【不屈】层数+2');
-  assert.deepEqual([death.when, death.do[0].t, death.do[0].bond], [{ t: 'death', who: 'self' }, 'battleLayers', ['buqu']]);
+  assert.deepEqual([death.when, death.do[0].t, death.do[0].bond], [{ t: 'death', who: 'self' }, 'layers', ['buqu']]);
   // 两个备战时机：各成一条效果，动作相同
   const two = got('<进入休整期时><休整期结束时>使已激活的【远见】层数+4');
   assert.deepEqual(two.map((r) => r.when.t), ['prepStart', 'prepEnd']);
@@ -522,7 +522,7 @@ test('每 N 次：“自身每消耗7发子弹”“每击倒2名敌人”读成
   const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
   const [ammo] = parseLine('<战斗中>自身每消耗7发子弹，使已激活的【拉特兰】层数+7、【远见】层数+3（每场战斗分别至多触发7次）', ctx);
   assert.deepEqual([ammo.when, ammo.limit], [{ t: 'ammoUsed', who: 'self' }, { perBattle: 7, every: 7 }]);
-  assert.deepEqual(ammo.do.map((a) => [a.t, a.bond]), [['battleLayers', ['lat']], ['battleLayers', ['visi']]], '“已激活的”对后面一项同样有效');
+  assert.deepEqual(ammo.do.map((a) => [a.t, a.bond]), [['layers', ['lat']], ['layers', ['visi']]], '“已激活的”对后面一项同样有效');
   assert.equal(ruleText(ammo, names), '本干员每消耗7发弹药时，使已激活的【拉特兰】层数+7；使已激活的【远见】层数+3（每场战斗至多7次）');
   const [kill] = parseLine('<战斗中>每击倒2名敌人时，使已激活的【突袭】层数+1', ctx);
   assert.deepEqual([kill.when.t, kill.limit], ['kill', { every: 2 }]);
@@ -583,6 +583,28 @@ test('触发者：每种触发只能选对得上的一方；规整时选错的�
   assert.ok(!subjectWho('enemyStatus').includes('members'), '陷入状态的只能是敌人');
   assert.ok(!subjectWho('buy').includes('front'), '身前一格只在战斗中能作为触发者');
   assert.equal(normalizeRule({ when: { t: 'hitDealt', who: 'enemies' }, do: [{ t: 'dp', value: 1 }] }).when.who, 'members');
+});
+
+test('加层数：战斗中加给层数最多的盟约和这些干员各自的盟约；核心盟约的层数；自身及周围四格的干员', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 阿戈尔: 'agl', 炎: 'yan' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const read = (line) => {
+    const r = parseLine(line, ctx);
+    assert.ok(r, line);
+    return r.map((x) => ruleText(x, names));
+  };
+  assert.deepEqual(read('<战斗中>开启技能时，同一行每有1名干员，当前已激活且层数最多的盟约层数+2（每场作战至多20层）'), ['本干员开启技能时，使层数最多的已激活盟约层数：同一行每有1名干员+2（每场战斗至多20层）']);
+  assert.deepEqual(read('<战斗中>部署时使自身及身后一格干员已激活的盟约层数+2（每场战斗至多叠加18层）'), ['本干员部署时，使自身和身后一格的干员各自的已激活盟约层数+2（每场战斗至多18层）']);
+  assert.deepEqual(read('<休整期结束时>使自身以及身前一格干员已激活的盟约层数+9'), ['休整期结束时，使自身和身前一格干员各自的已激活盟约层数+9']);
+  assert.deepEqual(read('<战斗中>部署时【阿戈尔】盟约每叠加10层，使自身及周围四格的干员攻击力+1%，持续30秒'), ['本干员部署时，自身和周围4格的干员攻击力【阿戈尔】每叠加10层+1%，持续30秒']);
+  assert.deepEqual(read('核心盟约每叠加3层，本干员攻击力和生命值+1%'), ['本干员攻击力核心盟约每叠加3层+1%；本干员生命值核心盟约每叠加3层+1%']);
+  // 战斗和备战共用一块积木：只能用在另一边的选项和参数在规整时去掉
+  const [battle] = parseLine('<战斗中>开启技能时，当前已激活且层数最多的盟约层数+3', ctx);
+  assert.deepEqual(battle.do[0], { t: 'layers', which: 'top', value: { n: 3 }, temp: 'no', cap: 0 });
+  const [prep] = parseLine('<休整期结束时>使已激活的核心盟约层数+10', ctx);
+  assert.deepEqual(prep.do[0], { t: 'layers', which: 'core', value: { n: 10 }, needActive: 'yes' });
 });
 
 test('数值：整备区人数、同一行人数、某盟约不同阶的干员数、售出价格合计、调度中心等级；加给核心、附加盟约和整备区、正前方的干员；一行几项各有上限时拆开', async () => {

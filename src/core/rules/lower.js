@@ -153,7 +153,7 @@ function traitDsl(rule) {
     const v = num(a.value);
     return v ? { kind: `${when}.layers`, normal: { amount: v.n }, elite: { amount: v.elite }, bonds: a.bond, item: '', dir: 'front', cond } : null;
   }
-  if (a.t === 'item') {
+  if (a.t === 'item' && a.source === 'pick') {
     const v = num(a.count);
     return v ? { kind: `${when}.gainItem`, normal: { count: v.n }, elite: { count: v.elite }, bonds: [], item: a.item, dir: 'front', cond } : null;
   }

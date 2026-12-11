@@ -35,6 +35,23 @@ test('积木盒分类：每块积木都属于词表里的一类，每类都有�
   }
 });
 
+test('合并的积木：旧工程里合并前的写法规整成现在的积木，白话不变；只能用在战斗里的选项放进备战报问题', () => {
+  const r = normalizeRule({
+    id: 'a', when: { t: 'roundStart' },
+    if: [{ t: 'roundFrom', n: 3 }, { t: 'isElite', who: 'self' }],
+    do: [{ t: 'randomItem', count: { n: 2 } }, { t: 'randomChess', bond: 'yan', tier: 'same' }],
+  });
+  assert.deepEqual(r.if, [{ t: 'round', mode: 'from', n: 3, from: 2 }, { t: 'state', who: 'self', state: 'elite' }]);
+  assert.deepEqual(r.do.map((a) => [a.t, a.source]), [['item', 'random'], ['chess', 'random']]);
+  assert.equal(ruleText(r), '第3回合起，每回合开始时，本干员是精锐时，获得2件随机装备（不高于调度中心等级）；获得1名【yan】干员（同等阶）');
+  const b = normalizeRule({ id: 'b', when: { t: 'attack', who: 'self' }, if: [{ t: 'onlyOne', who: 'members' }, { t: 'roundEvery', n: 2, from: 1 }, { t: 'blocking', who: 'self' }], do: [{ t: 'dp', value: 1 }] });
+  assert.deepEqual(b.if.slice(0, 2), [{ t: 'onBoard', cmp: 'only', n: 1, who: 'members' }, { t: 'round', mode: 'every', n: 2, from: 1 }]);
+  assert.equal(ruleText(b), '本干员攻击时，场上只有1名本盟约干员且每2个回合（从第1回合起）且本干员正在阻挡敌人时，获得1点部署费用');
+  const prep = normalizeRule({ id: 'c', when: { t: 'roundStart' }, if: [{ t: 'state', who: 'self', state: 'blocking' }], do: [{ t: 'funds', value: 1 }] });
+  assert.ok(checkRule(prep, { attach: 'trait' }).problems.includes('“正在阻挡敌人”只能用在战斗里。'));
+  assert.deepEqual(checkRule(normalizeRule({ ...prep, if: [{ t: 'state', who: 'self', state: 'elite' }] }), { attach: 'trait' }).problems, []);
+});
+
 test('规整：认不得的积木丢掉，数值、id 去重、上限', () => {
   const rules = normalizeRules([
     { id: 'a', when: { t: 'nope' }, do: [] },
@@ -306,7 +323,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(one('<休整期结束时>本回合每花费3资金，使已激活的【测试盟约】层数+2').do[0].value, { n: 0, per: { add: 2, what: 'roundSpend', every: 3 } });
   assert.deepEqual(one('<休整期结束时>本回合每获得过1名干员(已获得{showtag_value_1}名)，使已激活的【测试盟约】层数+1（每回合至多叠加12层）').do[0].value, { n: 0, per: { add: 1, what: 'roundGain' }, max: 12 });
   assert.equal(one('<售出时>进入下个休整期额外获得2资金').do[0].t, 'nextFunds');
-  assert.deepEqual(one('<获得时>获得1件“短剑”').do[0], { t: 'item', item: 'item_x', count: { n: 1 } });
+  assert.deepEqual(one('<获得时>获得1件“短剑”').do[0], { t: 'item', source: 'pick', item: 'item_x', count: { n: 1 } });
   assert.deepEqual(one('<刷新时>若为本回合首次主动刷新，使已激活的【测试盟约】层数+4（此干员在整备区也生效）').if, [{ t: 'first', per: 'round' }, { t: 'inBench' }]);
   // 战斗：随层数变化的属性（多个盟约合计）、开启技能时加层（每场上限）、首次、常驻属性
   const attr = one('【测试盟约】【另一个】每叠加3层，本干员攻击力+1%');
@@ -333,7 +350,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(parseLine('【不稳定要素】', band), []);
   assert.deepEqual(parseLine('在<测试盟约>部分干员缺席时体验可能不完整', band), []);
   const r3 = one('【不稳定要素】第3回合获得1件特殊装备<突变细胞>', band);
-  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', n: 3 }], 'item_c']);
+  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', mode: 'at', n: 3, from: 2 }], 'item_c']);
   const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
   assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
   // 多行：识别出的编号，无法识别的列出

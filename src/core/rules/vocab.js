@@ -11,6 +11,25 @@
 // 参数类型（params 的 type）：
 //   int / num / pct（百分数，存为小数）/ sec（秒）/ bond（盟约 id，'this' 为本盟约）/ item / chess / token（工程中的召唤物 key）
 //   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下方 VALUE）
+//   enum 的选项可以写成 { label, side }：side 表示这个选项只能用在战斗里或备战阶段（检查时报问题）
+//   when：{ 参数: 值 } 只有满足时才有这个参数（积木上才显示）
+//
+// 积木的句子（text）通常是一个字符串，{参数} 处填参数；同一块积木按某个参数换说法时写成
+//   { by: '参数', 值1: '句子1', 值2: '句子2' }，用 textOf() 取出当前的句子。
+//
+// 合并积木：意思相近的积木合成一块，用参数区分（例如“第几回合 / 从第几回合起 / 每几个回合”），积木盒里不必一块块找。
+// 旧工程中合并前的写法由 ir.js 的 LEGACY 换成现在的写法。
+
+/** 积木当前的句子（见文件开头）。 */
+export function textOf(def, obj = {}) {
+  const t = def?.text;
+  if (!t || typeof t === 'string') return t ?? '';
+  return t[obj[t.by]] ?? t[def.params?.[t.by]?.def] ?? '';
+}
+
+/** enum 选项的文字和可用阶段（选项可以是字符串或 { label, side }）。 */
+export const optionLabel = (o) => (typeof o === 'string' ? o : o?.label ?? '');
+export const optionSide = (o) => (typeof o === 'string' ? 'both' : o?.side ?? 'both');
 
 /** 挂载点：效果所在的位置。 */
 export const ATTACH = Object.freeze({
@@ -122,20 +141,28 @@ export const CONDITIONS = Object.freeze({
   layers: { cat: 'bond', text: '{bond}层数至少{n}', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 40 } }, side: 'both', run: ['script'] },
   active: { cat: 'bond', text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
   activeBonds: { cat: 'bond', text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
-  round: { cat: 'round', text: '第{n}回合', params: { n: { type: 'int', min: 1, max: 99, def: 1 } }, side: 'prep', run: ['dsl', 'script'] },
-  roundFrom: { cat: 'round', text: '第{n}回合起', params: { n: { type: 'int', min: 1, max: 99, def: 4 } }, side: 'prep', run: ['script'] },
-  roundEvery: { cat: 'round', text: '每{n}个回合（从第{from}回合起）', params: { n: { type: 'int', min: 1, max: 20, def: 2 }, from: { type: 'int', min: 1, max: 99, def: 2 } }, side: 'prep', run: ['script'] },
+  round: {
+    cat: 'round', side: 'prep', run: ['dsl', 'script'], hint: '“第几回合”可以走原版 DSL；另外两种由备战解释器判断',
+    text: { by: 'mode', at: '第{n}回合', from: '第{n}回合起', every: '每{n}个回合（从第{from}回合起）' },
+    params: {
+      mode: { type: 'enum', options: { at: '只在这一回合', from: '从这一回合起', every: '每隔几个回合' }, def: 'at' },
+      n: { type: 'int', min: 1, max: 99, def: 1 }, from: { type: 'int', min: 1, max: 99, def: 2, when: { mode: 'every' } },
+    },
+  },
   chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'both', run: ['dsl', 'script'] },
   hpBelow: { cat: 'unit', text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
   has: { cat: 'unit', text: '{who}处于{status}', params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold' } }, side: 'battle', run: ['dsl', 'script'] },
-  isElite: { cat: 'unit', text: '{who}是精锐', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
-  equipped: { cat: 'unit', text: '{who}携带装备', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
-  blocking: { cat: 'unit', text: '{who}正在阻挡敌人', params: { who: { type: 'who', def: 'self' } }, side: 'battle', run: ['script'] },
+  state: {
+    cat: 'unit', text: '{who}{state}', side: 'both', run: ['script'],
+    params: { who: { type: 'who', def: 'self' }, state: { type: 'enum', options: { elite: '是精锐', equipped: '携带装备', blocking: { label: '正在阻挡敌人', side: 'battle' } }, def: 'elite' } },
+  },
   first: { cat: 'limit', text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
   firstOnTarget: { cat: 'limit', text: '对这名目标是第一次', side: 'battle', run: ['script'], hint: '每名触发者对每名目标敌人每场战斗只生效一次（“对每名敌人首次造成伤害时”）；没有目标的触发不会生效' },
-  onBoard: { cat: 'board', text: '场上至少有{n}名{who}', params: { n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } }, side: 'both', run: ['script'] },
+  onBoard: {
+    cat: 'board', text: '场上{cmp}{n}名{who}', side: 'both', run: ['script'],
+    params: { cmp: { type: 'enum', options: { least: '至少有', only: '只有' }, def: 'least' }, n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } },
+  },
   sameRow: { cat: 'board', text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
-  onlyOne: { cat: 'board', text: '场上只有1名{who}', params: { who: { type: 'who', def: 'members' } }, side: 'battle', run: ['script'] },
   inBench: { cat: 'board', text: '在整备区里也有效', side: 'prep', run: ['official', 'script'] },
 });
 
@@ -245,12 +272,19 @@ export const ACTIONS = Object.freeze({
       value: { type: 'value', def: 2 }, needActive: { type: 'enum', options: { yes: '盟约要已激活', no: '无需激活盟约' }, def: 'yes' },
     },
   },
-  item: { cat: 'gain', side: 'prep', text: '获得{count}件{item}', run: ['official', 'dsl', 'script'], params: { item: { type: 'item', def: '' }, count: { type: 'value', def: 1 } } },
-  randomItem: { cat: 'gain', side: 'prep', text: '获得{count}件随机装备（不高于调度中心等级）', run: ['script'], params: { count: { type: 'value', def: 1 } } },
-  chess: { cat: 'gain', side: 'prep', text: '获得1名{chess}', run: ['official', 'script'], params: { chess: { type: 'chess', def: '' } } },
-  randomChess: {
-    cat: 'gain', side: 'prep', text: '获得1名{bond}干员（{tier}）', run: ['script'],
-    params: { bond: { type: 'bond', def: '' }, tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop' } },
+  item: {
+    cat: 'gain', side: 'prep', run: ['official', 'dsl', 'script'], hint: '指定的装备可以走原版 DSL；随机装备由备战解释器发放',
+    text: { by: 'source', pick: '获得{count}件{item}', random: '获得{count}件随机装备（不高于调度中心等级）' },
+    params: { source: { type: 'enum', options: { pick: '指定的装备', random: '随机装备' }, def: 'pick' }, item: { type: 'item', def: '', when: { source: 'pick' } }, count: { type: 'value', def: 1 } },
+  },
+  chess: {
+    cat: 'gain', side: 'prep', run: ['official', 'script'],
+    text: { by: 'source', pick: '获得1名{chess}', random: '获得1名{bond}干员（{tier}）' },
+    params: {
+      source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员' }, def: 'pick' }, chess: { type: 'chess', def: '', when: { source: 'pick' } },
+      bond: { type: 'bond', def: '', when: { source: 'random' }, hint: '不选是任意盟约' },
+      tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop', when: { source: 'random' } },
+    },
   },
   freeRefresh: { cat: 'shop', side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
   specialRefresh: { cat: 'shop', side: 'prep', text: '下次刷新优先出现{bond}干员', run: ['official'], params: { bond: { type: 'bond', def: '' } } },

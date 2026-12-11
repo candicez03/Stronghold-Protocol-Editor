@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -26,7 +26,7 @@ const ATTACH_TIERED = new Set(['bond', 'addon']);
 /** 参数不在积木句子中时，前面显示的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
-  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约',
+  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约',
 };
 
 /** 积木上的句子与词表不同的情况（词表的句子用于白话，积木上需要留出输入框的位置）。 */
@@ -277,7 +277,11 @@ function Field({ def, k, obj, ctx, onPatch }) {
       onChange=${(stat) => onPatch({ stat, ...(STATS[stat].pct !== STATS[v]?.pct ? { value: normalizeValue(STATS[stat].pct ? 0.1 : 10) } : {}) })} />`;
     case 'status': return html`<${Select} value=${v} label="状态" options=${Object.entries(STATUSES)} onChange=${set} />`;
     case 'dmg': return html`<${Select} value=${v} label="伤害类型" options=${Object.entries(DAMAGE)} onChange=${set} />`;
-    case 'enum': return html`<${Select} value=${v} label=${labelOf(obj, k)} options=${Object.entries(def.options)} onChange=${set} />`;
+    case 'enum': {
+      // 只能用在另一阶段的选项不列出（已经选了的照常显示，检查时报问题）
+      const fits = (key, o) => key === v || ctx.side === 'both' || optionSide(o) === 'both' || optionSide(o) === ctx.side;
+      return html`<${Select} value=${v} label=${labelOf(obj, k)} options=${Object.entries(def.options).filter(([key, o]) => fits(key, o)).map(([key, o]) => [key, optionLabel(o)])} onChange=${set} />`;
+    }
     case 'bond': {
       if (!def.many) return html`<${Select} value=${v} label="盟约" options=${bondOptions(ctx)} onChange=${set} />`;
       const list = Array.isArray(v) ? v : [];
@@ -405,7 +409,7 @@ function Steps({ rule, parent, steps, ops, ctx }) {
 
 function ActBlock({ rule, path, step, ops, ctx }) {
   const def = ACTIONS[step.t];
-  const text = BLOCK_TEXT[step.t] ?? def.text;
+  const text = BLOCK_TEXT[step.t] ?? textOf(def, step);
   const side = def.side === 'both' ? (ctx.side === 'both' ? 'battle' : ctx.side) : def.side;
   const wrong = def.side !== 'both' && ctx.side !== 'both' && def.side !== ctx.side;
   return html`<div class=${`blk blk-act ${side}${wrong ? ' wrong' : ''}`} title=${def.hint ?? ''} ...${dragProps({ kind: 'step', rule: rule.id, path })}>
@@ -418,7 +422,7 @@ function CondBlock({ cond, at, ops, ctx }) {
   const def = CONDITIONS[cond.t];
   const wrong = def.side !== 'both' && ctx.side !== 'both' && def.side !== ctx.side;
   return html`<span class=${`blk blk-cond${wrong ? ' wrong' : ''}`} ...${dragProps({ kind: 'cond', at })}>
-    <${Sentence} text=${def.text} defs=${def.params ?? {}} obj=${cond} ctx=${ctx} onPatch=${(p) => ops.patchCond(at, p)} />
+    <${Sentence} text=${textOf(def, cond)} defs=${def.params ?? {}} obj=${cond} ctx=${ctx} onPatch=${(p) => ops.patchCond(at, p)} />
     <button class="bk-x" aria-label="删除这个条件" onClick=${() => ops.removeCond(at)}>×</button>
   </span>`;
 }
@@ -443,7 +447,7 @@ function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', trigger: rule.when.t } } : {}) };
   const tiered = ATTACH_TIERED.has(ctx.attach);
   const limits = [['every', '每几次生效一次'], ...(tdef.side === 'battle' ? [['perBattle', '每场战斗至多几次'], ['cooldown', '冷却（秒）']] : [['perRound', '每回合至多几次']])];
-  const hatText = rule.when.t === 'always' ? '一直（常驻）' : tdef.text;
+  const hatText = rule.when.t === 'always' ? '一直（常驻）' : textOf(tdef, rule.when);
   return html`<div class=${`bk-stack${selected ? ' selected' : ''}`} data-rule=${rule.id} style=${`left:${pos.x}px;top:${pos.y}px`}
       onPointerDown=${() => onSelect(rule.id)}>
     <div class=${`blk blk-hat ${tdef.side}`} title=${tdef.hint ?? '拖动此处移动整条效果'} ...${dragProps({ kind: 'rule', rule: rule.id })}

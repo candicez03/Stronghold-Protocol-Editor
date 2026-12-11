@@ -35,7 +35,7 @@ export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
   { re: /^若同一行有(\d+)名干员，/, apply: (m, st) => st.conds.push({ t: 'sameRow', n: Number(m[1]) }) },
-  { re: /^若当前为奇数回合，/, apply: (m, st) => st.conds.push({ t: 'roundEvery', n: 2, from: 1 }) },
+  { re: /^若当前为奇数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: 'every', n: 2, from: 1 }) },
   { re: /^场上每有一名携带装备的干员，/, apply: (m, st) => (st.per = { what: 'equipped' }) },
   { re: re('^本回合每刷新过{N}次，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
   { re: re('^本回合每花费{N}资金，'), apply: (m, st) => (st.per = { what: 'roundSpend', every: int(m[1]) }) },
@@ -111,21 +111,21 @@ export const OPENERS = [
     re: /^第(\d+)回合(?:开始时)?，?/,
     apply(m, st) {
       st.event = { t: 'roundStart' };
-      st.conds.push({ t: 'round', n: Number(m[1]) });
+      st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
     },
   },
   {
     re: /^初始/,
     apply(m, st) {
       st.event = { t: 'roundStart' };
-      st.conds.push({ t: 'round', n: 1 });
+      st.conds.push({ t: 'round', mode: 'at', n: 1 });
     },
   },
   {
     re: /^每(\d+)个?回合/,
     apply(m, st) {
       st.event = { t: 'roundStart' };
-      st.conds.push({ t: 'roundEvery', n: Number(m[1]), from: Number(m[1]) });
+      st.conds.push({ t: 'round', mode: 'every', n: Number(m[1]), from: Number(m[1]) });
     },
   },
   {

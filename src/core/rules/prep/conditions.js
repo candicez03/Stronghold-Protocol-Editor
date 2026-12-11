@@ -23,25 +23,23 @@ export const PREP_CONDITIONS = {
     return k.activeBonds(x.ctx).length >= c.n;
   },
   round(c, x) {
-    return x.ctx.round === c.n;
-  },
-  roundFrom(c, x) {
-    return x.ctx.round >= c.n;
-  },
-  roundEvery(c, x) {
-    return x.ctx.round >= c.from && (x.ctx.round - c.from) % c.n === 0;
+    const r = x.ctx.round;
+    if (c.mode === 'from') return r >= c.n;
+    if (c.mode === 'every') return r >= c.from && (r - c.from) % c.n === 0;
+    return r === c.n;
   },
   chance(c, x) {
     return x.ctx.rng() < c.p;
   },
-  isElite(c, x, k) {
-    return k.isElite(x.ctx, x.piece);
-  },
-  equipped(c, x) {
-    return !!(x.piece && Array.isArray(x.piece.items) && x.piece.items.length);
+  // 备战中只看本次的棋子（“阻挡敌人”只在战斗中成立）
+  state(c, x, k) {
+    if (c.state === 'elite') return k.isElite(x.ctx, x.piece);
+    if (c.state === 'equipped') return !!(x.piece && Array.isArray(x.piece.items) && x.piece.items.length);
+    return false;
   },
   onBoard(c, x, k) {
-    return k.chessOnly(x.ctx.board()).filter((p) => k.matchesWho(c.who, p, x)).length >= c.n;
+    const n = k.chessOnly(x.ctx.board()).filter((p) => k.matchesWho(c.who, p, x)).length;
+    return c.cmp === 'only' ? n === c.n : n >= c.n;
   },
   first(c, x, k) {
     const key = k.PREFIX + 'first:' + x.rule.id + ':' + c.per + (c.per === 'round' ? ':' + x.ctx.round : '');

@@ -496,6 +496,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       // 原版运行时读的数据：附加盟约（原版数据的 isCore）、场上干员的售出价格
       { id: 'extra', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'extra', value: { n: 2 }, needActive: 'yes' }] },
       { id: 'sell', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'boardSell' } } }] },
+      // 积木存的是干员 id，原版发放要棋子 id
+      { id: 'ch', tier: 1, when: { t: 'levelUp' }, do: [{ t: 'chess', chess: member.charId }] },
     ],
   });
   // 该干员的特质也用积木编写：造成伤害时使目标减速（与盟约无关，盟约未激活时也生效）
@@ -560,6 +562,10 @@ test('积木的备战效果', run, async () => {
     assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 6, '休整期结束时 +4 层，新盟约不是核心盟约，附加盟约再 +2');
     assert.equal(ps.funds - f1, ps.sellPriceOf(piece), '场上所有干员的售出价格每 1 资金 +1 资金');
     assert.ok(ps.sellPriceOf(piece) > 0);
+    const owned = () => [...ps.hand, ...ps.temp, ...ps.board.values()].filter((x) => x && x.id === ${JSON.stringify(member.chessId)}).length;
+    const n0 = owned();
+    h.m.dispatch(ps, 'onLevelUp', { round: 2 });
+    assert.equal(owned() - n0, 1, '调度中心升级时获得 1 名指定的干员（普通版）');
   } finally { h.m.dispose(); }
 });
 `,

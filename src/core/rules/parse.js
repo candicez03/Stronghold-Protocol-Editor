@@ -21,6 +21,7 @@ export { cleanText };
 
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
+ *   chessByName?: (name: string) => string | null,
  *   tierOf?: (count: number) => number | null, thisBond?: string | null }} ParseCtx
  *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）
  */
@@ -69,7 +70,7 @@ export function parseLine(raw, ctx) {
   }
   const out = [];
   for (const when of st.whens.length ? st.whens : [null]) {
-    for (const part of s.split('；')) {
+    for (const part of s.split(/；(?![^（]*）)/)) {
       const r = sentence(part, { ...st.head, when }, ctx);
       if (!r) return null;
       out.push(r);

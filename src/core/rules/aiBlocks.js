@@ -10,8 +10,9 @@ const keyList = (o, f = (v) => `${optionLabel(v)}${SIDE_NOTE[optionSide(v)] ?? '
 
 function paramDoc(name, d) {
   const range = d.min != null ? `，${d.min}–${d.max}` : '';
-  const when = d.when ? `，只在 ${Object.entries(d.when).map(([k, v]) => `${k}=${v}`).join('、')} 时写` : '';
-  const many = `${d.many ? '，可以写数组（最多 4 个）' : ''}${SIDE_NOTE[d.side] ?? ''}`;
+  const when = d.when ? `，只在 ${Object.entries(d.when).map(([k, v]) => `${k}=${[v].flat().join('/')}`).join('、')} 时写` : '';
+  const extra = d.extra ? `，也可以写 ${keyList(d.extra)}` : '';
+  const many = `${d.many ? `，可以写数组（最多 ${d.type === 'chess' ? 6 : 4} 个）` : ''}${extra}${SIDE_NOTE[d.side] ?? ''}`;
   const type = {
     int: '整数', num: '数', pct: '比例（0.15 表示 15%）', sec: '秒', value: '数值（见“数值”）', bond: '盟约 id（`this` 是本盟约）',
     item: '装备 id', chess: '干员 id', token: '召唤物 key', who: '对象', stat: '属性', status: '状态', dmg: '伤害类型', text: '文字',

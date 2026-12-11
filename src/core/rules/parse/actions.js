@@ -93,6 +93,8 @@ const ACTIONS = [
     side: 'battle',
     build: (m, { value }) => [{ t: 'sp', who: m[1] === '自身' ? 'self' : m[1].startsWith('身前') ? 'front' : 'behind', value: value(int(m[2])) }],
   },
+  // 原版的随机装备（pool_equip_normal）总是不高于调度中心等级，说明里写不写都一样
+  { re: re('^获得{N}件随机装备$'), build: (m, { value }) => [{ t: 'item', source: 'random', count: value(int(m[1])) }] },
   {
     re: re('^获得{N}[件个](?:特殊装备|特殊法术)?<([^<>]+)>$'),
     build(m, { value, ctx }) {
@@ -101,13 +103,27 @@ const ACTIONS = [
     },
   },
   {
-    re: re('^获得{N}(?:[件个]“([^”]+)”|件([^“”，、]+))$'),
+    re: re('^获得{N}(?:[件个枚]“([^”]+)”|件([^“”，、]+))$'),
     build(m, { value, ctx }) {
       const item = ctx.itemByName?.(m[2] ?? m[3]);
       return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
     },
   },
-  { re: re('^获得{N}件随机装备$'), build: (m, { value, notes }) => (notes.shopCap ? [{ t: 'item', source: 'random', count: value(int(m[1])) }] : undefined) },
+  // 原版的“当前人数最多盟约的干员”总是不高于调度中心等级（SERVER_MOST_BOND）
+  {
+    re: re('^(?:随机)?获得{N}[名个]当前人数最多盟约的干员$'),
+    side: 'prep',
+    build: (m, { value, notes }) => [{ t: 'chess', source: 'random', bond: 'most', tier: 'shop', notSelf: notes.notSelf ? 'yes' : 'no', count: value(int(m[1])) }],
+  },
+  {
+    re: re('^(?:随机)?获得{N}[名个]([^，、“”]+(?:、[^，、“”]+)*或[^，、“”]+?)(?:，重复(\\d+)次)?$'),
+    side: 'prep',
+    build(m, { value, ctx }) {
+      const pool = m[2].split(/、|或/).map((n) => ctx.chessByName?.(n) ?? null);
+      if (pool.some((c) => !c)) return null;
+      return [{ t: 'chess', source: 'list', pool, count: value(int(m[1]) * (m[3] ? Number(m[3]) : 1)) }];
+    },
+  },
   {
     re: /^获得一次特殊刷新，下次刷新至少出现一名(.+?)干员$/,
     build(m, { bond }) {

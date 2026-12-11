@@ -155,15 +155,17 @@ export function fakePrep(state = {}, chess = {}) {
   const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, ...state };
   const rng = () => 0;
   rng.pick = (list) => list[0];
+  rng.shuffle = (list) => list;
   const ctx = {
     log, round: s.round, rng,
-    data: { bonds: Object.fromEntries(Object.keys(s.bonds).map((id) => [id, { isCore: s.core.includes(id) }])) },
+    data: { bonds: Object.fromEntries(Object.keys(s.bonds).map((id) => [id, { isCore: s.core.includes(id) }])), chess },
     sellPrice: (uid) => s.sell[uid] ?? 1,
     chessRecord: (id) => chess[id] ?? null,
     pieceBonds: () => null,
     bond: (id) => s.bonds[id] ?? null,
     bonds: () => Object.entries(s.bonds).map(([bondId, b]) => ({ bondId, ...b })),
     layers: (id) => s.bonds[id]?.layers ?? 0,
+    bondCount: (id) => s.bonds[id]?.count ?? 0,
     bandId: () => s.bandId,
     board: () => s.board,
     hand: () => s.hand,
@@ -179,7 +181,7 @@ export function fakePrep(state = {}, chess = {}) {
     grantItem: (id) => log.push(['item', id]),
     rollItem: (o) => `item@${o.maxTier}`,
     grantChess: (id) => log.push(['chess', id]),
-    rollChess: (o) => `chess:${o.bond ?? ''}:${o.maxTier ?? ''}:${o.tier ?? ''}`,
+    rollChess: (o) => (o.filter && !o.filter(`${o.bond ?? ''}_a`) ? null : `chess:${o.bond ?? ''}:${o.maxTier ?? ''}:${o.tier ?? ''}`),
     grantFreeRefresh: (n) => log.push(['freeRefresh', n]),
     addDeployCap: (n) => log.push(['deployCap', n]),
     setBondCountBonus: (b, n) => log.push(['extraCount', b, n]),

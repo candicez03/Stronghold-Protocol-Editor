@@ -27,7 +27,8 @@ for (const v of inst.versions) {
   const items = inst.table(v.id, 'items');
   const byName = new Map(Object.entries(bonds).map(([id, r]) => [r.name, id]));
   const itemByName = new Map(Object.entries(items).map(([id, r]) => [r.name, id]));
-  const base = { bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null };
+  const chessByName = new Map(Object.values(inst.table(v.id, 'chess')).filter((r) => !r.isGolden).map((r) => [r.name, r.charId]));
+  const base = { bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null, chessByName: (n) => chessByName.get(n) ?? null };
   const add = (cat, line, ctx) => {
     const key = cleanText(line);
     if (!key || seen[cat].get(key)) return;

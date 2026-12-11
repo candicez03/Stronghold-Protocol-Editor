@@ -28,12 +28,13 @@ export const PREP_ACTIONS = {
     }
   },
   chess(a, x, k) {
-    if (a.source !== 'random') return void x.ctx.grantChess(a.chess, { requirePool: false });
-    const opts = { bond: a.bond || undefined };
-    if (a.tier === 'shop') opts.maxTier = x.ctx.shopLevel();
-    if (a.tier === 'same' && x.piece) opts.tier = k.rec(x.ctx, x.piece).tier;
-    const id = x.ctx.rollChess(opts);
-    if (id) x.ctx.grantChess(id);
+    const n = Math.min(10, Math.floor(k.value(a.count == null ? 1 : a.count, x)));
+    for (let i = 0; i < n; i++) {
+      if (a.source === 'list') {
+        if (a.pool && a.pool.length) x.ctx.grantChess(k.chessIdOf(x.ctx, x.ctx.rng.pick(a.pool)));
+      } else if (a.source === 'random') k.rollChess(a, x);
+      else x.ctx.grantChess(k.chessIdOf(x.ctx, a.chess), { requirePool: false });
+    }
   },
   freeRefresh(a, x, k) {
     x.ctx.grantFreeRefresh(Math.floor(k.value(a.value, x)));

@@ -13,6 +13,8 @@
 //   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下方 VALUE）
 //   enum 的选项可以写成 { label, side }：side 表示这个选项只能用在战斗里或备战阶段（检查时报问题）
 //   when：{ 参数: 值 } 只有满足时才有这个参数（积木上才显示）
+//   many：bond / chess 可以选几个（存为数组）
+//   extra：bond 除了具体的盟约还能选的写法 { 值: 说明 }，例如“当前人数最多的盟约”，由处理器解释
 //   side：这个参数只在战斗里或备战阶段有意义（同时能用在两边的积木，另一边的效果里不显示）
 //
 // 积木的句子（text）通常是一个字符串，{参数} 处填参数；同一块积木按某个参数换说法时写成
@@ -27,6 +29,9 @@ export function textOf(def, obj = {}) {
   if (!t || typeof t === 'string') return t ?? '';
   return t[obj[t.by]] ?? t[def.params?.[t.by]?.def] ?? '';
 }
+
+/** 参数的 when 是否满足（值可以是几个中的一个）。 */
+export const whenOk = (def, obj) => !def?.when || Object.entries(def.when).every(([k, v]) => [v].flat().includes(obj?.[k]));
 
 /** enum 选项的文字和可用阶段（选项可以是字符串或 { label, side }）。 */
 export const optionLabel = (o) => (typeof o === 'string' ? o : o?.label ?? '');
@@ -147,10 +152,10 @@ export const CONDITIONS = Object.freeze({
   activeBonds: { cat: 'bond', text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
   round: {
     cat: 'round', side: 'prep', run: ['dsl', 'script'], hint: '“第几回合”可以走原版 DSL；另外两种由备战解释器判断',
-    text: { by: 'mode', at: '第{n}回合', from: '第{n}回合起', every: '每{n}个回合（从第{from}回合起）' },
+    text: { by: 'mode', at: '第{n}回合', from: '第{n}回合起', every: '每{n}个回合（从第{from}回合起）', odd: '当前为奇数回合', even: '当前为偶数回合' },
     params: {
-      mode: { type: 'enum', options: { at: '只在这一回合', from: '从这一回合起', every: '每隔几个回合' }, def: 'at' },
-      n: { type: 'int', min: 1, max: 99, def: 1 }, from: { type: 'int', min: 1, max: 99, def: 2, when: { mode: 'every' } },
+      mode: { type: 'enum', options: { at: '只在这一回合', from: '从这一回合起', every: '每隔几个回合', odd: '奇数回合', even: '偶数回合' }, def: 'at' },
+      n: { type: 'int', min: 1, max: 99, def: 1, when: { mode: ['at', 'from', 'every'] } }, from: { type: 'int', min: 1, max: 99, def: 2, when: { mode: 'every' } },
     },
   },
   chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'both', run: ['dsl', 'script'] },
@@ -290,11 +295,14 @@ export const ACTIONS = Object.freeze({
   },
   chess: {
     cat: 'gain', side: 'prep', run: ['official', 'script'],
-    text: { by: 'source', pick: '获得1名{chess}', random: '获得1名{bond}干员（{tier}）' },
+    text: { by: 'source', pick: '获得{count}名{chess}', random: '获得{count}名{bond}干员（{tier}）', list: '获得{count}名干员：从{pool}中随机' },
     params: {
-      source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员' }, def: 'pick' }, chess: { type: 'chess', def: '', when: { source: 'pick' } },
-      bond: { type: 'bond', def: '', when: { source: 'random' }, hint: '不选是任意盟约' },
+      source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员', list: '从几名干员中随机' }, def: 'pick' }, chess: { type: 'chess', def: '', when: { source: 'pick' } },
+      pool: { type: 'chess', many: true, def: '', when: { source: 'list' }, hint: '每次从中等概率随机一名' },
+      bond: { type: 'bond', def: '', extra: { most: '当前人数最多的盟约' }, when: { source: 'random' }, hint: '不选是任意盟约' },
       tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop', when: { source: 'random' } },
+      notSelf: { type: 'enum', options: { no: '可以是本干员', yes: '不会是本干员' }, def: 'no', when: { source: 'random' } },
+      count: { type: 'value', def: 1 },
     },
   },
   freeRefresh: { cat: 'shop', side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },

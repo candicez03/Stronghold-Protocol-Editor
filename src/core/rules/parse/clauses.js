@@ -11,7 +11,7 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap, perBattle }
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle }
  *   battleCap 为加层数的上限（层），perBattle 为这条效果每场战斗的触发次数上限（次）
  * 没有匹配的括号时整句无法识别。
  */
@@ -22,6 +22,7 @@ export const NOTES = [
   { re: /^每场(?:战斗|作战)至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.battleCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)(?:分别)?至多触发(\d+)次$/, apply: (m, n) => (n.perBattle = Number(m[1])) },
   { re: /^不高于当前调度中心等级$/, apply: (m, n) => (n.shopCap = true) },
+  { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
   { re: /^此干员在整备区(?:也生效|时也有效)$/, apply: (m, n) => (n.bench = true) },
 ];
 
@@ -35,7 +36,7 @@ export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
   { re: /^若同一行有(\d+)名干员，/, apply: (m, st) => st.conds.push({ t: 'sameRow', n: Number(m[1]) }) },
-  { re: /^若当前为奇数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: 'every', n: 2, from: 1 }) },
+  { re: /^若当前为(奇|偶)数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: m[1] === '奇' ? 'odd' : 'even' }) },
   { re: /^场上每有一名携带装备的干员，/, apply: (m, st) => (st.per = { what: 'equipped' }) },
   { re: re('^本回合每(?:刷新过|进行过){N}次(?:刷新)?，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
   { re: re('^本回合每(?:花费|消耗){N}资金，'), apply: (m, st) => (st.per = { what: 'roundSpend', every: int(m[1]) }) },

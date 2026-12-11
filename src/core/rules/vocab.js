@@ -67,25 +67,26 @@ export const CATEGORIES = Object.freeze({
  * subject：能否作为触发者，以及触发者是哪一方：'ally' 我方单位，'enemy' 敌人（“攻击范围内的敌人被击倒时”），
  *   'both' 两方都可以（“范围内有敌人或干员进入沉睡时”）。
  * subjectSide：只在这个阶段能作为触发者（默认与 side 相同）。
+ * byBond：战斗中可以只算某几个盟约的干员（积木的 whoBond，属于其中任意一个就算），{bond} 处为盟约名，例如“周围8格的【阿戈尔】干员”。
  * 触发能选的触发者见 subjectWho()。
  */
 export const WHO = Object.freeze({
   self: { label: '本干员', side: 'both', subject: 'ally', hint: '特质的主人；盟约里是触发效果的那名干员' },
   members: { label: '本盟约干员', side: 'both', subject: 'ally' },
   otherMembers: { label: '其他本盟约干员', side: 'battle' },
-  allies: { label: '所有我方干员', side: 'both', subject: 'ally' },
+  allies: { label: '所有我方干员', side: 'both', subject: 'ally', byBond: '所有{bond}干员' },
   ground: { label: '我方地面干员', side: 'battle', subject: 'ally' },
   ranged: { label: '我方远程干员', side: 'battle', subject: 'ally' },
   elite: { label: '我方精锐干员', side: 'both', subject: 'ally' },
   equipped: { label: '携带装备的我方干员', side: 'battle', subject: 'ally' },
-  around4: { label: '周围4格的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
-  around8: { label: '周围8格的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
-  front: { label: '身前一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身前；作为动作的对象时看触发者身前' },
-  behind: { label: '身后一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身后；作为动作的对象时看触发者身后' },
-  selfFront: { label: '自身和身前一格的干员', side: 'battle' },
-  selfBehind: { label: '自身和身后一格的干员', side: 'battle' },
-  selfAround4: { label: '自身和周围4格的干员', side: 'battle' },
-  alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
+  around4: { label: '周围4格的我方干员', side: 'battle', subject: 'ally', byBond: '周围4格的{bond}干员', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
+  around8: { label: '周围8格的我方干员', side: 'battle', subject: 'ally', byBond: '周围8格的{bond}干员', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
+  front: { label: '身前一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', byBond: '身前一格的{bond}干员', hint: '作为触发者时看本干员身前；作为动作的对象时看触发者身前' },
+  behind: { label: '身后一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', byBond: '身后一格的{bond}干员', hint: '作为触发者时看本干员身后；作为动作的对象时看触发者身后' },
+  selfFront: { label: '自身和身前一格的干员', side: 'battle', byBond: '自身和身前一格的{bond}干员' },
+  selfBehind: { label: '自身和身后一格的干员', side: 'battle', byBond: '自身和身后一格的{bond}干员' },
+  selfAround4: { label: '自身和周围4格的干员', side: 'battle', byBond: '自身和周围4格的{bond}干员' },
+  alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', byBond: '攻击范围内的{bond}干员', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
   source: { label: '伤害来源', side: 'battle' },
   enemies: { label: '所有敌人', side: 'battle', subject: 'enemy' },
@@ -209,7 +210,10 @@ export const CONDITIONS = Object.freeze({
 
 // ---- 动作（做什么） ---------------------------------------------------------------------------------------------
 
-/** 属性：动作“属性提升”可修改的属性。pct：数值为百分数。 */
+/**
+ * 属性：动作“属性提升”可修改的属性。pct：数值为百分数。
+ * official：通用解释器改不了，只能照搬官方效果（积木盒不列出，用了检查报问题）。
+ */
 export const STATS = Object.freeze({
   atkPct: { label: '攻击力', pct: true, max: 10 },
   hpPct: { label: '生命值', pct: true, max: 10 },
@@ -227,7 +231,8 @@ export const STATS = Object.freeze({
   takenPct: { label: '受到的伤害', pct: true, max: 1 },
   ignoreDefPct: { label: '无视防御力和法术抗性', pct: true, max: 1 },
   moveSpeedPct: { label: '移动速度', pct: true, max: 1 },
-  layerCap: { label: '战斗中的叠层上限', pct: false, max: 999 },
+  // 原版的叠层上限在官方特质的内部数据里，插件没有接口
+  layerCap: { label: '战斗中的叠层上限', pct: false, max: 999, official: true },
 });
 
 /** 状态：动作“施加状态”和条件“处于…”。 */

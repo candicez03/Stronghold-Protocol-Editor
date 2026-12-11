@@ -44,6 +44,7 @@ export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 /**
  * 句首（可以连续出现几个，按顺序反复尝试）。apply(m, st) 修改 st = { conds, per, layer, event, limit }：
  *   conds 条件；per 数值的“每有…”；layer 数值的“受层数影响”{ every, bondNames }；event 战斗中或句中写出的时机；limit 次数限制
+ *   event.bondNames：触发者只算这些盟约的干员，由 sentence 换成 whoBond
  */
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
@@ -82,6 +83,10 @@ export const OPENERS = [
     },
   },
   { re: new RegExp(`^每?击倒(?:一名)?${VICTIM}(?:时)?，?`), apply: (m, st) => (st.event = { t: 'kill', who: 'self', victim: victimOf(m[1]) }) },
+  {
+    re: new RegExp(`^所有((?:【[^】]+】)+)干员每击倒(?:一名)?${VICTIM}(?:时)?，?`),
+    apply: (m, st) => (st.event = { t: 'kill', who: 'allies', victim: victimOf(m[2]), bondNames: namesIn(m[1]) }),
+  },
   {
     re: new RegExp(`^每击倒(\\d+)名${VICTIM}(?:时)?，?`),
     apply(m, st) {

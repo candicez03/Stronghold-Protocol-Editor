@@ -488,7 +488,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
   p = updateBond(b.project, b.bond.key, {
     name: '积木测试', thresholds: [1, 2], members: [member.charId],
     rules: [
-      { id: 'atk', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'atkFlat', value: { n: 100 }, dur: 'battle' }] },
+      // 只算本盟约的干员（按盟约筛选：原版里读干员的盟约）
+      { id: 'atk', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', whoBond: ['bond_x_sp_editor_rules_b1'], stat: 'atkFlat', value: { n: 100 }, dur: 'battle' }] },
       { id: 'cold', tier: 1, when: { t: 'hitDealt', who: 'members' }, if: [{ t: 'chance', p: 1 }], do: [{ t: 'status', who: 'target', status: 'cold', sec: { n: 1 } }] },
       { id: 'dp', tier: 1, when: { t: 'kill', who: 'members' }, do: [{ t: 'dp', value: { n: 2 } }] },
       // 伤害结算之前（原版的 hit 钩子）：这次伤害提升 50%（加算）。放在第 2 档单独比较：敌人死得快，战斗提前结束，会影响第 1 档的费用对比

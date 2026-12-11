@@ -39,8 +39,8 @@ function blockLines(table, { skip = () => false } = {}) {
 
 /** 给 AI 的规则背景：积木词表、数值写法、回答格式。 */
 export function blocksDoc() {
-  const stats = Object.entries(STATS).map(([k, s]) => `\`${k}\`（${s.label}${s.pct ? '，比例' : ''}，上限 ${s.max}）`).join('、');
-  const who = Object.entries(WHO).map(([k, w]) => `\`${k}\`（${w.label}${w.side === 'both' ? '' : w.side === 'battle' ? '，只在战斗' : '，只在备战'}）`).join('、');
+  const stats = Object.entries(STATS).filter(([, s]) => !s.official).map(([k, s]) => `\`${k}\`（${s.label}${s.pct ? '，比例' : ''}，上限 ${s.max}）`).join('、');
+  const who = Object.entries(WHO).map(([k, w]) => `\`${k}\`（${w.label}${w.side === 'both' ? '' : w.side === 'battle' ? '，只在战斗' : '，只在备战'}${w.byBond ? '，可以按盟约筛选' : ''}）`).join('、');
   const per = Object.entries(VALUE_PER).map(([k, p]) => `\`${k}\`（${p.label}）`).join('、');
   return `# 卫戍协议编辑器：把效果说明翻译成积木
 
@@ -66,7 +66,7 @@ ${blockLines(CONDITIONS)}
 ${blockLines(ACTIONS, { skip: (k) => k === 'official' })}
 
 ### 取值表
-- 对象 \`who\`：${who}
+- 对象 \`who\`：${who}。注明“可以按盟约筛选”的，战斗中可以在 \`who\` 旁边写 \`whoBond\`（盟约 id 数组，最多 ${MANY_MAX.bond} 个），只算属于其中任意一个盟约的干员，例如“周围八格的【阿戈尔】干员”
 - 属性 \`stat\`：${stats}
 - 状态 \`status\`：${keyList(STATUSES)}
 - 伤害类型 \`dmg\`：${keyList(DAMAGE)}

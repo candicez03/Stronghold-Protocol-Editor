@@ -33,3 +33,17 @@ export const statusOf = (name) => STATUS_BY_NAME[name] ?? null;
 
 /** 正则片段：一个状态名（用 statusOf 读出）。长的在前，“法术脆弱”不会只读到“脆弱”。 */
 export const STATUS = `(${Object.keys(STATUS_BY_NAME).sort((a, b) => b.length - a.length).join('|')})`;
+
+const NEAR_WHO = { 身前一格: 'front', 身后一格: 'behind', 周围4格: 'around4', 周围四格: 'around4', 周围8格: 'around8', 周围八格: 'around8', 攻击范围内: 'alliesInRange' };
+
+/**
+ * 正则片段：我方的对象，可以只算某几个盟约的干员（“周围八格的【阿戈尔】干员”“所有【叙拉古】干员”）。占 4 个分组，用 whoOf 读出。
+ */
+export const WHO_PHRASE = `(自身|(身前一格|身后一格|周围[48四八]格|攻击范围内)的?((?:【[^】]+】)*)干员|所有((?:【[^】]+】)+)干员)`;
+
+/** WHO_PHRASE 的 4 个分组（从 m[i] 起）→ { who, bondNames }。 */
+export function whoOf(m, i) {
+  if (m[i] === '自身') return { who: 'self', bondNames: [] };
+  if (m[i + 1]) return { who: NEAR_WHO[m[i + 1]], bondNames: namesIn(m[i + 2] ?? '') };
+  return { who: 'allies', bondNames: namesIn(m[i + 3] ?? '') };
+}

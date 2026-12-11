@@ -27,7 +27,7 @@ export const BATTLE_TRIGGERS = {
       const ps = k.playerOf(unit.ownerId);
       if (!ps) return;
       for (const rule of list) {
-        if (rule.act.who && k.matches(unit, rule.act.who, { ps, owner: rule.owner, rule })) k.run(rule, { ps, owner: rule.owner, rule, subject: unit, only: [unit] });
+        if (rule.act.who && k.matchesOf(unit, rule.act, { ps, owner: rule.owner, rule })) k.run(rule, { ps, owner: rule.owner, rule, subject: unit, only: [unit] });
       }
     },
   },

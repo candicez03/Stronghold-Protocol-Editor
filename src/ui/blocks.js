@@ -281,10 +281,15 @@ function Field({ def, k, obj, ctx, onPatch }) {
     case 'value': return html`<${ValueField} value=${v} pct=${isPct(obj, k)} ctx=${ctx} label=${labelOf(obj, k)} onChange=${set} />`;
     case 'who': {
       const pick = html`<${Select} value=${v} options=${whoOptions(ctx, { trigger: def.trigger })} label="对谁" onChange=${set} />`;
-      if (v !== 'summons' || def.trigger) return pick;
-      return html`${pick}<${TokenPick} value=${obj.token ?? ''} ctx=${ctx} onChange=${(token) => onPatch({ token })} />`;
+      if (v === 'summons' && !def.trigger) return html`${pick}<${TokenPick} value=${obj.token ?? ''} ctx=${ctx} onChange=${(token) => onPatch({ token })} />`;
+      // 战斗中可以只算某几个盟约的干员
+      if (WHO[v]?.byBond && ctx.side !== 'prep') {
+        return html`${pick}<${ChipList} value=${obj.whoBond ?? []} options=${bondOptions(ctx)} max=${MANY_MAX.bond} noun="盟约" title="只算这些盟约的干员（属于其中任意一个就算）"
+          onChange=${(whoBond) => onPatch({ whoBond })} />`;
+      }
+      return pick;
     }
-    case 'stat': return html`<${Select} value=${v} label="属性" options=${Object.entries(STATS).map(([s, x]) => [s, x.label])}
+    case 'stat': return html`<${Select} value=${v} label="属性" options=${Object.entries(STATS).filter(([s, x]) => !x.official || s === v).map(([s, x]) => [s, x.label])}
       onChange=${(stat) => onPatch({ stat, ...(STATS[stat].pct !== STATS[v]?.pct ? { value: normalizeValue(STATS[stat].pct ? 0.1 : 10) } : {}) })} />`;
     case 'status': {
       if (!def.many) return html`<${Select} value=${v} label="状态" options=${Object.entries(STATUSES)} onChange=${set} />`;
@@ -340,10 +345,10 @@ function TokenPick({ value, ctx, onChange }) {
 
 /** 积木上的句子：{参数} 处替换为输入框，句子中没有的参数放在后面。 */
 /** 可以选几个的参数（盟约、干员）：已选的显示为标签，点 × 去掉，下拉框再加一个。 */
-function ChipList({ value, options, max, noun, onChange }) {
+function ChipList({ value, options, max, noun, title, onChange }) {
   const list = Array.isArray(value) ? value : [];
   const name = (id) => options.find(([x]) => x === id)?.[1] ?? id;
-  return html`<span class="bk-chips">
+  return html`<span class="bk-chips" title=${title ?? ''}>
     ${list.map((id) => html`<span class="bk-chip">${name(id)}<button aria-label=${`去掉${name(id)}`} onClick=${() => onChange(list.filter((x) => x !== id))}>×</button></span>`)}
     ${list.length < max && html`<select class="bk-sel" aria-label=${`加一个${noun}`} value="" onChange=${(ev) => { const id = ev.currentTarget.value; if (id) onChange([...list, id]); }}>
       <option value="">＋${noun}</option>

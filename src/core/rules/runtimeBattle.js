@@ -67,11 +67,15 @@ export function installRules(battle, RULES, hooks) {
   function bondOf(b, ctx) {
     return b === 'this' ? (ctx.owner.kind === 'bond' ? ctx.owner.bond : null) : b;
   }
-  function isMember(u, owner, ps) {
-    if (!u || u.kind !== 'op' || owner.kind !== 'bond') return false;
+  /** 干员 u 属于盟约 bond：盟约里有它，或 bond 是核心盟约而它是已激活的【调和】干员（core 不写时查原版数据）。 */
+  function memberOf(u, bond, ps, core) {
+    if (!u || u.kind !== 'op' || !bond) return false;
     const list = bondsOf(u);
-    if (list.indexOf(owner.bond) >= 0) return true;
-    return !!owner.core && list.indexOf('maniShip') >= 0 && tierOf(ps, 'maniShip') > 0;
+    if (list.indexOf(bond) >= 0) return true;
+    return list.indexOf('maniShip') >= 0 && (core != null ? !!core : isCore(bond)) && tierOf(ps, 'maniShip') > 0;
+  }
+  function isMember(u, owner, ps) {
+    return owner.kind === 'bond' && memberOf(u, owner.bond, ps, owner.core);
   }
   function isElite(u) {
     const d = defOf(u);
@@ -140,9 +144,22 @@ export function installRules(battle, RULES, hooks) {
     const w = H.who[who];
     return w ? w.pick(ctx, k, token) : [];
   }
+  /** 单位属于这些盟约中的任意一个（积木的 whoBond，见 vocab.js 的 WHO.byBond；与原版相同，【调和】算核心盟约）；没有筛选时都算。 */
+  function inBonds(u, list, ctx) {
+    if (!list || !list.length) return true;
+    return list.some((b) => memberOf(u, bondOf(b, ctx), ctx.ps));
+  }
+  /** 积木 x（触发、条件或动作）的对象：who、召唤物种类 token、按盟约筛选 whoBond。 */
+  function targetsOf(x, ctx) {
+    return targets(x.who, ctx, x.token).filter((u) => inBonds(u, x.whoBond, ctx));
+  }
+  /** 单位能否作为积木 x 的对象（常驻效果补给新上场的单位时用）。 */
+  function matchesOf(u, x, ctx) {
+    return matches(u, x.who, ctx) && inBonds(u, x.whoBond, ctx);
+  }
   /** 动作作用的单位：常驻效果补给新上场的单位时（ctx.only）只作用于该单位。 */
   function actTargets(a, ctx) {
-    return ctx.only || targets(a.who, ctx, a.token);
+    return ctx.only || targetsOf(a, ctx);
   }
   /** 相对位置的对象：以触发者为准，没有触发者时以规则主人的各单位为准。f(base) → 单位列表，结果去重。 */
   function relative(ctx, f) {
@@ -264,7 +281,7 @@ export function installRules(battle, RULES, hooks) {
           ctx.target = subject;
           ctx.subject = w.anchor(subject, ctx, k);
           if (!ctx.subject) continue;
-        } else if (!w.match || !w.match(subject, ctx, k)) continue;
+        } else if (!w.match || !w.match(subject, ctx, k) || (own && !inBonds(subject, rule.when.whoBond, ctx))) continue;
         else if (!own) {
           // 引起事件的我方单位属于这名玩家时才作为触发者
           const a = extra && extra.ally;
@@ -281,7 +298,7 @@ export function installRules(battle, RULES, hooks) {
     battle, hooks: hooks || {}, state, edgeTiles,
     H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, alive, mine, ownOps, ownTokens, ahead, hasStatus,
     tileDist, inRange, anchors,
-    matches, targets, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
+    matches, matchesOf, targets, targetsOf, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
   };
 
   // ---- 注册原版事件 ----

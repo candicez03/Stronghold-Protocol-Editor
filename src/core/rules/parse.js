@@ -111,6 +111,12 @@ function sentence(s0, head, ctx) {
     }
   }
   const { conds, per } = st;
+  if (st.event?.bondNames) {
+    const { bondNames, ...event } = st.event;
+    const whoBond = bonds(bondNames);
+    if (!whoBond) return null;
+    st.event = { ...event, whoBond };
+  }
   const limit = notes.perBattle ? { ...st.limit, perBattle: notes.perBattle } : st.limit;
   let when = head.when;
   if (st.event) {

@@ -143,9 +143,10 @@ export function installRules(battle, RULES, hooks) {
     for (const b of bases) for (const u of f(b)) if (out.indexOf(u) < 0) out.push(u);
     return out;
   }
-  function perCount(what, ctx) {
-    const f = H.per[what];
-    return f ? f(ctx, k) : 0;
+  function perCount(per, ctx) {
+    const p = typeof per === 'string' ? { what: per } : per;
+    const f = H.per[p.what];
+    return f ? f(ctx, k, p) : 0;
   }
   /** 数值表达式的值。 */
   function value(v, ctx, unit) {
@@ -167,7 +168,7 @@ export function installRules(battle, RULES, hooks) {
     if (v.per) {
       const every = elite && v.per.eliteEvery ? v.per.eliteEvery : v.per.every || 1;
       const add = elite && v.per.eliteAdd != null ? v.per.eliteAdd : v.per.add;
-      n += add * Math.floor(perCount(v.per.what, ctx) / every);
+      n += add * Math.floor(perCount(v.per, ctx) / every);
     }
     if (v.max) n = Math.min(n, v.max);
     return n;

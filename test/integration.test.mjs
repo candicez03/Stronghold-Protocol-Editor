@@ -493,6 +493,9 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'dp', tier: 1, when: { t: 'kill', who: 'members' }, do: [{ t: 'dp', value: { n: 2 } }] },
       { id: 'cash', tier: 1, when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 1 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
       { id: 'lay', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'this', value: { n: 4 }, needActive: 'yes' }] },
+      // 原版运行时读的数据：附加盟约（原版数据的 isCore）、场上干员的售出价格
+      { id: 'extra', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'extra', value: { n: 2 }, needActive: 'yes' }] },
+      { id: 'sell', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'boardSell' } } }] },
     ],
   });
   // 该干员的特质也用积木编写：造成伤害时使目标减速（与盟约无关，盟约未激活时也生效）
@@ -551,8 +554,12 @@ test('积木的备战效果', run, async () => {
     h.m.dispatch(ps, 'onRoundStart', { round: 2 });
     assert.equal(ps.funds - f0, ps.shop.level, '调度中心每 1 级 +1 资金');
     const l0 = ps.bondsView()[${JSON.stringify(bondId)}].layers;
+    const piece = [...ps.board.values()].find(Boolean);
+    const f1 = ps.funds;
     h.m.dispatch(ps, 'onPrepEnd', { round: 2 });
-    assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 4, '休整期结束时 +4 层');
+    assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 6, '休整期结束时 +4 层，新盟约不是核心盟约，附加盟约再 +2');
+    assert.equal(ps.funds - f1, ps.sellPriceOf(piece), '场上所有干员的售出价格每 1 资金 +1 资金');
+    assert.ok(ps.sellPriceOf(piece) > 0);
   } finally { h.m.dispose(); }
 });
 `,

@@ -179,9 +179,15 @@ export const BATTLE_PER = {
   activeBonds(ctx, k) {
     return Object.keys(ctx.ps.bonds || {}).filter((b) => k.tierOf(ctx.ps, b) > 0).length;
   },
-  tiers(ctx, k) {
+  tiers(ctx, k, per) {
+    let bond = per && per.bond ? k.bondOf(per.bond, ctx) : null;
+    if (per && per.bond === 'top') {
+      bond = null;
+      for (const b of Object.keys(ctx.ps.bonds || {})) if (k.tierOf(ctx.ps, b) > 0 && (!bond || k.layersOf(ctx.ps, b) > k.layersOf(ctx.ps, bond))) bond = b;
+    }
+    if (per && per.bond && !bond) return 0;
     const seen = {};
-    for (const u of k.ownOps(ctx.ps)) seen[k.defOf(u).tier || 0] = 1;
+    for (const u of k.ownOps(ctx.ps)) if (!bond || k.bondsOf(u).indexOf(bond) >= 0) seen[k.defOf(u).tier || 0] = 1;
     return Object.keys(seen).length;
   },
   equipped(ctx, k) {
@@ -189,5 +195,14 @@ export const BATTLE_PER = {
   },
   alive(ctx, k) {
     return k.ownOps(ctx.ps).length;
+  },
+  bench(ctx, k) {
+    return k.targets('bench', ctx).length;
+  },
+  // 触发者所在的这一行（包括自己）
+  row(ctx, k) {
+    const s = ctx.subject;
+    if (!s || s.side !== 'ally') return 0;
+    return k.ownOps(ctx.ps).filter((u) => u.tileR === s.tileR).length;
   },
 };

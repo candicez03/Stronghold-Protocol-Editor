@@ -214,7 +214,9 @@ function ValueField({ value, pct, ctx, onChange, label }) {
       </span>`}
       <label class="bk-pop-row"><input type="checkbox" checked=${!!v.per} onChange=${(ev) => set({ per: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, what: 'members' } : null })} />按数量</label>
       ${v.per && html`<span class="bk-pop-row sub">
-        <${Select} value=${v.per.what} options=${Object.entries(VALUE_PER).map(([k, x]) => [k, x.label])} label="数什么" onChange=${(what) => set({ per: { ...v.per, what } })} />
+        <${Select} value=${v.per.what} options=${Object.entries(VALUE_PER).map(([k, x]) => [k, x.label])} label="数什么" onChange=${(what) => set({ per: { ...v.per, what, bond: VALUE_PER[what].bond ? v.per.bond : undefined } })} />
+        ${VALUE_PER[v.per.what]?.bond && html`<${Select} value=${v.per.bond ?? ''} label="只数哪个盟约的干员"
+          options=${[['', '所有干员'], ...bondOptions(ctx), ['top', '层数最多的已激活盟约']]} onChange=${(bond) => set({ per: { ...v.per, bond: bond || undefined } })} />`}
         每 <${NumberField} value=${v.per.every ?? 1} min=${1} step=${1} label="每几个" onChange=${(every) => set({ per: { ...v.per, every: Math.max(1, Math.trunc(every)) } })} /> 个再
         <${NumberField} value=${v.per.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ per: { ...v.per, add } })} />
       </span>`}

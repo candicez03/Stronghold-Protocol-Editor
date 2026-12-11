@@ -34,6 +34,8 @@ function statSteps(s, who, value) {
 }
 
 const plain = (n) => ({ n });
+/** 只有“每有…”的数值（加上句尾的上限）。 */
+const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
 
 const ACTIONS = [
   {
@@ -101,6 +103,27 @@ const ACTIONS = [
     },
   },
   {
+    re: /^(?:当前)?已激活且层数最多的盟约每有(\d+)名不同阶干员在场，层数\+(\d+)$/,
+    side: 'prep',
+    build: (m, { notes }) => [{ t: 'layers', which: 'top', value: perValue({ add: Number(m[2]), what: 'tiers', bond: 'top', every: Number(m[1]) }, notes), needActive: 'yes' }],
+  },
+  {
+    re: re(`^(?:使)?已激活的${BONDS}叠加等同于场上所有干员售出价格(2倍)?的层数$`),
+    side: 'prep',
+    build(m, { bonds, notes }) {
+      const ids = bonds(namesIn(m[1]));
+      return ids ? [{ t: 'layers', which: 'pick', bond: ids, value: perValue({ add: m[2] ? 2 : 1, what: 'boardSell' }, notes), needActive: 'yes' }] : null;
+    },
+  },
+  {
+    re: /^获得等(?:于|同于)(两倍的)?“?当前调度中心等级”?(两倍)?的【([^】]+)】层数$/,
+    side: 'prep',
+    build(m, { bond, notes }) {
+      const b = bond(m[3]);
+      return b ? [{ t: 'layers', which: 'pick', bond: [b], value: perValue({ add: m[1] || m[2] ? 2 : 1, what: 'shopLevel' }, notes), needActive: notes.noActive ? 'no' : 'yes' }] : null;
+    },
+  },
+  {
     re: /^使随机一个已激活的盟约层数\+(\d+)，重复(\d+)次$/,
     build: (m, { value }) => Array.from({ length: Number(m[2]) }, () => ({ t: 'layers', which: 'random', value: value(Number(m[1])), needActive: 'yes' })),
   },
@@ -130,6 +153,9 @@ const LAYERS = [
       return { t: 'layers', which: 'ownActive', value: value(Number(m[1])), needActive: 'yes' };
     },
   },
+  { re: /^(?:整备区中每名干员所在的已激活盟约分别|整备区每名干员已激活的盟约)层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'benchEach', value: value(Number(m[1])), needActive: 'yes' }) },
+  { re: /^已激活的(核心|附加)盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: m[1] === '核心' ? 'core' : 'extra', value: value(Number(m[2])), needActive: 'yes' }) },
+  { re: /^自身正前方的所有干员所属已激活盟约分别各?层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'frontAll', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^(?:当前)?所有已激活的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'allActive', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^自身所属的?盟约层数\+(\d+)$/, side: 'prep', build: (m, { value, notes }) => ({ t: 'layers', which: 'own', value: value(Number(m[1])), needActive: notes.noActive ? 'no' : 'yes' }) },
   { re: /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'top', value: value(Number(m[1])), needActive: 'yes' }) },

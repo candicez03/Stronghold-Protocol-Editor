@@ -1,0 +1,127 @@
+// 战斗解释器的触发（vocab.js 的 TRIGGERS 中 side 为 battle 的）。处理器会放入生成的沙箱脚本，只能使用参数（见 source.js）。
+//
+// 每项是下列写法之一：
+//   start(rule, ps, k)                战斗开始时对每名玩家调用一次（开战、常驻、每隔几秒）
+//   event + pick(data, k)             原版事件 → { subject, extra }（触发者和附加信息），返回 null 表示不触发；
+//                                     accept(rule, data, k) 可以再按规则筛选（例如只要某种状态）
+//   event + handle(list, data, k)     需要自行处理整组规则时使用
+//   opts                              注册原版钩子时的选项（同一事件只取第一项的）
+// 内核对同一个原版事件只注册一个钩子（原版按钩子调用次数计入执行预算），按本表的顺序依次分发。
+
+export const BATTLE_TRIGGERS = {
+  battleStart: {
+    start(rule, ps, k) {
+      k.run(rule, { ps, owner: rule.owner, rule, subject: null });
+    },
+  },
+  always: {
+    start(rule, ps, k) {
+      k.run(rule, { ps, owner: rule.owner, rule, subject: null });
+    },
+    // 常驻：之后上场的单位（再部署、召唤物）也要获得
+    event: 'deploy',
+    handle(list, d, k) {
+      const unit = d.unit;
+      if (!unit || unit.side !== 'ally' || d.initial) return;
+      const ps = k.playerOf(unit.ownerId);
+      if (!ps) return;
+      for (const rule of list) {
+        if (rule.act.who && k.matches(unit, rule.act.who, { ps, owner: rule.owner, rule })) k.run(rule, { ps, owner: rule.owner, rule, subject: unit });
+      }
+    },
+  },
+  every: {
+    start(rule, ps, k) {
+      const ctx = { ps, owner: rule.owner, rule, subject: null };
+      k.battle.every(rule.when.sec, () => {
+        if (!k.battle.finished) k.run(rule, ctx);
+      });
+    },
+  },
+  deploy: {
+    event: 'deploy',
+    pick(d) {
+      return d.unit && d.unit.side === 'ally' ? { subject: d.unit, extra: {} } : null;
+    },
+  },
+  attack: {
+    event: 'attack',
+    pick(d) {
+      return { subject: d.attacker, extra: { target: d.targets && d.targets[0] } };
+    },
+  },
+  hitDealt: {
+    event: 'damaged',
+    pick(d) {
+      return d.amount > 0 && d.source && d.source.side === 'ally' ? { subject: d.source, extra: { target: d.target } } : null;
+    },
+  },
+  hitTaken: {
+    event: 'damaged',
+    pick(d) {
+      return d.amount > 0 && d.target && d.target.side === 'ally' ? { subject: d.target, extra: { source: d.source } } : null;
+    },
+  },
+  kill: {
+    event: 'kill',
+    pick(d) {
+      return d.killer && d.killer.side === 'ally' ? { subject: d.killer, extra: { target: d.victim } } : null;
+    },
+  },
+  death: {
+    event: 'death',
+    pick(d) {
+      return d.unit && d.unit.side === 'ally' ? { subject: d.unit, extra: { source: d.killer } } : null;
+    },
+  },
+  skillStart: {
+    event: 'skillStart',
+    // 先于原版的技能效果：弹药量的提升要在开启时计入
+    opts: { priority: -20 },
+    pick(d) {
+      return { subject: d.unit, extra: { skill: d.skill } };
+    },
+  },
+  skillEnd: {
+    event: 'skillEnd',
+    pick(d) {
+      return { subject: d.unit, extra: { skill: d.skill } };
+    },
+  },
+  ammoUsed: {
+    event: 'ammoUsed',
+    pick(d) {
+      return { subject: d.unit, extra: { skill: d.skill } };
+    },
+  },
+  hpBelow: {
+    event: 'hpChanged',
+    pick(d) {
+      return d.target && d.target.side === 'ally' && d.target.maxHp > 0 ? { subject: d.target, extra: {} } : null;
+    },
+    // 每次部署只触发一次
+    accept(rule, d, k) {
+      const t = d.target;
+      const key = rule.id + ':' + t.id + ':' + t.deploySeq;
+      if (k.state.hpFired[key] || t.hp / t.maxHp >= rule.when.p) return false;
+      k.state.hpFired[key] = true;
+      return true;
+    },
+  },
+  enemyStatus: {
+    event: 'statusApplied',
+    pick(d) {
+      if (!d.entered || !d.target || d.target.side !== 'enemy') return null;
+      return { subject: d.target, extra: { ally: d.source && d.source.side === 'ally' ? d.source : null } };
+    },
+    accept(rule, d) {
+      return rule.when.status === d.status;
+    },
+  },
+  elementBurst: {
+    event: 'elementBurst',
+    pick(d) {
+      return { subject: d.target, extra: { ally: d.source && d.source.side === 'ally' ? d.source : null } };
+    },
+  },
+};

@@ -27,8 +27,8 @@ export function installRules(battle, RULES, hooks) {
   const rules = (RULES && RULES.generic) || [];
   if (!rules.length) return;
   const H = BATTLE_HANDLERS;
-  /** 处理器共用的状态：次数、冷却、第一次、加层数的上限、生命低于、随技能结束或被击倒移除的增益 */
-  const state = { used: {}, counts: {}, cooldown: {}, firsts: {}, hpFired: {}, timed: [] };
+  /** 处理器共用的状态：次数、冷却、每 N 次的计数、第一次、加层数的上限、生命低于、随技能结束或被击倒移除的增益 */
+  const state = { used: {}, counts: {}, cooldown: {}, tally: {}, firsts: {}, hpFired: {}, timed: [] };
 
   function tierOf(ps, bond) {
     const b = ps && ps.bonds && ps.bonds[bond];
@@ -185,6 +185,12 @@ export function installRules(battle, RULES, hooks) {
     if (!ownerOn(rule, ctx.ps)) return;
     const L = rule.limit;
     const key = rule.id + ':' + ctx.ps.playerId;
+    if (L && L.every > 1) {
+      // 每 N 次生效一次：每名触发者分别计数，先计数再判断条件（“自身每消耗7发子弹”）
+      const tk = key + (ctx.subject ? ':' + ctx.subject.id : '');
+      state.tally[tk] = (state.tally[tk] || 0) + 1;
+      if (state.tally[tk] % L.every !== 0) return;
+    }
     if (L) {
       if (L.perBattle && (state.counts[key] || 0) >= L.perBattle) return;
       if (L.cooldown && state.cooldown[key] != null && battle.time - state.cooldown[key] < L.cooldown) return;

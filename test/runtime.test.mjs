@@ -512,3 +512,28 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   const { BATTLE_HANDLERS } = await import('../src/core/rules/battle/index.js');
   for (const k of Object.keys(VALUE_PER)) assert.ok(H.per[k] || BATTLE_HANDLERS.per[k], `数量 ${k}`);
 });
+
+test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const rules = flatRules(
+      trait,
+      { id: 'n', when: { t: 'ammoUsed', who: 'self' }, do: [{ t: 'dp', value: { n: 1 } }], limit: { every: 3 } },
+      { id: 'row', when: { t: 'ammoUsed', who: 'self' }, if: [{ t: 'sameRow', n: 3 }], do: [{ t: 'dp', value: { n: 9 } }], limit: { every: 2 } },
+    );
+    const a = op({ charId: 'c1', r: 1, c: 0 });
+    const b = op({ charId: 'c1', r: 2, c: 0 });
+    const battle = setup(rules, { units: [a, b, op({ r: 1, c: 1 }), op({ r: 1, c: 2 })] });
+    for (let i = 0; i < 6; i++) battle.emit('ammoUsed', { unit: a, skill: {} });
+    for (let i = 0; i < 2; i++) battle.emit('ammoUsed', { unit: b, skill: {} });
+    // a：第 3、6 次各加 1；第 2、4、6 次同一行有 3 名干员，各加 9（同一次按规则的顺序）；b：第 2 次所在行只有自己，不加
+    assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [9, 1, 9, 1, 9]);
+  }));
+
+test('备战解释器：每 N 次生效一次按规则计数', () =>
+  bothPrep(({ handler }) => {
+    const h = handler({ prep: flatRules(BAND, { when: { t: 'refresh' }, do: [{ t: 'funds', value: { n: 1 } }], limit: { every: 2 } }) });
+    const ctx = fakePrep(prepPlayer());
+    for (let i = 0; i < 5; i++) h.onRefresh(ctx, {});
+    assert.deepEqual(ctx.log, [['funds', 1], ['funds', 1]]);
+  }));

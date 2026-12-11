@@ -486,3 +486,24 @@ test('散积木（还没接“当…时”）：单独存在 loose 里，不生�
   assert.equal(lowerBandRules(band.rules, { band: 'b' }).prep.length + lowerBandRules(band.rules, { band: 'b' }).battle.length >= 1, true);
   assert.ok(band.rules.every((r) => !isLoose(r)));
 });
+
+test('每 N 次：“自身每消耗7发子弹”“每击倒2名敌人”读成次数限制，白话按“每 N 次”读；条件和触发不在同一边时不识别', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 拉特兰: 'lat', 远见: 'visi', 突袭: 'raid' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const [ammo] = parseLine('<战斗中>自身每消耗7发子弹，使已激活的【拉特兰】层数+7、【远见】层数+3（每场战斗分别至多触发7次）', ctx);
+  assert.deepEqual([ammo.when, ammo.limit], [{ t: 'ammoUsed', who: 'self' }, { perBattle: 7, every: 7 }]);
+  assert.deepEqual(ammo.do.map((a) => [a.t, a.bond]), [['battleLayers', ['lat']], ['battleLayers', ['visi']]], '“已激活的”对后面一项同样有效');
+  assert.equal(ruleText(ammo, names), '本干员每消耗7发弹药时，使已激活的【拉特兰】层数+7；使已激活的【远见】层数+3（每场战斗至多7次）');
+  const [kill] = parseLine('<战斗中>每击倒2名敌人时，使已激活的【突袭】层数+1', ctx);
+  assert.deepEqual([kill.when.t, kill.limit], ['kill', { every: 2 }]);
+  assert.equal(parseLine('<战斗中>每击倒1名敌人时，使已激活的【突袭】层数+1', ctx)[0].limit, undefined, '每 1 次即不限');
+  const [row] = parseLine('<战斗中>自身每消耗10发子弹，若同一行有3名干员，使已激活的【拉特兰】层数+2', ctx);
+  assert.deepEqual(row.if, [{ t: 'sameRow', n: 3 }]);
+  // 没有“每 N 次”读法的触发：在后面注明
+  const hp = normalizeRule({ when: { t: 'hpBelow', who: 'self', p: 0.5 }, do: [{ t: 'dp', value: 1 }], limit: { every: 2 } });
+  assert.match(ruleText(hp), /（每2次生效1次）$/);
+  // 备战才有的条件用在战斗的效果里：不识别
+  assert.equal(parseLine('<战斗中>开启技能时，若当前为奇数回合，使已激活的【突袭】层数+1', ctx), null);
+});

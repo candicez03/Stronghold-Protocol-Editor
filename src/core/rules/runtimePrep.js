@@ -119,7 +119,17 @@ export function prepHandler(RULES) {
     ctx.incCounter(key, 1);
     return false;
   }
+  /** 每 N 次生效一次：按规则计数（先计数再判断条件），未到第 N 次时返回 true。 */
+  function skipped(rule, ctx) {
+    const L = rule.limit;
+    if (!L || !(L.every > 1)) return false;
+    const key = PREFIX + 'every:' + rule.id;
+    const n = (Number(ctx.counter(key)) || 0) + 1;
+    ctx.setCounter(key, n);
+    return n % L.every !== 0;
+  }
   function runFor(rule, ctx, ev) {
+    if (skipped(rule, ctx)) return;
     for (const piece of subjects(rule, ctx, ev)) {
       const x = { rule, ctx, piece, ev };
       if (!rule.if.every((c) => condOk(c, x))) continue;

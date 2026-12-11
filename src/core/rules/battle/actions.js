@@ -31,6 +31,14 @@ export const BATTLE_ACTIONS = {
       if (a.dur === 'death') k.untilDeath(u, key);
     }
   },
+  // 只在“即将对敌人造成伤害时”有效：提升至（攻击力倍数，与官方“攻击海怪敌人时攻击力提升至150%”相同）或加算的伤害提升
+  hitScale(a, ctx, k) {
+    const dmg = ctx.dmg;
+    if (!dmg) return;
+    const v = k.value(a.value, ctx);
+    if (a.mode === 'add') dmg.mul = (Number(dmg.mul) || 1) * (1 + v);
+    else if (v > 0) dmg.amount *= v;
+  },
   status(a, ctx, k) {
     const sec = k.value(a.sec, ctx);
     const v = k.value(a.value, ctx);

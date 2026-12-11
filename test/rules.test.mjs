@@ -338,7 +338,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
-  assert.equal(parseLine('<战斗中>周围八格每有一名敌人或干员进入沉睡或眩晕时使自身及身后一格干员已激活的盟约层数+1', ctx), null);
+  assert.equal(parseLine('<战斗中>周围12格每有一名敌人被击倒自身回复3点技力', ctx), null);
   assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
   // 盟约：在场N名 → 档位；每叠加 / 达到N层
   const bctx = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '测试盟约', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
@@ -388,7 +388,7 @@ test('官方说明的其他写法：<被击倒时>、两个时机并列、期数
     return r;
   };
   const [death] = got('<被击倒时>使已激活的【不屈】层数+2');
-  assert.deepEqual([death.when, death.do[0].t, death.do[0].bond], [{ t: 'death', who: 'self' }, 'layers', ['buqu']]);
+  assert.deepEqual([death.when, death.do[0].t, death.do[0].bond], [{ t: 'death', who: 'self', swap: 'no' }, 'layers', ['buqu']]);
   // 两个备战时机：各成一条效果，动作相同
   const two = got('<进入休整期时><休整期结束时>使已激活的【远见】层数+4');
   assert.deepEqual(two.map((r) => r.when.t), ['prepStart', 'prepEnd']);
@@ -547,9 +547,9 @@ test('触发者：“攻击范围内每有一名敌人被击倒”“身前一�
     return r[0];
   };
   const kill = one('<战斗中>攻击范围内每有一名敌人被击倒使已激活的【拉特兰】层数+1（每回合至多叠加8层）');
-  assert.deepEqual([kill.when, kill.do[0].cap], [{ t: 'death', who: 'enemiesInRange' }, 8]);
+  assert.deepEqual([kill.when, kill.do[0].cap], [{ t: 'death', who: 'enemiesInRange', swap: 'no' }, 8]);
   assert.equal(ruleText(kill, names), '攻击范围内的敌人被击倒时，使已激活的【拉特兰】层数+1（每场战斗至多8层）');
-  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人被击倒，使已激活的【拉特兰】层数+1').when, { t: 'death', who: 'enemiesInRange' });
+  assert.deepEqual(one('<战斗中>攻击范围内每有一名敌人被击倒，使已激活的【拉特兰】层数+1').when, { t: 'death', who: 'enemiesInRange', swap: 'no' });
   assert.deepEqual(one('<战斗中>攻击范围内每有一名我方干员部署使已激活的【阿戈尔】层数+2（每场战斗至多叠加20层）').when, { t: 'deploy', who: 'alliesInRange' });
   for (const [where, who] of [['身前一格的', 'front'], ['自身周围4格的', 'around4'], ['周围八格', 'around8']]) {
     const r = one(`<战斗中>${where}干员每消耗7发弹药，使已激活的【拉特兰】层数+1`);
@@ -583,6 +583,50 @@ test('触发者：每种触发只能选对得上的一方；规整时选错的�
   assert.ok(!subjectWho('enemyStatus').includes('members'), '陷入状态的只能是敌人');
   assert.ok(!subjectWho('buy').includes('front'), '身前一格只在战斗中能作为触发者');
   assert.equal(normalizeRule({ when: { t: 'hitDealt', who: 'enemies' }, do: [{ t: 'dp', value: 1 }] }).when.who, 'members');
+});
+
+test('战斗的触发和条件：击倒单位、被击倒或与替身切换、范围内的敌人和干员进入沉睡或晕眩；攻击海怪敌人时攻击力提升至150%、攻击束缚和停顿状态的敌人造成的伤害提升', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 阿戈尔: 'egir', 不屈: 'buqu', 萨尔贡: 'sargon', 精准: 'prec', 炎: 'yan', 突袭: 'assault' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const one = (line) => {
+    const r = parseLine(line, ctx);
+    assert.ok(r && r.length === 1, line);
+    return r[0];
+  };
+  const unit = one('<战斗中>每击倒2名单位时，使已激活的【阿戈尔】层数+1');
+  assert.deepEqual([unit.when, unit.limit], [{ t: 'kill', who: 'self', victim: 'unit' }, { every: 2 }]);
+  assert.equal(ruleText(unit, names), '本干员每击倒2名单位时，使已激活的【阿戈尔】层数+1');
+  assert.equal(one('<战斗中>首次击倒敌人或我方干员时，使已激活的【阿戈尔】层数+3').when.victim, 'unit');
+  assert.equal(one('击倒敌人时，使已激活的【阿戈尔】层数+2').when.victim, 'enemy');
+  const swap = parseLine('<战斗中>自身被击倒或替身与本体进行切换时，使已激活的【阿戈尔】层数+5、【不屈】层数+5', ctx)[0];
+  assert.deepEqual(swap.when, { t: 'death', who: 'self', swap: 'yes' });
+  assert.equal(ruleText(swap, names), '本干员被击倒或与替身切换时，使已激活的【阿戈尔】层数+5；使已激活的【不屈】层数+5');
+  assert.equal(one('<战斗中>自身被击倒或与傀儡发生替换时使已激活的【不屈】层数+2').when.swap, 'yes');
+  const sleep = one('<战斗中>每当范围内有敌人或干员进入沉睡或晕眩时，使已激活的【萨尔贡】【精准】层数+1（每场战斗至多24层）');
+  assert.deepEqual(sleep.when, { t: 'enemyStatus', who: 'unitsInRange', status: ['sleep', 'stun'] });
+  assert.equal(ruleText(sleep, names), '攻击范围内的敌人和干员陷入沉睡或晕眩时，使已激活的【萨尔贡】【精准】层数+1（每场战斗至多24层）');
+  assert.equal(one('<战斗中>周围八格每有一名敌人或干员进入沉睡或眩晕时使身后一格干员已激活的盟约层数+1').when.who, 'unitsAround8');
+  // 状态选几种：去掉重复和不认识的，只剩一种时存回字符串
+  assert.deepEqual(normalizeRule({ when: { t: 'enemyStatus', status: ['sleep', 'sleep', 'nope', 'stun', 'freeze', 'cold'] }, do: [{ t: 'dp' }] }).when.status, ['sleep', 'stun', 'freeze']);
+  assert.equal(normalizeRule({ when: { t: 'enemyStatus', status: ['nope', 'stun'] }, do: [{ t: 'dp' }] }).when.status, 'stun');
+  assert.equal(normalizeRule({ when: { t: 'enemyStatus', status: 'cold' }, do: [{ t: 'dp' }] }).when.status, 'cold');
+  // 攻击某种敌人、处于某种状态的敌人：伤害结算之前
+  const sea = one('攻击海怪敌人时攻击力提升至150%');
+  assert.deepEqual([sea.when, sea.if, sea.do], [{ t: 'beforeHit', who: 'self' }, [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], [{ t: 'hitScale', mode: 'to', value: { n: 1.5 } }]]);
+  assert.equal(ruleText(sea, names), '本干员即将对敌人造成伤害时，目标敌人是海怪时，这次伤害提升至150%');
+  assert.equal(one('攻击无人机敌人时攻击力提升至200%').if[0].kind, 'drone');
+  const bind = one('【炎】【突袭】每叠加3层，本干员攻击束缚和停顿状态的敌人造成的伤害提升1%');
+  assert.deepEqual(bind.if, [{ t: 'has', who: 'target', status: ['bind', 'sluggish'] }]);
+  assert.deepEqual(bind.do[0], { t: 'hitScale', mode: 'add', value: { n: 0, layer: { add: 0.01, every: 3, bond: ['yan', 'assault'] } } });
+  // “这次伤害提升”只能接在“即将对敌人造成伤害时”后面；不是这个时机的“攻击力提升至…”不认
+  assert.deepEqual(checkRule(normalizeRule({ when: { t: 'attack', who: 'self' }, do: [{ t: 'hitScale' }] }), { attach: 'trait' }).warnings, ['“这次伤害”只在“即将对敌人造成伤害时”有效。']);
+  assert.deepEqual(checkRule(sea, { attach: 'trait' }).warnings, []);
+  assert.equal(parseLine('<战斗中>攻击力提升至150%', ctx), null);
+  // 触发者：陷入状态的可以是敌人，或者“敌人和干员”；不能只是我方
+  assert.ok(subjectWho('enemyStatus').includes('unitsInRange') && !subjectWho('enemyStatus').includes('allies'));
+  assert.ok(!subjectWho('kill').includes('unitsInRange'));
 });
 
 test('获得：随机装备、几枚指定的装备、从几名干员中随机、当前人数最多盟约的干员；奇数回合；括号里的“；”不分句', async () => {

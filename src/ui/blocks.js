@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -26,7 +26,7 @@ const ATTACH_TIERED = new Set(['bond', 'addon']);
 /** 参数不在积木句子中时，前面显示的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
-  temp: '', cap: '每场至多', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约', notSelf: '',
+  temp: '', cap: '每场至多', victim: '', swap: '', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约', notSelf: '',
 };
 
 /** 积木上的句子与词表不同的情况（词表的句子用于白话，积木上需要留出输入框的位置）。 */
@@ -37,6 +37,7 @@ const labelOf = (obj, k) => (k === 'value' ? (obj.t === 'status' ? '强度' : '�
 
 /** 该数是否为百分数（输入框中显示 ×100，后面带 %）。 */
 function isPct(obj, key) {
+  if (ACTIONS[obj.t]?.params?.[key]?.pct) return true;
   if (key === 'value') {
     if (obj.t === 'buff') return !!STATS[obj.stat]?.pct;
     if (obj.t === 'status' || obj.t === 'heal' || obj.t === 'ammo') return true;
@@ -208,7 +209,7 @@ function ValueField({ value, pct, ctx, onChange, label }) {
     ${open && html`<span class="bk-pop" onPointerDown=${(ev) => ev.stopPropagation()}>
       <label class="bk-pop-row"><input type="checkbox" checked=${!!v.layer} onChange=${(ev) => set({ layer: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1, bond: bondOpts[0]?.[0] ?? 'this' } : null })} />受层数影响</label>
       ${v.layer && html`<span class="bk-pop-row sub">
-        <${LayerBonds} value=${v.layer.bond} options=${bondOpts} onChange=${(bond) => set({ layer: { ...v.layer, bond } })} />
+        <${OneOrMore} value=${v.layer.bond} options=${bondOpts} max=${MANY_MAX.bond} fallback="this" text=${LAYER_BONDS_TEXT} onChange=${(bond) => set({ layer: { ...v.layer, bond } })} />
         每 <${NumberField} value=${v.layer.every} min=${1} step=${1} label="每几层" onChange=${(every) => set({ layer: { ...v.layer, every: Math.max(1, Math.trunc(every)) } })} /> 层再
         <${NumberField} value=${v.layer.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ layer: { ...v.layer, add } })} />
       </span>`}
@@ -229,23 +230,31 @@ function ValueField({ value, pct, ctx, onChange, label }) {
 }
 
 /**
- * “受层数影响”统计哪些盟约的层数：一个，或多个合计（与官方“【A】【B】每叠加3层”相同，只计已激活的盟约）。
- * 一个时存为字符串，多个时存为数组（最多 4 个）。
+ * 一个或几个：一个时存为字符串，几个时存为数组（选到只剩一个时又存回字符串）。
+ * text：{ join 两项之间的字, one 只有一个时的名字, nth(i) 第 i 个的名字, drop(i) 去掉第 i 个的按钮, add 添加按钮, addTitle }
  */
-function LayerBonds({ value, options, onChange }) {
+function OneOrMore({ value, options, max, fallback, text, onChange }) {
   const list = Array.isArray(value) ? value : [value];
-  const put = (next) => onChange(next.length > 1 ? next : next[0] ?? 'this');
+  const put = (next) => onChange(next.length > 1 ? next : next[0] ?? fallback);
   const free = options.filter(([k]) => !list.includes(k));
-  return html`<span class="bk-layerbonds">
-    ${list.map((b, i) => html`<span class="bk-layerbond">
-      ${i > 0 && html`<span class="muted small">加上</span>`}
-      <${Select} value=${b} options=${options.filter(([k]) => k === b || !list.includes(k))} label=${list.length > 1 ? `第 ${i + 1} 个盟约的层数` : '哪个盟约的层数'}
+  return html`<span class="bk-multi">
+    ${list.map((b, i) => html`<span class="bk-multi-item">
+      ${i > 0 && html`<span class="muted small">${text.join}</span>`}
+      <${Select} value=${b} options=${options.filter(([k]) => k === b || !list.includes(k))} label=${list.length > 1 ? text.nth(i + 1) : text.one}
         onChange=${(x) => put(list.map((y, j) => (j === i ? x : y)))} />
-      ${list.length > 1 && html`<button class="bk-x small" title="不算这个盟约" aria-label=${`不算第 ${i + 1} 个盟约`} onClick=${() => put(list.filter((_, j) => j !== i))}>×</button>`}
+      ${list.length > 1 && html`<button class="bk-x small" title=${text.drop(i + 1)} aria-label=${text.drop(i + 1)} onClick=${() => put(list.filter((_, j) => j !== i))}>×</button>`}
     </span>`)}
-    ${list.length < 4 && free.length > 0 && html`<button class="ghost small" title="多个盟约的层数合并计算（只计算已激活的）" onClick=${() => put([...list, free[0][0]])}>＋盟约</button>`}
+    ${list.length < max && free.length > 0 && html`<button class="ghost small" title=${text.addTitle ?? ''} onClick=${() => put([...list, free[0][0]])}>${text.add}</button>`}
   </span>`;
 }
+
+/** “受层数影响”统计哪些盟约的层数：一个，或多个合计（与官方“【A】【B】每叠加3层”相同，只计已激活的盟约）。 */
+const LAYER_BONDS_TEXT = {
+  join: '加上', one: '哪个盟约的层数', nth: (i) => `第 ${i} 个盟约的层数`, drop: (i) => `不算第 ${i} 个盟约`, add: '＋盟约', addTitle: '多个盟约的层数合并计算（只计算已激活的）',
+};
+
+/** 几种状态中的任意一种。 */
+const STATUS_TEXT = { join: '或', one: '状态', nth: (i) => `第 ${i} 种状态`, drop: (i) => `去掉第 ${i} 种状态`, add: '＋状态', addTitle: '处于或陷入其中任意一种都算' };
 
 function bondOptions(ctx) {
   const out = ATTACH_TIERED.has(ctx.attach) ? [['this', `本盟约（${ctx.names.thisBond}）`]] : [];
@@ -277,7 +286,10 @@ function Field({ def, k, obj, ctx, onPatch }) {
     }
     case 'stat': return html`<${Select} value=${v} label="属性" options=${Object.entries(STATS).map(([s, x]) => [s, x.label])}
       onChange=${(stat) => onPatch({ stat, ...(STATS[stat].pct !== STATS[v]?.pct ? { value: normalizeValue(STATS[stat].pct ? 0.1 : 10) } : {}) })} />`;
-    case 'status': return html`<${Select} value=${v} label="状态" options=${Object.entries(STATUSES)} onChange=${set} />`;
+    case 'status': {
+      if (!def.many) return html`<${Select} value=${v} label="状态" options=${Object.entries(STATUSES)} onChange=${set} />`;
+      return html`<${OneOrMore} value=${v} options=${Object.entries(STATUSES)} max=${MANY_MAX.status} fallback=${def.def} text=${STATUS_TEXT} onChange=${set} />`;
+    }
     case 'dmg': return html`<${Select} value=${v} label="伤害类型" options=${Object.entries(DAMAGE)} onChange=${set} />`;
     case 'enum': {
       // 只能用在另一阶段的选项不列出（已经选了的照常显示，检查时报问题）
@@ -287,13 +299,13 @@ function Field({ def, k, obj, ctx, onPatch }) {
     case 'bond': {
       const options = [...bondOptions(ctx), ...Object.entries(def.extra ?? {})];
       if (!def.many) return html`<${Select} value=${v} label="盟约" options=${options} onChange=${set} />`;
-      return html`<${ChipList} value=${v} options=${options} max=${4} noun="盟约" onChange=${set} />`;
+      return html`<${ChipList} value=${v} options=${options} max=${MANY_MAX.bond} noun="盟约" onChange=${set} />`;
     }
     case 'item': return html`<${Select} value=${v} label="装备" options=${(ctx.items ?? []).map((i) => [i.id, `${i.tier ?? '?'}阶 · ${i.name}`])} onChange=${set} />`;
     case 'chess': {
       const options = (ctx.chess ?? []).map((c) => [c.id, c.name]);
       if (!def.many) return html`<${Select} value=${v} label="干员" options=${options} onChange=${set} />`;
-      return html`<${ChipList} value=${v} options=${options} max=${6} noun="干员" onChange=${set} />`;
+      return html`<${ChipList} value=${v} options=${options} max=${MANY_MAX.chess} noun="干员" onChange=${set} />`;
     }
     case 'token': return html`<${TokenPick} value=${v} ctx=${ctx} onChange=${set} />`;
     case 'text': return html`<${TextField} value=${v} onChange=${set} />`;

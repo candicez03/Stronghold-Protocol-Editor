@@ -491,6 +491,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'atk', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'atkFlat', value: { n: 100 }, dur: 'battle' }] },
       { id: 'cold', tier: 1, when: { t: 'hitDealt', who: 'members' }, if: [{ t: 'chance', p: 1 }], do: [{ t: 'status', who: 'target', status: 'cold', sec: { n: 1 } }] },
       { id: 'dp', tier: 1, when: { t: 'kill', who: 'members' }, do: [{ t: 'dp', value: { n: 2 } }] },
+      // 伤害结算之前（原版的 hit 钩子）：这次伤害提升 50%（加算）。放在第 2 档单独比较：敌人死得快，战斗提前结束，会影响第 1 档的费用对比
+      { id: 'hit', tier: 2, when: { t: 'beforeHit', who: 'members' }, do: [{ t: 'hitScale', mode: 'add', value: { n: 0.5 } }] },
       { id: 'cash', tier: 1, when: { t: 'roundStart' }, if: [{ t: 'roundFrom', n: 1 }], do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'shopLevel' } } }] },
       { id: 'lay', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'this', value: { n: 4 }, needActive: 'yes' }] },
       // 原版运行时读的数据：附加盟约（原版数据的 isCore）、场上干员的售出价格
@@ -522,22 +524,26 @@ const run = process.env.SP_PLUGIN_TEST_SET ? {} : { skip: 'plugin.mjs test only'
 test('积木的战斗效果', run, async () => {
   const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
   const out = {};
-  for (const tier of [1, 0]) {
+  for (const tier of [2, 1, 0]) {
     const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: tier > 0, tier, layers: 9 }, ${JSON.stringify(otherBond)}: { active: false, tier: 0, layers: 30 } }, enemies: [{ key: 'enemy_1007_slime', time: 0.5, count: 3, interval: 1 }] });
     let cold = 0;
     let slow = 0;
+    let mul = 0;
     h.b.on('statusApplied', ({ status }) => { if (status === 'cold') cold++; if (status === 'slow') slow++; });
+    // 插件的钩子先注册，这里看到的是改过的伤害
+    h.b.on('hit', ({ source, dmg }) => { if (source && source.kind === 'op' && dmg.type !== 'element') mul = Math.max(mul, Number(dmg.mul) || 1); });
     const dp0 = h.b.players[0].dp;
     h.run(1);
     const op = h.b.allyUnits.find((u) => u.kind === 'op');
     const atk = op.s.atk;
     const hp = op.s.maxHp;
     h.run(20);
-    out[tier] = { atk, hp, cold, slow, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
+    out[tier] = { atk, hp, cold, slow, mul, kills: h.b.killed, dp: h.b.players[0].dp - dp0 };
   }
   assert.equal(Math.round(out[1].atk - out[0].atk), 100, '攻击力 +100：' + JSON.stringify(out));
   assert.ok(out[1].cold > 0 && out[0].cold === 0, '造成伤害时寒冷：' + JSON.stringify(out));
   assert.ok(out[1].kills > 0, JSON.stringify(out));
+  assert.ok(out[0].mul > 0 && out[1].mul === out[0].mul && Math.abs(out[2].mul / out[0].mul - 1.5) < 1e-6, '第 2 档：即将造成伤害时，这次伤害提升 50%：' + JSON.stringify(out));
   assert.ok(out[1].dp - out[0].dp >= 2 * out[1].kills - 1, '击倒敌人 +2 费用：' + JSON.stringify(out));
   assert.ok(out[0].slow > 0 && out[1].slow > 0, '特质：造成伤害时减速（盟约没激活也有）：' + JSON.stringify(out));
   assert.equal(Math.round(out[1].hp - out[0].hp), 30, '特质：已激活盟约 9 层 / 3 × 10，没激活的 30 层不算：' + JSON.stringify(out));

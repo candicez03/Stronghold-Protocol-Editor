@@ -20,8 +20,13 @@ export const BATTLE_CONDITIONS = {
   hpBelow(c, ctx, k) {
     return k.targets(c.who, ctx).some((u) => u.maxHp > 0 && u.hp / u.maxHp < c.p);
   },
+  // 选了几种状态时，处于其中任意一种都算
   has(c, ctx, k) {
-    return k.targets(c.who, ctx).some((u) => k.hasStatus(u, c.status));
+    const list = [].concat(c.status);
+    return k.targets(c.who, ctx).some((u) => list.some((st) => k.hasStatus(u, st)));
+  },
+  enemyKind(c, ctx, k) {
+    return k.targets(c.who, ctx).some((u) => u.side === 'enemy' && !!u.def && Array.isArray(u.def.tags) && u.def.tags.indexOf(c.kind) >= 0);
   },
   state(c, ctx, k) {
     const test = c.state === 'elite' ? k.isElite : c.state === 'equipped' ? k.isEquipped : (u) => Array.isArray(u.blocking) && u.blocking.length > 0;

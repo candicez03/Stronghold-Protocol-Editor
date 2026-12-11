@@ -1,10 +1,22 @@
 // 句子两端的写法：句尾的括号（NOTES）和句首的条件、“每有…”、战斗中的时机（OPENERS）。
 
-import { re, int, namesIn, STATUS, statusOf } from './text.js';
-import { TRIGGERS } from '../vocab.js';
+import { re, int, namesIn, BONDS, STATUS, statusOf } from './text.js';
+import { TRIGGERS, ENEMY_KINDS } from '../vocab.js';
 
 /** 相对本干员的位置 → 对象（vocab.js 的 WHO）。 */
 const NEAR = { 身前一格: 'front', 身后一格: 'behind', 周围4格: 'around4', 周围四格: 'around4', 周围8格: 'around8', 周围八格: 'around8' };
+
+/** 击倒的对象：“敌人”或“单位”（“敌人或我方干员”同“单位”）。 */
+const VICTIM = '(敌人或我方干员|敌人|单位)';
+const victimOf = (s) => (s === '敌人' ? 'enemy' : 'unit');
+
+/** 一种或两种状态（“沉睡或晕眩”）：m[i]、m[i + 1] → 状态，一种时存为字符串。 */
+const STATUSES2 = `${STATUS}(?:或${STATUS})?`;
+const statusesOf = (a, b) => (b ? [statusOf(a), statusOf(b)] : statusOf(a));
+
+/** 敌人的种类名 → 键。 */
+const KIND_BY_NAME = Object.fromEntries(Object.entries(ENEMY_KINDS).map(([k, name]) => [name, k]));
+const KIND = `(${Object.keys(KIND_BY_NAME).join('|')})`;
 
 /** 每回合只触发一次的备战时机：“每回合至多叠加N层”即数值的上限。 */
 export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'battleEnd', 'income']);
@@ -30,8 +42,8 @@ export const NOTES = [
 export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 
 /**
- * 句首（可以连续出现几个，按顺序反复尝试）。apply(m, st) 修改 st = { conds, per, event, limit }：
- *   conds 条件；per 数值的“每有…”；event 战斗中或句中写出的时机；limit 次数限制
+ * 句首（可以连续出现几个，按顺序反复尝试）。apply(m, st) 修改 st = { conds, per, layer, event, limit }：
+ *   conds 条件；per 数值的“每有…”；layer 数值的“受层数影响”{ every, bondNames }；event 战斗中或句中写出的时机；limit 次数限制
  */
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
@@ -59,18 +71,39 @@ export const OPENERS = [
   { re: /^休整期结束时，/, apply: (m, st) => (st.event = { t: 'prepEnd' }) },
   { re: /^自身被击倒时，?/, apply: (m, st) => (st.event = { t: 'death', who: 'self' }) },
   {
-    re: /^首次击倒敌人时，?/,
+    re: /^自身被击倒或(?:替身与本体进行切换|与(?:替身|傀儡)发生替换)时，?/,
+    apply: (m, st) => (st.event = { t: 'death', who: 'self', swap: 'yes' }),
+  },
+  {
+    re: new RegExp(`^首次击倒${VICTIM}时，?`),
     apply(m, st) {
-      st.event = { t: 'kill', who: 'self' };
+      st.event = { t: 'kill', who: 'self', victim: victimOf(m[1]) };
       st.conds.push({ t: 'first', per: 'battle' });
     },
   },
-  { re: /^每击倒一名敌人，?/, apply: (m, st) => (st.event = { t: 'kill', who: 'self' }) },
+  { re: new RegExp(`^每?击倒(?:一名)?${VICTIM}(?:时)?，?`), apply: (m, st) => (st.event = { t: 'kill', who: 'self', victim: victimOf(m[1]) }) },
   {
-    re: /^每击倒(\d+)名敌人(?:时)?，?/,
+    re: new RegExp(`^每击倒(\\d+)名${VICTIM}(?:时)?，?`),
     apply(m, st) {
-      st.event = { t: 'kill', who: 'self' };
+      st.event = { t: 'kill', who: 'self', victim: victimOf(m[2]) };
       st.limit = { ...st.limit, every: Number(m[1]) };
+    },
+  },
+  {
+    // “攻击海怪敌人时，攻击力提升至150%”：伤害结算之前，目标是这种敌人
+    re: new RegExp(`^攻击${KIND}敌人时，?`),
+    apply(m, st) {
+      st.event = { t: 'beforeHit', who: 'self' };
+      st.conds.push({ t: 'enemyKind', who: 'target', kind: KIND_BY_NAME[m[1]] });
+    },
+  },
+  {
+    // “【炎】【突袭】每叠加3层，本干员攻击束缚和停顿状态的敌人造成的伤害提升1%”：“和”指处于其中任意一种
+    re: new RegExp(`^${BONDS}每叠加(\\d+)层，本干员攻击${STATUS}(?:和${STATUS})?状态的敌人(?:时)?，?`),
+    apply(m, st) {
+      st.event = { t: 'beforeHit', who: 'self' };
+      st.conds.push({ t: 'has', who: 'target', status: statusesOf(m[3], m[4]) });
+      st.layer = { every: Number(m[2]), bondNames: namesIn(m[1]) };
     },
   },
   {
@@ -108,8 +141,13 @@ export const OPENERS = [
     },
   },
   {
-    re: new RegExp(`^(?:攻击范围内每有一名敌人|每当范围内(?:1|一)名敌人)(?:进入|陷入)${STATUS}(?:时)?，?`),
-    apply: (m, st) => (st.event = { t: 'enemyStatus', who: 'enemiesInRange', status: statusOf(m[1]) }),
+    re: new RegExp(`^(?:攻击范围内每有一名敌人|每当范围内(?:1|一)名敌人)(?:进入|陷入)?${STATUSES2}(?:时)?，?`),
+    apply: (m, st) => (st.event = { t: 'enemyStatus', who: 'enemiesInRange', status: statusesOf(m[1], m[2]) }),
+  },
+  {
+    // 敌人和我方干员都算
+    re: new RegExp(`^(?:每当(?:攻击)?范围内有|(周围八格)每有一名)敌人或干员(?:进入|陷入)${STATUSES2}(?:时)?，?`),
+    apply: (m, st) => (st.event = { t: 'enemyStatus', who: m[1] ? 'unitsAround8' : 'unitsInRange', status: statusesOf(m[2], m[3]) }),
   },
   { re: /^有(\d+)%概率，?/, apply: (m, st) => st.conds.push({ t: 'chance', p: Number(m[1]) / 100 }) },
   {

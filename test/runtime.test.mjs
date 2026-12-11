@@ -575,12 +575,13 @@ test('词表与战斗处理器表一致：run 含 script 的战斗积木都有�
   for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'battle') assert.equal(k in H.trig, script(def), `触发 ${k}`);
   for (const [k, def] of Object.entries(CONDITIONS)) if (battleSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
   for (const [k, def] of Object.entries(WHO)) if (battleSide(def)) assert.ok(H.who[k]?.pick, `对象 ${k}`);
-  // 能当触发者：我方触发者要有 match，敌人触发者要有 anchor 或 match；不能当触发者的没有这两项
+  // 能当触发者：我方触发者要有 match，敌人触发者要有 anchor 或 match，两方都可以的要有 anchor；不能当触发者的没有这两项
   for (const [k, def] of Object.entries(WHO)) {
     if (!battleSide(def)) continue;
     const w = H.who[k];
     const subject = (def.subjectSide ?? def.side) === 'prep' ? undefined : def.subject;
-    assert.equal(subject === 'ally' ? !!w.match && !w.anchor : subject === 'enemy' ? !!(w.anchor || w.match) : !w.match && !w.anchor, true, `对象 ${k} 能否当触发者`);
+    const ok = { ally: !!w.match && !w.anchor, enemy: !!(w.anchor || w.match), both: !!w.anchor && !w.match }[subject] ?? (!w.match && !w.anchor);
+    assert.equal(ok, true, `对象 ${k} 能否当触发者`);
   }
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
   for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
@@ -703,6 +704,57 @@ test('战斗解释器：特质只对场上有这名干员的玩家生效（自�
     battle.emit('death', { unit: me, reason: 'killed', killer: enemy() });
     battle.emit('statusApplied', { entered: true, target: enemy(), status: 'freeze', source: null });
     assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 2], ['p1', 3]]);
+  }));
+
+test('战斗解释器：击倒敌人或单位；被击倒或与替身切换；范围内的敌人和干员陷入几种状态之一；即将造成伤害时按敌人种类、状态提升这次伤害', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const dp = (n, when) => ({ id: `d${n}`, when, do: [{ t: 'dp', value: { n } }] });
+    const rules = flatRules(
+      trait,
+      dp(1, { t: 'kill', who: 'self' }),
+      dp(2, { t: 'kill', who: 'self', victim: 'unit' }),
+      dp(3, { t: 'death', who: 'self', swap: 'yes' }),
+      dp(4, { t: 'death', who: 'self' }),
+      dp(5, { t: 'enemyStatus', who: 'unitsInRange', status: ['sleep', 'stun'] }),
+      dp(6, { t: 'enemyStatus', who: 'enemiesInRange', status: ['sleep', 'stun'] }),
+      { id: 'sea', when: { t: 'beforeHit', who: 'self' }, if: [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], do: [{ t: 'hitScale', mode: 'to', value: { n: 1.5 } }] },
+      // 【炎】10 层，每 2 层 +1%：+5%
+      { id: 'bind', when: { t: 'beforeHit', who: 'self' }, if: [{ t: 'has', who: 'target', status: ['bind', 'sluggish'] }], do: [{ t: 'hitScale', mode: 'add', value: { n: 0, layer: { add: 0.01, every: 2, bond: 'yan' } } }] },
+    );
+    // 本干员的攻击范围：自身所在的 (1,1) 和身前的 (1,2)
+    const me = op({ charId: 'c1', r: 1, c: 1, range: [1 * 21 + 1, 1 * 21 + 2] });
+    const mate = op({ r: 1, c: 2 });
+    const far = op({ r: 3, c: 6 });
+    const e = enemy({ x: 2, y: 1 });
+    const battle = setup(rules, { units: [me, mate, far], enemies: [e] });
+    battle.emit('battleStart');
+    const log = () => calls(battle.log, 'dp').map((c) => c[1]);
+    battle.emit('kill', { killer: me, victim: e });
+    battle.emit('kill', { killer: me, victim: mate });
+    assert.deepEqual(log(), [1, 2, 2], '击倒敌人两条都算，击倒我方干员只有“单位”算');
+    battle.emit('dollSwap', { unit: me, form: 'doll' });
+    battle.emit('dollSwap', { unit: mate, form: 'doll' });
+    assert.deepEqual(log().slice(3), [3], '与替身切换只给选了的规则，且是本干员');
+    battle.emit('statusApplied', { entered: true, target: mate, status: 'sleep' });
+    battle.emit('statusApplied', { entered: true, target: e, status: 'stun' });
+    battle.emit('statusApplied', { entered: true, target: e, status: 'freeze' });
+    battle.emit('statusApplied', { entered: true, target: far, status: 'sleep' });
+    assert.deepEqual(log().slice(4), [5, 5, 6], '范围内的干员陷入只有“敌人和干员”算；没选的状态、范围外的不算');
+    const hit = (target, dmg, source = me) => {
+      battle.emit('hit', { source, target, dmg });
+      return dmg;
+    };
+    const sea = enemy({ x: 2, y: 1, tags: ['seamonster'] });
+    assert.equal(hit(sea, { amount: 100, type: 'phys' }).amount, 150, '攻击海怪敌人：提升至 150%');
+    assert.equal(hit(sea, { amount: 100, type: 'phys', tags: ['dot'] }).amount, 100, '持续伤害不算');
+    assert.equal(hit(sea, { amount: 100, type: 'phys' }, mate).amount, 100, '不是本干员造成的不算');
+    assert.equal(hit(e, { amount: 100, type: 'phys' }).amount, 100, '不是海怪');
+    const bound = hit(enemy({ statuses: ['sluggish'] }), { amount: 100, type: 'arts' });
+    assert.ok(bound.amount === 100 && near(bound.mul, 1.05), '处于停顿：伤害加算提升 5%：' + JSON.stringify(bound));
+    me.alive = false;
+    battle.emit('death', { unit: me, reason: 'killed', killer: e });
+    assert.deepEqual(log().slice(7), [3, 4], '被击倒时两条都算');
   }));
 
 test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>

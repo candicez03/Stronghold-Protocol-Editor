@@ -8,7 +8,7 @@
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（仅供编辑界面使用）
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -51,13 +51,17 @@ function param(def, v) {
     case 'value': return normalizeValue(v, def.def);
     case 'who': return WHO[v] ? v : def.def;
     case 'stat': return STATS[v] ? v : def.def;
-    case 'status': return STATUSES[v] ? v : def.def;
+    case 'status': {
+      if (!def.many || !Array.isArray(v)) return STATUSES[v] ? v : def.def;
+      const list = [...new Set(v.filter((x) => STATUSES[x]))].slice(0, MANY_MAX.status);
+      return list.length > 1 ? list : list[0] ?? def.def;
+    }
     case 'dmg': return DAMAGE[v] ? v : def.def;
     case 'enum': return def.options[v] ? v : def.def;
     case 'bond': case 'chess': {
       if (!def.many) return String(v ?? def.def ?? '').slice(0, 200);
       const list = Array.isArray(v) ? v : v ? [v] : def.def ? [def.def] : [];
-      return [...new Set(list.map(String).filter(Boolean))].slice(0, def.type === 'chess' ? 6 : 4);
+      return [...new Set(list.map(String).filter(Boolean))].slice(0, MANY_MAX[def.type]);
     }
     case 'item': case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
     default: return v;
@@ -249,7 +253,7 @@ function fill(text, p, names, defs = {}) {
     switch (k) {
       // 对象为召唤物时写出具体种类
       case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
-      case 'status': return STATUSES[v] ?? v;
+      case 'status': return [v].flat().map((x) => STATUSES[x] ?? x).join('或');
       case 'bond': return defs[k]?.extra?.[v] ?? (Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names));
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
       case 'p': return pctText(v);
@@ -258,7 +262,7 @@ function fill(text, p, names, defs = {}) {
       case 'chess': return names.chess(v) || '（未选择干员）';
       case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
       case 'dmg': return DAMAGE[v] ?? v;
-      default: return typeof v === 'object' && v ? valueText(v, { names }) : String(v ?? '');
+      default: return typeof v === 'object' && v ? valueText(v, { names, pct: !!defs[k]?.pct }) : String(v ?? '');
     }
   });
 }
@@ -427,7 +431,7 @@ export function checkRule(rule, ctx) {
       if (b && b !== 'this' && b !== 'ownActive' && b !== 'core' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');
-    if (a.t === 'ammo' && rule.when.t !== 'skillStart') warnings.push('“获得的弹药量”只在“开启技能时”有效。');
+    if (def.only && rule.when.t !== def.only.after) warnings.push(`“${def.only.name}”只在“${triggerText({ t: def.only.after })}”有效。`);
     if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
   }
   if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能沿用官方特质，这条效果由编辑器的脚本实现。');

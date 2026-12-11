@@ -13,9 +13,11 @@
 //   stat / status / dmg / place / enum（options）/ who（对象）/ value（数值表达式，见下方 VALUE）
 //   enum 的选项可以写成 { label, side }：side 表示这个选项只能用在战斗里或备战阶段（检查时报问题）
 //   when：{ 参数: 值 } 只有满足时才有这个参数（积木上才显示）
-//   many：bond / chess 可以选几个（存为数组）
+//   many：bond / chess / status 可以选几个，个数上限见 MANY_MAX。bond、chess 存为数组；
+//         status 一个时存为字符串，几个时存为数组（表示其中任意一种，例如“沉睡或晕眩”）
 //   extra：bond 除了具体的盟约还能选的写法 { 值: 说明 }，例如“当前人数最多的盟约”，由处理器解释
 //   side：这个参数只在战斗里或备战阶段有意义（同时能用在两边的积木，另一边的效果里不显示）
+//   pct：value 类型的数值按百分数显示（“提升至150%”）
 //
 // 积木的句子（text）通常是一个字符串，{参数} 处填参数；同一块积木按某个参数换说法时写成
 //   { by: '参数', 值1: '句子1', 值2: '句子2' }，用 textOf() 取出当前的句子。
@@ -29,6 +31,9 @@ export function textOf(def, obj = {}) {
   if (!t || typeof t === 'string') return t ?? '';
   return t[obj[t.by]] ?? t[def.params?.[t.by]?.def] ?? '';
 }
+
+/** many 的参数最多选几个。 */
+export const MANY_MAX = Object.freeze({ bond: 4, chess: 6, status: 3 });
 
 /** 参数的 when 是否满足（值可以是几个中的一个）。 */
 export const whenOk = (def, obj) => !def?.when || Object.entries(def.when).every(([k, v]) => [v].flat().includes(obj?.[k]));
@@ -50,7 +55,7 @@ export const ATTACH = Object.freeze({
  * 积木多了以后靠分类和搜索查找；新增积木时放进最贴近的一类，不要为一两块积木另开一类。
  */
 export const CATEGORIES = Object.freeze({
-  when: { flow: '战斗流程', act: '干员行动', hurt: '受伤和击倒', enemy: '敌人', round: '回合', ops: '获得和售出干员', shop: '调度中心和资金', layers: '盟约层数' },
+  when: { flow: '战斗流程', act: '干员行动', hurt: '受伤和击倒', enemy: '敌人和异常状态', round: '回合', ops: '获得和售出干员', shop: '调度中心和资金', layers: '盟约层数' },
   if: { bond: '盟约', round: '回合', unit: '单位的状态', board: '场上和整备区', limit: '概率和次数' },
   do: { stat: '属性', fight: '伤害和状态', support: '回复和支援', summon: '弹药和召唤物', layers: '盟约层数', funds: '资金', gain: '获得干员和装备', shop: '调度中心和价格', ops: '晋升和触发特质', other: '其他' },
 });
@@ -59,7 +64,8 @@ export const CATEGORIES = Object.freeze({
 
 /**
  * 对象：动作作用的对象，或者触发者。side：battle 为战斗中的单位；prep 为备战阶段的棋子。
- * subject：能否作为触发者，以及触发者是哪一方：'ally' 我方单位，'enemy' 敌人（“攻击范围内的敌人被击倒时”）。
+ * subject：能否作为触发者，以及触发者是哪一方：'ally' 我方单位，'enemy' 敌人（“攻击范围内的敌人被击倒时”），
+ *   'both' 两方都可以（“范围内有敌人或干员进入沉睡时”）。
  * subjectSide：只在这个阶段能作为触发者（默认与 side 相同）。
  * 触发能选的触发者见 subjectWho()。
  */
@@ -85,15 +91,21 @@ export const WHO = Object.freeze({
   enemies: { label: '所有敌人', side: 'battle', subject: 'enemy' },
   enemiesInRange: { label: '攻击范围内的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   enemiesAround: { label: '周围的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员周围8格；作为动作的对象时看目标或触发者周围' },
+  unitsInRange: { label: '攻击范围内的敌人和干员', side: 'battle', subject: 'both', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
+  unitsAround8: { label: '周围8格的敌人和干员', side: 'battle', subject: 'both', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   summons: { label: '召唤物', side: 'battle', subject: 'ally', param: 'token' },
   bench: { label: '整备区的干员', side: 'prep' },
 });
+
+/** 敌人的种类（原版敌人数据的 tags）。 */
+export const ENEMY_KINDS = Object.freeze({ seamonster: '海怪', drone: '无人机', sarkaz: '萨卡兹', infection: '感染生物', machine: '机械', collapsal: '坍缩体' });
 
 // ---- 触发（当…时） ---------------------------------------------------------------------------------------------
 
 /**
  * text：积木上的文字，{who} {sec} {n} {status} 替换为参数。side：battle / prep。
- * who：需要选择触发者（默认值）。subjects：触发者是哪一方，'ally'（默认）、'enemy' 或 'any'。run：见文件开头。
+ * who：需要选择触发者（默认值）。subjects：能选哪些触发者，对应 WHO 的 subject：'ally'（默认）、'enemy'、'both'
+ *   或其中几个（数组）；'any' 为所有能当触发者的对象。run：见文件开头。
  * every：效果的次数限制设为“每 N 次生效一次”（limit.every）时的读法，{every} 为 N；没有时在说明后面注明“每N次生效1次”。
  */
 export const TRIGGERS = Object.freeze({
@@ -105,13 +117,26 @@ export const TRIGGERS = Object.freeze({
   attack: { cat: 'act', side: 'battle', text: '{who}攻击时', every: '{who}每攻击{every}次时', who: 'members', run: ['dsl', 'script'] },
   hitDealt: { cat: 'act', side: 'battle', text: '{who}造成伤害时', every: '{who}每造成{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
   hitTaken: { cat: 'hurt', side: 'battle', text: '{who}受到伤害时', every: '{who}每受到{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
-  kill: { cat: 'hurt', side: 'battle', text: '{who}击倒敌人时', every: '{who}每击倒{every}名敌人时', who: 'members', run: ['dsl', 'script'] },
-  death: { cat: 'hurt', side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', subjects: 'any', run: ['script'] },
+  kill: {
+    cat: 'hurt', side: 'battle', text: '{who}击倒{victim}时', every: '{who}每击倒{every}名{victim}时', who: 'members', run: ['dsl', 'script'],
+    params: { victim: { type: 'enum', options: { enemy: '敌人', unit: '单位' }, def: 'enemy', hint: '单位：敌人和我方干员都算' } },
+  },
+  death: {
+    cat: 'hurt', side: 'battle', text: { by: 'swap', no: '{who}被击倒时', yes: '{who}被击倒或与替身切换时' }, every: '{who}每被击倒{every}次时', who: 'members', subjects: 'any', run: ['script'],
+    params: { swap: { type: 'enum', options: { no: '只算被击倒', yes: '也算与替身切换' }, def: 'no', hint: '有替身的干员在本体和替身之间切换时也触发（两个方向都算）' } },
+  },
   skillStart: { cat: 'act', side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
   skillEnd: { cat: 'act', side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  beforeHit: {
+    cat: 'act', side: 'battle', text: '{who}即将对敌人造成伤害时', who: 'members', run: ['script'],
+    hint: '在伤害结算之前，可以用动作“这次伤害提升”改变这次的伤害；持续伤害和元素损伤不算',
+  },
   ammoUsed: { cat: 'act', side: 'battle', text: '{who}每消耗1发弹药时', every: '{who}每消耗{every}发弹药时', who: 'members', run: ['script'] },
   hpBelow: { cat: 'hurt', side: 'battle', text: '{who}生命值低于{p}时', who: 'self', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, run: ['dsl', 'script'] },
-  enemyStatus: { cat: 'enemy', side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: 'enemy', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
+  enemyStatus: {
+    cat: 'enemy', side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: ['enemy', 'both'], run: ['script'],
+    params: { status: { type: 'status', def: 'freeze', many: true, hint: '选几种时陷入其中任意一种都算' } },
+  },
   elementBurst: { cat: 'enemy', side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', subjects: 'enemy', run: ['script'] },
   // 备战
   roundStart: { cat: 'round', side: 'prep', text: '每回合开始时', run: ['dsl', 'script'] },
@@ -135,11 +160,11 @@ export const TRIGGERS = Object.freeze({
 export function subjectWho(t) {
   const tdef = TRIGGERS[t];
   if (!tdef?.who) return [];
-  const want = tdef.subjects ?? 'ally';
+  const want = [tdef.subjects ?? 'ally'].flat();
   return Object.keys(WHO).filter((k) => {
     const w = WHO[k];
     const side = w.subjectSide ?? w.side;
-    return !!w.subject && (side === 'both' || side === tdef.side) && (want === 'any' || w.subject === want);
+    return !!w.subject && (side === 'both' || side === tdef.side) && (want.includes('any') || want.includes(w.subject));
   });
 }
 
@@ -160,7 +185,14 @@ export const CONDITIONS = Object.freeze({
   },
   chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'both', run: ['dsl', 'script'] },
   hpBelow: { cat: 'unit', text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
-  has: { cat: 'unit', text: '{who}处于{status}', params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold' } }, side: 'battle', run: ['dsl', 'script'] },
+  has: {
+    cat: 'unit', text: '{who}处于{status}', side: 'battle', run: ['dsl', 'script'],
+    params: { who: { type: 'who', def: 'target' }, status: { type: 'status', def: 'cold', many: true, hint: '选几种时处于其中任意一种都算' } },
+  },
+  enemyKind: {
+    cat: 'unit', text: '{who}是{kind}', side: 'battle', run: ['script'],
+    params: { who: { type: 'who', def: 'target' }, kind: { type: 'enum', options: ENEMY_KINDS, def: 'seamonster' } },
+  },
   state: {
     cat: 'unit', text: '{who}{state}', side: 'both', run: ['script'],
     params: { who: { type: 'who', def: 'self' }, state: { type: 'enum', options: { elite: '是精锐', equipped: '携带装备', blocking: { label: '正在阻挡敌人', side: 'battle' } }, def: 'elite' } },
@@ -238,6 +270,7 @@ export const LAYER_BONDS = Object.freeze({
   extra: '已激活的附加盟约',
 });
 
+/** only：{ after, name } 这块积木只在触发 after 之后有效（接在别的触发后面时检查给出提醒），name 为提醒中的叫法。 */
 export const ACTIONS = Object.freeze({
   // 战斗
   buff: {
@@ -258,7 +291,7 @@ export const ACTIONS = Object.freeze({
   },
   heal: { cat: 'support', side: 'battle', text: '为{who}回复{value}最大生命值', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 } } },
   sp: { cat: 'support', side: 'battle', text: '为{who}回复{value}点技力', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 5 } } },
-  ammo: { cat: 'summon', side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加' },
+  ammo: { cat: 'summon', side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加', only: { after: 'skillStart', name: '获得的弹药量' } },
   refill: { cat: 'summon', side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装填的弹药保留到下次）' },
   shield: { cat: 'support', side: 'battle', text: '{who}获得{value}层护盾', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 1 } } },
   revive: { cat: 'support', side: 'battle', text: '{who}立刻复活', run: ['script'], params: { who: { type: 'who', def: 'self' } } },
@@ -270,6 +303,11 @@ export const ACTIONS = Object.freeze({
       atkPerLayer: { type: 'pct', min: 0, max: 1, def: 0, hint: '本盟约每有1层，攻击力提升' },
       aspdPerLayer: { type: 'num', min: 0, max: 50, def: 0, hint: '本盟约每有1层，攻击速度提升' },
     },
+  },
+  hitScale: {
+    cat: 'fight', side: 'battle', run: ['script'], hint: '只在“即将对敌人造成伤害时”有效', only: { after: 'beforeHit', name: '这次伤害' },
+    text: { by: 'mode', to: '这次伤害提升至{value}', add: '这次伤害提升{value}' },
+    params: { mode: { type: 'enum', options: { to: '提升至（倍数）', add: '提升（加算）' }, def: 'to' }, value: { type: 'value', def: 1.5, pct: true } },
   },
   wind: { cat: 'fight', side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'sec', min: 0.1, max: 30, def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
   dp: { cat: 'support', side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },

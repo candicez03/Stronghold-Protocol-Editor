@@ -104,8 +104,11 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
   };
   const remove = async () => {
     if (!confirm(`删除新盟约“${view.bond.name}”？此操作无法撤销。`)) return;
-    const out = await api.removeBond(bondKey);
-    onDeleted(out.state);
+    try {
+      onDeleted((await api.removeBond(bondKey)).state);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   if (error && !view) return html`<div class="error">${error}</div>`;

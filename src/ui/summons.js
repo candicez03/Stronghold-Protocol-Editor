@@ -44,12 +44,14 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       setSaving(false);
     }
   };
+  const [removeError, setRemoveError] = useState(null);
   const remove = async () => {
     if (!confirm(`删除新召唤物“${view.summon.name}”？此操作无法撤销。`)) return;
+    setRemoveError(null);
     try {
       onDeleted((await api.removeSummon(summonKey)).state);
     } catch (err) {
-      setError(err.message);
+      setRemoveError(err.message); // 显示在按钮旁边：页面顶部的错误提示在这里看不到
     }
   };
 
@@ -58,6 +60,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
   const s = view.summon;
   const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
   const style = options.styles.find((x) => x.id === s.style);
+  const bondLinks = view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`);
   return html`
     <article class="record newbond">
       <header>
@@ -69,7 +72,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       <section data-section="usage">
         <h3>出场方式</h3>
         ${view.usedBy.length
-          ? html`<p>用到它的盟约：${view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`)}</p>`
+          ? html`<p>用到它的盟约：${bondLinks}</p>`
           : html`<p class="muted">还没有盟约使用它。在新盟约的“效果”或官方盟约页面的“在插件里改这个盟约的效果”中，添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
         ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
         <p class="muted small">召唤物由盟约在战斗开始时放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
@@ -114,7 +117,9 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       <${SkillSection} s=${s} save=${save} options=${options} issues=${issues('skill')} />
       <${LookSection} s=${s} save=${save} options=${options} issues=${issues('look')} />
       <section class="danger-zone">
-        <button class="ghost" onClick=${remove}>删除这个新召唤物</button>
+        <button class="ghost" onClick=${remove} disabled=${view.usedBy.length > 0}>删除这个新召唤物</button>
+        ${view.usedBy.length > 0 && html`<p class="muted small">以下盟约仍在使用这个召唤物，无法删除：${bondLinks}。请先在这些盟约中删除用到它的效果。</p>`}
+        ${removeError && html`<div class="error">${removeError}</div>`}
       </section>
     </article>`;
 }

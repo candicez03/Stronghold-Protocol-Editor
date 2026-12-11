@@ -573,6 +573,39 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
   }
 });
 
+test('删除新召唤物：被盟约用着时按钮旁说明原因并给出盟约链接；去掉使用后可以删除', { skip }, async () => {
+  const t = await open('summon-delete');
+  const { page } = t;
+  try {
+    await newProject(page, '删除召唤物');
+    const key = (await t.api('POST', 'newsummon', {})).view.summon.key;
+    await t.api('POST', 'newsummon/update', { key, patch: { name: '待删的机器' } });
+    const bond = (await t.api('POST', 'newbond', {})).view.bond.key;
+    await t.api('POST', 'newbond/update', { key: bond, patch: { name: '用召唤物的盟约', effects: [{ tier: 1, kind: 'summon', summon: key, count: 1 }] } });
+    await page.reload();
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '待删的机器' }).click();
+    const zone = page.locator('section.danger-zone');
+    const del = zone.getByRole('button', { name: '删除这个新召唤物' });
+    await zone.getByText('仍在使用这个召唤物，无法删除').waitFor();
+    assert.equal(await del.isDisabled(), true);
+
+    // 点击按钮旁的盟约链接，删掉这个盟约后回来删除召唤物
+    await zone.getByRole('button', { name: '用召唤物的盟约' }).click();
+    await page.getByRole('button', { name: '删除这个新盟约' }).click();
+    await page.locator('.sidebar button.row', { hasText: '用召唤物的盟约' }).waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '待删的机器' }).click();
+    await zone.getByText('仍在使用').waitFor({ state: 'detached' });
+    await del.click();
+    await page.locator('.sidebar button.row', { hasText: '待删的机器' }).waitFor({ state: 'detached' });
+    assert.deepEqual((await t.api('GET', 'list?kind=token&q=')).rows.filter((r) => r.isNew), []);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 人档、换成召唤物和弹药效果，说明自动重写', { skip, timeout: 120_000 }, async () => {
   // 在测试数据中添加一个与原版相同、按 power_bond_char_cnt 判断 6 人档的拉特兰
   const game = path.join(tmp, 'game-addon');

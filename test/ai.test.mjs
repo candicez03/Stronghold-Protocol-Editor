@@ -55,6 +55,14 @@ test('规则背景：列出所有效果和属性，以及回答格式', () => {
   assert.match(doc, /4 个“自选”位/);
 });
 
+test('规则背景写清召唤物的位置和弹药条：测试用例“最左边中间两排”“技能外填充的弹药留到下次”都能做到', async () => {
+  const { blocksDoc } = await import('../src/core/rules/aiBlocks.js');
+  for (const doc of [rulesDoc(), blocksDoc()]) assert.match(doc, /地图最左侧[^`]*2 个时在中间两排/);
+  const doc = rulesDoc();
+  assert.match(doc, /与技力条分开的弹药条/);
+  assert.match(doc, /下次开启时与装填的弹药叠加/);
+});
+
 test('任务：成员、最多能凑的人数、用户写的话', () => {
   const task = bondTask({
     bond,

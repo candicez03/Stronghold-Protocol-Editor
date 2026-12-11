@@ -17,6 +17,7 @@ import { isShopRecord } from './roster.js';
 import { ruleText, checkRule, flatten, sideOf, splitRules } from './rules/ir.js';
 import { bondEffectToRule } from './rules/presets.js';
 import { lowerBondRules } from './rules/lower.js';
+import { PLACES, PLACE_HINTS } from './rules/vocab.js';
 
 /**
  * @typedef {{ id: string, tier: number, kind: string, stat?: string, value?: number, item?: string, round?: number,
@@ -60,8 +61,8 @@ export const EFFECT_KINDS = Object.freeze({
 
 /** 召唤物出现的位置。 */
 export const SUMMON_PLACES = Object.freeze({
-  near: { label: '离自己的干员最近的空位', text: '' },
-  left: { label: '地图最左侧（地图外，不占部署格，敌人无法攻击）', text: '（地图最左侧）' },
+  near: { label: PLACES.near, text: '' },
+  left: { label: PLACES.left, hint: PLACE_HINTS.left, text: '（地图最左侧）' },
 });
 
 /** 每名玩家的自选位数量（原版 docs/DATA.md §18：自选编队有 4 个位置）。 */

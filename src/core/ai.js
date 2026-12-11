@@ -32,7 +32,7 @@ export function rulesDoc() {
     .join('\n');
   const styles = Object.entries(ATTACK_STYLES).map(([k, s]) => `    - \`${k}\`：${s.label}`).join('\n');
   const sstats = Object.entries(SUMMON_STATS).map(([k, s]) => `    - \`${k}\`：${s.label}，${s.min}–${s.max}，默认 ${s.value}`).join('\n');
-  const places = Object.entries(SUMMON_PLACES).map(([k, x]) => `\`${k}\`（${x.label}）`).join('、');
+  const places = Object.entries(SUMMON_PLACES).map(([k, x]) => `\`${k}\`（${x.label}${x.hint ? `，${x.hint}` : ''}）`).join('、');
   const sfields = Object.entries(SKILL_FIELDS)
     .map(([k, f]) => `    - \`${k}\`：${f.label}，${f.pct ? `比例（1.5 表示 +150%），${f.min}–${f.max}` : `${f.min}–${f.max}`}，默认 ${f.value}`)
     .join('\n');
@@ -78,7 +78,7 @@ ${sstats}
 - \`atkScale\`：可选，普通攻击的倍率（2 表示“攻击造成攻击力200%的伤害”），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
 - \`skill\`：可选，一个技能（不写就没有技能，只普通攻击或阻挡；\`wall\` 不能有技能）：
     - \`name\`：技能名，最多 24 字
-    - \`kind\`：\`ammo\`（弹药型：每次开启装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时结束；\`ammoSummon\` 填进来的弹药也算）或 \`duration\`（持续 \`duration\` 秒）
+    - \`kind\`：\`ammo\`（弹药型）或 \`duration\`（持续 \`duration\` 秒）。弹药型的召唤物有一条与技力条分开的弹药条：每次开启往弹药条装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时技能结束；没打完的弹药和技能外 \`ammoSummon\` 填进来的弹药留在弹药条里，下次开启时与装填的弹药叠加；技能期间填进来的弹药让这次多打几次。“每次开启只能打一轮”就是 \`ammo\` 等于 \`perAttack\`、不加 \`ammoSummon\`
     - \`trigger\`：技力满了以后什么时候开启：${opts(SKILL_TRIGGERS)}
     - \`attack\`：技能期间的攻击：${opts(SKILL_ATTACKS)}
 ${sfields}

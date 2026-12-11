@@ -172,6 +172,9 @@ export const DURATIONS = Object.freeze({
 /** 召唤物出现的位置。 */
 export const PLACES = Object.freeze({ near: '离自己的干员最近的空位', left: '地图最左侧（地图外，不占部署格，敌人无法攻击）', around: '触发者周围' });
 
+/** 召唤物位置的补充说明（选项保持简短，说明给 AI 和积木的提示）。 */
+export const PLACE_HINTS = Object.freeze({ left: '从中间的行向两边排开，2 个时在中间两排' });
+
 /** 盟约层数的获得者（备战）。 */
 export const LAYER_BONDS = Object.freeze({
   this: '本盟约',
@@ -212,7 +215,7 @@ export const ACTIONS = Object.freeze({
   summon: {
     side: 'battle', text: '场上出现{count}个{token}', run: ['script'],
     params: {
-      token: { type: 'token', def: '' }, count: { type: 'int', min: 1, max: 8, def: 1 }, place: { type: 'enum', options: PLACES, def: 'near' },
+      token: { type: 'token', def: '' }, count: { type: 'int', min: 1, max: 8, def: 1 }, place: { type: 'enum', options: PLACES, def: 'near', hint: `地图最左侧：${PLACE_HINTS.left}` },
       atkPerLayer: { type: 'pct', min: 0, max: 1, def: 0, hint: '本盟约每有1层，攻击力提升' },
       aspdPerLayer: { type: 'num', min: 0, max: 50, def: 0, hint: '本盟约每有1层，攻击速度提升' },
     },

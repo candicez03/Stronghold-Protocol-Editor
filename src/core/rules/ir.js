@@ -8,7 +8,7 @@
 //   tier：写在盟约档位上的效果所属的档位（新盟约、官方盟约）；特质、策略没有
 //   at：积木在画布上的位置（仅供编辑界面使用）
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -101,7 +101,7 @@ export function normalizeRule(r, i = 0) {
   const tdef = loose ? {} : TRIGGERS[r?.when?.t];
   if (!tdef) return null;
   const when = loose ? { t: LOOSE } : { t: r.when.t, ...params(tdef.params, r.when) };
-  if (tdef.who) when.who = WHO[r.when.who]?.subject ? r.when.who : tdef.who;
+  if (tdef.who) when.who = subjectWho(r.when.t).includes(r.when.who) ? r.when.who : tdef.who;
   const out = {
     id: String(r.id || `r${i + 1}`).slice(0, 16),
     when,

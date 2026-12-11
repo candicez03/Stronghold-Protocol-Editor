@@ -299,8 +299,9 @@ test('战斗解释器：敌人陷入状态、元素爆发、造成和受到伤�
       dp('d6', { t: 'every', sec: 5 }),
       dp('d7', { t: 'skillEnd', who: 'allies' }),
     );
-    const s = op({ hp: 40 });
-    const e = enemy();
+    // 敌人在干员身前一格：既在攻击范围内，也在周围8格内
+    const s = op({ hp: 40, range: [1] });
+    const e = enemy({ x: 1 });
     const battle = setup(rules, { units: [s], enemies: [e] });
     battle.emit('battleStart');
     battle.emit('statusApplied', { source: s, target: e, status: 'freeze', entered: true });
@@ -485,6 +486,13 @@ test('词表与战斗处理器表一致：run 含 script 的战斗积木都有�
   for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'battle') assert.equal(k in H.trig, script(def), `触发 ${k}`);
   for (const [k, def] of Object.entries(CONDITIONS)) if (battleSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
   for (const [k, def] of Object.entries(WHO)) if (battleSide(def)) assert.ok(H.who[k]?.pick, `对象 ${k}`);
+  // 能当触发者：我方触发者要有 match，敌人触发者要有 anchor 或 match；不能当触发者的没有这两项
+  for (const [k, def] of Object.entries(WHO)) {
+    if (!battleSide(def)) continue;
+    const w = H.who[k];
+    const subject = (def.subjectSide ?? def.side) === 'prep' ? undefined : def.subject;
+    assert.equal(subject === 'ally' ? !!w.match && !w.anchor : subject === 'enemy' ? !!(w.anchor || w.match) : !w.match && !w.anchor, true, `对象 ${k} 能否当触发者`);
+  }
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
   for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
   for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
@@ -502,6 +510,8 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   for (const [k, def] of Object.entries(TRIGGERS)) if (def.side === 'prep') assert.equal(k in H.trig, script(def), `触发 ${k}`);
   for (const [k, def] of Object.entries(CONDITIONS)) if (prepSide(def) && script(def)) assert.ok(k in H.cond, `条件 ${k}`);
   for (const k of Object.keys(LAYER_BONDS)) assert.ok(H.layerBonds[k], `加层数的盟约 ${k}`);
+  // 备战中能当触发者的对象都能判断
+  for (const [k, def] of Object.entries(WHO)) if (def.subject && prepSide({ side: def.subjectSide ?? def.side })) assert.ok(H.who[k], `对象 ${k}`);
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
   for (const k of Object.keys(H.actHook)) assert.ok(H.act[k], `动作 ${k}`);
   for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
@@ -512,6 +522,98 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   const { BATTLE_HANDLERS } = await import('../src/core/rules/battle/index.js');
   for (const k of Object.keys(VALUE_PER)) assert.ok(H.per[k] || BATTLE_HANDLERS.per[k], `数量 ${k}`);
 });
+
+test('战斗解释器：敌人作为触发者时看本干员的攻击范围和周围；身前一格、周围、攻击范围内的我方干员也能作为触发者；对每名目标只生效一次', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const dp = (n, when, more = {}) => ({ id: `d${n}`, when, do: [{ t: 'dp', value: { n } }], ...more });
+    const rules = flatRules(
+      trait,
+      dp(1, { t: 'death', who: 'enemiesInRange' }),
+      dp(2, { t: 'elementBurst', who: 'enemiesAround' }),
+      dp(3, { t: 'ammoUsed', who: 'front' }),
+      dp(4, { t: 'deploy', who: 'alliesInRange' }),
+      dp(5, { t: 'skillStart', who: 'around8' }),
+      dp(6, { t: 'hitDealt', who: 'self' }, { if: [{ t: 'firstOnTarget' }] }),
+    );
+    // 本干员在 (1,1)，面朝右，攻击范围只有 (1,3)
+    const me = op({ charId: 'c1', r: 1, c: 1, range: [1 * 21 + 3] });
+    const front = op({ r: 1, c: 2 });
+    const inRange = op({ r: 1, c: 3 });
+    const far = op({ r: 3, c: 3 });
+    const e1 = enemy({ x: 3, y: 1 }); // 在攻击范围内，不在周围
+    const e2 = enemy({ x: 2, y: 2 }); // 在周围8格，不在攻击范围内
+    const battle = setup(rules, { units: [me, front, inRange, far], enemies: [e1, e2] });
+    battle.emit('death', { unit: e1, reason: 'killed', killer: front });
+    battle.emit('death', { unit: e2, reason: 'killed', killer: me });
+    battle.emit('death', { unit: enemy({ x: 3, y: 1 }), reason: 'leak', killer: null });
+    battle.emit('death', { unit: front, reason: 'killed', killer: e1 });
+    battle.emit('elementBurst', { source: me, target: e2 });
+    battle.emit('elementBurst', { source: me, target: e1 });
+    for (const u of [front, far, me]) battle.emit('ammoUsed', { unit: u, skill: {} });
+    for (const u of [inRange, far]) battle.emit('deploy', { unit: u });
+    for (const u of [front, far]) battle.emit('skillStart', { unit: u, skill: {} });
+    for (const [source, target] of [[me, e1], [me, e1], [me, e2], [front, e1]]) battle.emit('damaged', { source, target, amount: 5 });
+    assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [1, 2, 3, 4, 5, 6, 6]);
+  }));
+
+test('战斗解释器：相对位置的对象没有触发者时以主人为准；常驻效果只补给新上场且符合的单位；“本干员”总是特质的主人', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const shield = (id, when, who) => ({ id, when, do: [{ t: 'shield', who, value: { n: 1 } }] });
+    const rules = flatRules(
+      trait,
+      shield('b', { t: 'battleStart' }, 'front'),
+      shield('a', { t: 'always' }, 'behind'),
+      shield('s', { t: 'ammoUsed', who: 'front' }, 'self'),
+    );
+    const me = op({ charId: 'c1', r: 1, c: 1 });
+    const front = op({ r: 1, c: 2 });
+    const back = op({ r: 1, c: 0, alive: false });
+    const other = op({ r: 3, c: 3, alive: false });
+    const battle = setup(rules, { units: [me, front, back, other] });
+    battle.emit('battleStart');
+    for (const u of [back, other]) {
+      u.alive = true;
+      battle.emit('deploy', { unit: u });
+    }
+    battle.emit('ammoUsed', { unit: front, skill: {} });
+    const keys = (u) => u.buffs.map((b) => b.key.split(':').pop()).sort();
+    assert.deepEqual(keys(me), ['s']);
+    assert.deepEqual(keys(front), ['b']);
+    assert.deepEqual(keys(back), ['a']);
+    assert.deepEqual(keys(other), []);
+  }));
+
+test('战斗解释器：特质只对场上有这名干员的玩家生效（自身被击倒时也算）；攻击范围内的我方干员不含自身；别的玩家的单位不作为触发者', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const dp = (n, when, more = {}) => ({ id: `d${n}`, when, do: [{ t: 'dp', value: { n } }], ...more });
+    const rules = flatRules(
+      trait,
+      dp(1, { t: 'battleStart' }),
+      dp(2, { t: 'enemyStatus', who: 'enemies', status: 'freeze' }),
+      dp(3, { t: 'death', who: 'self' }),
+      dp(4, { t: 'deploy', who: 'alliesInRange' }),
+    );
+    rules.push(...flatRules(trait, { id: 'sh', when: { t: 'enemyStatus', who: 'enemies', status: 'stun' }, do: [{ t: 'shield', who: 'around4', value: { n: 1 } }] }));
+    // 本干员的攻击范围包括自身所在的格子 (1,1) 和 (1,2)
+    const me = op({ charId: 'c1', r: 1, c: 1, range: [1 * 21 + 1, 1 * 21 + 2] });
+    const near = op({ r: 0, c: 1 });
+    const theirs = op({ owner: 'p2', r: 1, c: 2 });
+    const battle = setup(rules, { units: [me, near, theirs] });
+    battle.emit('battleStart');
+    battle.emit('statusApplied', { entered: true, target: enemy(), status: 'freeze', source: theirs });
+    battle.emit('deploy', { unit: me });
+    battle.emit('deploy', { unit: theirs });
+    battle.emit('statusApplied', { entered: true, target: enemy(), status: 'stun', source: theirs });
+    assert.deepEqual(near.buffs.length, 1, '别的玩家的单位引起时，周围4格以本干员为准');
+    assert.deepEqual(theirs.buffs.length, 0);
+    me.alive = false;
+    battle.emit('death', { unit: me, reason: 'killed', killer: enemy() });
+    battle.emit('statusApplied', { entered: true, target: enemy(), status: 'freeze', source: null });
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1], ['p1', 2], ['p1', 3]]);
+  }));
 
 test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>
   both(({ setup }) => {

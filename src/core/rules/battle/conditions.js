@@ -50,4 +50,12 @@ export const BATTLE_CONDITIONS = {
     seen[key] = true;
     return true;
   },
+  firstOnTarget(c, ctx, k) {
+    if (!ctx.target) return false;
+    const key = ctx.rule.id + ':' + ctx.ps.playerId + ':' + (ctx.subject ? ctx.subject.id : '') + '>' + ctx.target.id;
+    const seen = k.state.firsts;
+    if (seen[key]) return false;
+    seen[key] = true;
+    return true;
+  },
 };

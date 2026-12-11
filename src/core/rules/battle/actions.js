@@ -17,7 +17,7 @@ export const BATTLE_ACTIONS = {
       mods.defIgnorePct = v;
       mods.resIgnorePct = v;
     } else if (a.stat === 'initSp') {
-      for (const u of k.targets(a.who, ctx, a.token)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
+      for (const u of k.actTargets(a, ctx)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
       return;
     } else return;
     const stack = STACKING.indexOf(rule.when.t) >= 0;
@@ -25,7 +25,7 @@ export const BATTLE_ACTIONS = {
     const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
     const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
     const duration = a.dur === 'sec' ? a.sec : Infinity;
-    for (const u of k.targets(a.who, ctx, a.token)) {
+    for (const u of k.actTargets(a, ctx)) {
       k.addMods(u, key, mods, { stack, maxStacks, duration, persist: a.dur === 'battle' });
       if (a.dur === 'skill' && subject) k.untilSkillEnd(subject, u, key);
       if (a.dur === 'death') k.untilDeath(u, key);
@@ -34,13 +34,13 @@ export const BATTLE_ACTIONS = {
   status(a, ctx, k) {
     const sec = k.value(a.sec, ctx);
     const v = k.value(a.value, ctx);
-    for (const u of k.targets(a.who, ctx, a.token)) k.battle.applyStatus(u, a.status, { duration: sec, source: ctx.subject || null, value: v || undefined });
+    for (const u of k.actTargets(a, ctx)) k.battle.applyStatus(u, a.status, { duration: sec, source: ctx.subject || null, value: v || undefined });
   },
   damage(a, ctx, k) {
     const DMG_TYPE = { phys: 'phys', arts: 'arts', true: 'true' };
     const src = ctx.subject && ctx.subject.side === 'ally' ? ctx.subject : null;
     const v = k.value(a.value, ctx);
-    for (const u of k.targets(a.who, ctx, a.token)) {
+    for (const u of k.actTargets(a, ctx)) {
       const amount = a.flat === 'flat' ? v : (src ? src.atk : 0) * v;
       if (!(amount > 0)) continue;
       if (DMG_TYPE[a.dmg]) k.battle.dealDamage({ source: src, target: u, amount, type: DMG_TYPE[a.dmg], attackType: 'ADDITION' });
@@ -49,11 +49,11 @@ export const BATTLE_ACTIONS = {
   },
   heal(a, ctx, k) {
     const v = k.value(a.value, ctx);
-    for (const u of k.targets(a.who, ctx, a.token)) k.battle.heal({ source: ctx.subject || u, target: u, amount: u.maxHp * v });
+    for (const u of k.actTargets(a, ctx)) k.battle.heal({ source: ctx.subject || u, target: u, amount: u.maxHp * v });
   },
   sp(a, ctx, k) {
     const v = k.value(a.value, ctx);
-    for (const u of k.targets(a.who, ctx, a.token)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'bond');
+    for (const u of k.actTargets(a, ctx)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'bond');
   },
   ammo(a, ctx, k) {
     // 只在开启技能时有效：本次的弹药量按比例增加（向下取整）
@@ -64,22 +64,22 @@ export const BATTLE_ACTIONS = {
   },
   refill(a, ctx, k) {
     const v = Math.floor(k.value(a.value, ctx));
-    for (const u of k.targets(a.who, ctx, a.token)) {
+    for (const u of k.actTargets(a, ctx)) {
       if (v <= 0 || (k.hooks.refill && k.hooks.refill(u, v))) continue;
       if (u.skill && u.skill.active && u.skill.addAmmo) u.skill.addAmmo(v);
     }
   },
   shield(a, ctx, k) {
     const v = Math.floor(k.value(a.value, ctx));
-    for (const u of k.targets(a.who, ctx, a.token)) k.battle.addBuff(u, { key: 'sp-editor:shield:' + ctx.rule.id, shieldHits: v, refresh: 'replace' });
+    for (const u of k.actTargets(a, ctx)) k.battle.addBuff(u, { key: 'sp-editor:shield:' + ctx.rule.id, shieldHits: v, refresh: 'replace' });
   },
   revive(a, ctx, k) {
-    for (const u of k.targets(a.who, ctx, a.token)) if (!u.alive && k.battle.redeploy) k.battle.redeploy(u, { free: true });
+    for (const u of k.actTargets(a, ctx)) if (!u.alive && k.battle.redeploy) k.battle.redeploy(u, { free: true });
   },
   redeploy(a, ctx, k) {
     const v = k.value(a.value, ctx);
     const now = k.battle.time;
-    for (const u of k.targets(a.who, ctx, a.token)) if (u.respawnAt > now) u.respawnAt = Math.max(now, u.respawnAt - v);
+    for (const u of k.actTargets(a, ctx)) if (u.respawnAt > now) u.respawnAt = Math.max(now, u.respawnAt - v);
   },
   summon(a, ctx, k) {
     const { ps, rule, subject } = ctx;

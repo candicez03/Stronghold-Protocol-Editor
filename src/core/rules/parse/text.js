@@ -1,4 +1,6 @@
-// 解析用的文字工具：清理富文本、中文数字、盟约名列表。
+// 解析用的文字工具：清理富文本、中文数字、盟约名列表、状态名。
+
+import { STATUSES } from '../vocab.js';
 
 /** 去掉原版的富文本标记（<@ba.vup>+5</>）、“(已获得{showtag_value_1}名)”这类实时计数和多余的空白。 */
 export function cleanText(s) {
@@ -22,3 +24,12 @@ export const namesIn = (s) => [...s.matchAll(/【([^】]+)】/g)].map((m) => m[1
 
 /** 正则片段：一个或多个【盟约名】（用 namesIn 读出）。 */
 export const BONDS = '((?:【[^】]+】(?:和|、)?)+)';
+
+/** 状态名 → 键（vocab.js 的 STATUSES），以及官方说明中的其他叫法。 */
+const STATUS_BY_NAME = { ...Object.fromEntries(Object.entries(STATUSES).map(([k, name]) => [name, k])), 眩晕: 'stun' };
+
+/** “冻结”→ 'freeze'；不是状态名时为 null。 */
+export const statusOf = (name) => STATUS_BY_NAME[name] ?? null;
+
+/** 正则片段：一个状态名（用 statusOf 读出）。长的在前，“法术脆弱”不会只读到“脆弱”。 */
+export const STATUS = `(${Object.keys(STATUS_BY_NAME).sort((a, b) => b.length - a.length).join('|')})`;

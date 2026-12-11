@@ -24,27 +24,30 @@ export const ATTACH = Object.freeze({
 
 /**
  * 对象：动作作用的对象，或者触发者。side：battle 为战斗中的单位；prep 为备战阶段的棋子。
- * subject：能否作为触发者（“本盟约干员开启技能时”中的“本盟约干员”）。
+ * subject：能否作为触发者，以及触发者是哪一方：'ally' 我方单位，'enemy' 敌人（“攻击范围内的敌人被击倒时”）。
+ * subjectSide：只在这个阶段能作为触发者（默认与 side 相同）。
+ * 触发能选的触发者见 subjectWho()。
  */
 export const WHO = Object.freeze({
-  self: { label: '本干员', side: 'both', subject: true, hint: '特质的主人；盟约里是触发效果的那名干员' },
-  members: { label: '本盟约干员', side: 'both', subject: true },
+  self: { label: '本干员', side: 'both', subject: 'ally', hint: '特质的主人；盟约里是触发效果的那名干员' },
+  members: { label: '本盟约干员', side: 'both', subject: 'ally' },
   otherMembers: { label: '其他本盟约干员', side: 'battle' },
-  allies: { label: '所有我方干员', side: 'both', subject: true },
-  ground: { label: '我方地面干员', side: 'battle', subject: true },
-  ranged: { label: '我方远程干员', side: 'battle', subject: true },
-  elite: { label: '我方精锐干员', side: 'both', subject: true },
-  equipped: { label: '携带装备的我方干员', side: 'battle', subject: true },
-  around4: { label: '周围4格的我方干员', side: 'battle' },
-  around8: { label: '周围8格的我方干员', side: 'battle' },
-  front: { label: '身前一格的干员', side: 'both' },
-  behind: { label: '身后一格的干员', side: 'both' },
+  allies: { label: '所有我方干员', side: 'both', subject: 'ally' },
+  ground: { label: '我方地面干员', side: 'battle', subject: 'ally' },
+  ranged: { label: '我方远程干员', side: 'battle', subject: 'ally' },
+  elite: { label: '我方精锐干员', side: 'both', subject: 'ally' },
+  equipped: { label: '携带装备的我方干员', side: 'battle', subject: 'ally' },
+  around4: { label: '周围4格的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
+  around8: { label: '周围8格的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
+  front: { label: '身前一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身前；作为动作的对象时看触发者身前' },
+  behind: { label: '身后一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', hint: '作为触发者时看本干员身后；作为动作的对象时看触发者身后' },
+  alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
   source: { label: '伤害来源', side: 'battle' },
-  enemies: { label: '所有敌人', side: 'battle', subject: true },
-  enemiesInRange: { label: '攻击范围内的敌人', side: 'battle', subject: true },
-  enemiesAround: { label: '周围的敌人', side: 'battle' },
-  summons: { label: '召唤物', side: 'battle', subject: true, param: 'token' },
+  enemies: { label: '所有敌人', side: 'battle', subject: 'enemy' },
+  enemiesInRange: { label: '攻击范围内的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
+  enemiesAround: { label: '周围的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员周围8格；作为动作的对象时看目标或触发者周围' },
+  summons: { label: '召唤物', side: 'battle', subject: 'ally', param: 'token' },
   bench: { label: '整备区的干员', side: 'prep' },
 });
 
@@ -52,7 +55,7 @@ export const WHO = Object.freeze({
 
 /**
  * text：积木上的文字，{who} {sec} {n} {status} 替换为参数。side：battle / prep。
- * who：需要选择触发者（默认值）。run：见文件开头。
+ * who：需要选择触发者（默认值）。subjects：触发者是哪一方，'ally'（默认）、'enemy' 或 'any'。run：见文件开头。
  * every：效果的次数限制设为“每 N 次生效一次”（limit.every）时的读法，{every} 为 N；没有时在说明后面注明“每N次生效1次”。
  */
 export const TRIGGERS = Object.freeze({
@@ -65,13 +68,13 @@ export const TRIGGERS = Object.freeze({
   hitDealt: { side: 'battle', text: '{who}造成伤害时', every: '{who}每造成{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
   hitTaken: { side: 'battle', text: '{who}受到伤害时', every: '{who}每受到{every}次伤害时', who: 'members', run: ['dsl', 'script'] },
   kill: { side: 'battle', text: '{who}击倒敌人时', every: '{who}每击倒{every}名敌人时', who: 'members', run: ['dsl', 'script'] },
-  death: { side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', run: ['script'] },
+  death: { side: 'battle', text: '{who}被击倒时', every: '{who}每被击倒{every}次时', who: 'members', subjects: 'any', run: ['script'] },
   skillStart: { side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
   skillEnd: { side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
   ammoUsed: { side: 'battle', text: '{who}每消耗1发弹药时', every: '{who}每消耗{every}发弹药时', who: 'members', run: ['script'] },
   hpBelow: { side: 'battle', text: '{who}生命值低于{p}时', who: 'self', params: { p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, run: ['dsl', 'script'] },
-  enemyStatus: { side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
-  elementBurst: { side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', run: ['script'] },
+  enemyStatus: { side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: 'enemy', params: { status: { type: 'status', def: 'freeze' } }, run: ['script'] },
+  elementBurst: { side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', subjects: 'enemy', run: ['script'] },
   // 备战
   roundStart: { side: 'prep', text: '每回合开始时', run: ['dsl', 'script'] },
   income: { side: 'prep', text: '结算收入时', run: ['dsl', 'script'] },
@@ -90,6 +93,18 @@ export const TRIGGERS = Object.freeze({
   layersReach: { side: 'prep', text: '{bond}首次达到{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 50 } }, run: ['script'] },
 });
 
+/** 该触发能选的触发者（WHO 的键）：触发者的一方和阶段都要对得上。 */
+export function subjectWho(t) {
+  const tdef = TRIGGERS[t];
+  if (!tdef?.who) return [];
+  const want = tdef.subjects ?? 'ally';
+  return Object.keys(WHO).filter((k) => {
+    const w = WHO[k];
+    const side = w.subjectSide ?? w.side;
+    return !!w.subject && (side === 'both' || side === tdef.side) && (want === 'any' || w.subject === want);
+  });
+}
+
 // ---- 条件（如果…） ---------------------------------------------------------------------------------------------
 
 export const CONDITIONS = Object.freeze({
@@ -107,6 +122,7 @@ export const CONDITIONS = Object.freeze({
   equipped: { text: '{who}携带装备', params: { who: { type: 'who', def: 'self' } }, side: 'both', run: ['script'] },
   blocking: { text: '{who}正在阻挡敌人', params: { who: { type: 'who', def: 'self' } }, side: 'battle', run: ['script'] },
   first: { text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
+  firstOnTarget: { text: '对这名目标是第一次', side: 'battle', run: ['script'], hint: '每名触发者对每名目标敌人每场战斗只生效一次（“对每名敌人首次造成伤害时”）；没有目标的触发不会生效' },
   onBoard: { text: '场上至少有{n}名{who}', params: { n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } }, side: 'both', run: ['script'] },
   sameRow: { text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
   onlyOne: { text: '场上只有1名{who}', params: { who: { type: 'who', def: 'members' } }, side: 'battle', run: ['script'] },

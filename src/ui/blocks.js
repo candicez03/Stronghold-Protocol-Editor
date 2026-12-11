@@ -8,7 +8,7 @@
 import { h } from 'preact';
 import { useState, useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER } from './core/rules/vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, subjectWho } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
 import * as E from './core/rules/edit.js';
@@ -241,9 +241,11 @@ function bondOptions(ctx) {
   return out;
 }
 
-function whoOptions(ctx, { subject = false } = {}) {
+/** 对象的选项；trigger 为触发的键时只列出该触发能选的触发者。 */
+function whoOptions(ctx, { trigger } = {}) {
+  if (trigger) return subjectWho(trigger).map((k) => [k, WHO[k].label]);
   return Object.entries(WHO)
-    .filter(([, w]) => (w.side === 'both' || ctx.side === 'both' || w.side === ctx.side) && (!subject || w.subject))
+    .filter(([, w]) => w.side === 'both' || ctx.side === 'both' || w.side === ctx.side)
     .map(([k, w]) => [k, w.label]);
 }
 
@@ -257,8 +259,8 @@ function Field({ def, k, obj, ctx, onPatch }) {
     case 'pct': return html`<${NumberField} value=${v} pct=${true} min=${def.min} max=${def.max} label=${labelOf(obj, k)} onChange=${set} />`;
     case 'value': return html`<${ValueField} value=${v} pct=${isPct(obj, k)} ctx=${ctx} label=${labelOf(obj, k)} onChange=${set} />`;
     case 'who': {
-      const pick = html`<${Select} value=${v} options=${whoOptions(ctx, { subject: def.subject })} label="对谁" onChange=${set} />`;
-      if (v !== 'summons' || def.subject) return pick;
+      const pick = html`<${Select} value=${v} options=${whoOptions(ctx, { trigger: def.trigger })} label="对谁" onChange=${set} />`;
+      if (v !== 'summons' || def.trigger) return pick;
       return html`${pick}<${TokenPick} value=${obj.token ?? ''} ctx=${ctx} onChange=${(token) => onPatch({ token })} />`;
     }
     case 'stat': return html`<${Select} value=${v} label="属性" options=${Object.entries(STATS).map(([s, x]) => [s, x.label])}
@@ -428,7 +430,7 @@ function IfBlock({ rule, path, step, ops, ctx }) {
 function Stack({ rule, pos, ops, ctx, selected, onSelect, check }) {
   if (isLoose(rule)) return html`<${LooseStack} rule=${rule} pos=${pos} ops=${ops} ctx=${ctx} selected=${selected} onSelect=${onSelect} check=${check} />`;
   const tdef = TRIGGERS[rule.when.t];
-  const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', subject: true } } : {}) };
+  const whenDefs = { ...(tdef.params ?? {}), ...(tdef.who ? { who: { type: 'who', trigger: rule.when.t } } : {}) };
   const tiered = ATTACH_TIERED.has(ctx.attach);
   const limits = [['every', '每几次生效一次'], ...(tdef.side === 'battle' ? [['perBattle', '每场战斗至多几次'], ['cooldown', '冷却（秒）']] : [['perRound', '每回合至多几次']])];
   const hatText = rule.when.t === 'always' ? '一直（常驻）' : tdef.text;

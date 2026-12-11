@@ -19,6 +19,7 @@ const TIMING = {
   部署时: { t: 'deploy', who: 'self' },
   刷新时: { t: 'refresh' },
   战斗结束时: { t: 'battleEnd' },
+  被击倒时: { t: 'death', who: 'self' },
   战斗中: 'battle',
 };
 
@@ -64,6 +65,8 @@ export function parseLine(raw, ctx) {
     // 策略中的名字写为 <炎>：替换为 【炎】，装备名保留 <> 供后续查找
     s = s.replace(/<([^<>]+)>干员/g, '【$1】干员');
   }
+  // 特质说明开头的“【145】”“【23】”注明适用的期数，与效果无关
+  if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');
   if (!s) return null;
 
   // 作者的写法“3人：…”“6 人时：…”：与官方的“<在场N名…干员>”相同，表示该档的效果
@@ -77,28 +80,33 @@ export function parseLine(raw, ctx) {
 
   // ---- 开头的标签：整行共用 ----
   const head = { when: null, tier, conds: [] };
+  // “<进入休整期时><休整期结束时>…”：两个时机各触发一次，各成一条效果
+  const whens = [];
   for (let m; (m = /^<([^<>]+)>/.exec(s)); s = s.slice(m[0].length)) {
     const tag = m[1];
     let t;
     if (tag in TIMING) {
-      if (head.when) return null;
-      head.when = TIMING[tag];
+      // 只有备战的时机可以并列；“战斗中”和按层数的时机只能单独出现
+      if (whens.length && (TIMING[tag] === 'battle' || whens.some((w) => w === 'battle' || !Object.values(TIMING).includes(w)))) return null;
+      whens.push(TIMING[tag]);
     } else if ((t = /^在场(\d+)名(?:不同的?)?【([^】]+)】干员$/.exec(tag))) {
       head.tier = ctx.tierOf?.(Number(t[1])) ?? null;
       if (!head.tier) return null;
-    } else if ((t = /^每叠加(\d+)层$/.exec(tag)) && ctx.thisBond) {
-      head.when = { t: 'layersEvery', bond: 'this', n: Number(t[1]) };
-    } else if ((t = /^首次到达(\d+)层$/.exec(tag)) && ctx.thisBond) {
-      head.when = { t: 'layersReach', bond: 'this', n: Number(t[1]) };
+    } else if ((t = /^每叠加(\d+)层$/.exec(tag)) && ctx.thisBond && !whens.length) {
+      whens.push({ t: 'layersEvery', bond: 'this', n: Number(t[1]) });
+    } else if ((t = /^首次到达(\d+)层$/.exec(tag)) && ctx.thisBond && !whens.length) {
+      whens.push({ t: 'layersReach', bond: 'this', n: Number(t[1]) });
     } else if ((t = /^达到(\d+)层$/.exec(tag)) && ctx.thisBond) {
       head.conds.push({ t: 'layers', bond: 'this', n: Number(t[1]) });
     } else return null;
   }
   const out = [];
-  for (const part of s.split('；')) {
-    const r = sentence(part, head, ctx);
-    if (!r) return null;
-    out.push(r);
+  for (const when of whens.length ? whens : [null]) {
+    for (const part of s.split('；')) {
+      const r = sentence(part, { ...head, when }, ctx);
+      if (!r) return null;
+      out.push(r);
+    }
   }
   return out.length ? out : null;
 }
@@ -154,6 +162,7 @@ function sentence(s0, head, ctx) {
       take(/^(?:每次)?开启技能时，?/, () => (event = { t: 'skillStart', who: 'self' })) ||
       take(/^部署时，?/, () => (event = { t: 'deploy', who: 'self' })) ||
       take(/^战斗开始时，?/, () => (event = { t: 'battleStart' })) ||
+      take(/^休整期结束时，/, () => (event = { t: 'prepEnd' })) ||
       take(/^自身被击倒时，?/, () => (event = { t: 'death', who: 'self' })) ||
       take(/^首次击倒敌人时，?/, () => ((event = { t: 'kill', who: 'self' }), conds.push({ t: 'first', per: 'battle' }))) ||
       take(/^每击倒一名敌人，?/, () => (event = { t: 'kill', who: 'self' })) ||
@@ -186,6 +195,8 @@ function sentence(s0, head, ctx) {
   };
   const steps = actions(s, { side, bond, bonds, value, notes, ctx, per });
   if (!steps) return null;
+  // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
+  if (!when && steps.some((x) => x.t === 'sp')) return null;
   if (notes.bench) conds.push({ t: 'inBench' });
   // 没有时机的：战斗中常驻（属性）或价格（视为获得时即已修改）
   if (!when) when = steps.every((x) => x.t === 'price' || x.t === 'sellPrice') ? { t: 'gain', who: 'self' } : { t: 'always' };
@@ -201,7 +212,7 @@ function statSteps(s, who, value) {
   if ((m = /^(攻击力|生命值|生命上限|防御力)(?:和(攻击力|生命值|生命上限|防御力))?\+(\d+(?:\.\d+)?)%$/.exec(s))) {
     return [m[1], m[2]].filter(Boolean).map((k) => ({ t: 'buff', who, stat: STAT[k], value: value(Number(m[3]) / 100), dur: 'battle' }));
   }
-  if ((m = /^技力自然(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/.exec(s))) return [{ t: 'buff', who, stat: 'spRegen', value: value(Number(m[1])), dur: 'battle' }];
+  if ((m = /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/.exec(s))) return [{ t: 'buff', who, stat: 'spRegen', value: value(Number(m[1])), dur: 'battle' }];
   if ((m = /^攻击速度\+(\d+(?:\.\d+)?)$/.exec(s))) return [{ t: 'buff', who, stat: 'aspd', value: value(Number(m[1])), dur: 'battle' }];
   if ((m = /^再部署时间-(\d+(?:\.\d+)?)%$/.exec(s))) return [{ t: 'buff', who, stat: 'respawnPct', value: value(-Number(m[1]) / 100), dur: 'battle' }];
   return null;
@@ -247,6 +258,9 @@ function actions(s, { side, bond, bonds, value, notes, ctx }) {
   if ((m = re('^获得{N}次免费刷新$').exec(s))) return [{ t: 'freeRefresh', value: value(int(m[1])) }];
   if ((m = re('^获得(?:一次)?{N}资金$').exec(s))) return [{ t: 'funds', value: value(int(m[1])) }];
   if (s === '立刻复活') return [{ t: 'revive', who: 'self' }];
+  if ((m = re('^(?:使)?(自身|身前一格(?:的)?干员|身后一格(?:的)?干员)(?:回复|获得){N}点(?:技力|sp)$').exec(s)) && side === 'battle') {
+    return [{ t: 'sp', who: m[1] === '自身' ? 'self' : m[1].startsWith('身前') ? 'front' : 'behind', value: value(int(m[2])) }];
+  }
   if ((m = re('^获得{N}[件个](?:特殊装备|特殊法术)?<([^<>]+)>$').exec(s))) {
     const item = ctx.itemByName?.(m[2]);
     return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
@@ -293,9 +307,10 @@ function layerStep(s, { side, bonds, value, notes }) {
     return { t: 'layers', which: 'ownActive', value: n(m[1]), needActive: 'yes' };
   }
   if (side !== 'prep') return null;
-  if ((m = /^自身所属盟约层数\+(\d+)$/.exec(s))) return { t: 'layers', which: 'own', value: n(m[1]), needActive: active };
+  if ((m = /^(?:当前)?所有已激活的盟约层数\+(\d+)$/.exec(s))) return { t: 'layers', which: 'allActive', value: n(m[1]), needActive: 'yes' };
+  if ((m = /^自身所属的?盟约层数\+(\d+)$/.exec(s))) return { t: 'layers', which: 'own', value: n(m[1]), needActive: active };
   if ((m = /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/.exec(s))) return { t: 'layers', which: 'top', value: n(m[1]), needActive: 'yes' };
-  if ((m = /^自身及身(前|后)一格干员的?已激活盟约分别各层数\+(\d+)$/.exec(s))) {
+  if ((m = /^自身及身(前|后)一格干员的?已激活的?盟约(?:分别各?)?层数\+(\d+)$/.exec(s))) {
     return { t: 'layers', which: 'neighbors', dir: m[1] === '前' ? 'front' : 'behind', value: n(m[2]), needActive: 'yes' };
   }
   return null;

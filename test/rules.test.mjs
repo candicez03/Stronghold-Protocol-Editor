@@ -350,6 +350,38 @@ test('作者的写法：“3人：…”表示档位，“所有成员”“【�
   assert.equal(parseLine('3人：所有成员攻击力+20%', { attach: 'trait', bondByName: () => null }), null);
 });
 
+test('官方说明的其他写法：<被击倒时>、两个时机并列、期数标注、回复技力、所有已激活的盟约', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 不屈: 'buqu', 远见: 'yuanjian', 卡西米尔: 'kazi' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const got = (line, c = ctx) => {
+    const r = parseLine(line, c);
+    assert.ok(r, `认不出来：${line}`);
+    return r;
+  };
+  const [death] = got('<被击倒时>使已激活的【不屈】层数+2');
+  assert.deepEqual([death.when, death.do[0].t, death.do[0].bond], [{ t: 'death', who: 'self' }, 'battleLayers', ['buqu']]);
+  // 两个备战时机：各成一条效果，动作相同
+  const two = got('<进入休整期时><休整期结束时>使已激活的【远见】层数+4');
+  assert.deepEqual(two.map((r) => r.when.t), ['prepStart', 'prepEnd']);
+  assert.deepEqual(two[0].do, two[1].do);
+  // “【145】”只是期数标注
+  const [kazi] = got('【145】【卡西米尔】每叠加3层，本干员攻击速度+0.5');
+  assert.deepEqual(kazi.do[0].value.layer, { add: 0.5, every: 3, bond: 'kazi' });
+  assert.equal(got('<获得时>自身所属的盟约层数+8')[0].do[0].which, 'own');
+  assert.equal(got('<进入休整期时>使自身及身前一格干员已激活的盟约层数+2')[0].do[0].which, 'neighbors');
+  assert.equal(got('【卡西米尔】每叠加10层，本干员自然技力回复速度+0.15/秒')[0].do[0].stat, 'spRegen');
+  const [sp] = got('<战斗中>每次开启技能时使身前一格干员回复2点技力');
+  assert.deepEqual([sp.when.t, sp.do[0]], ['skillStart', { t: 'sp', who: 'front', value: { n: 2 } }]);
+  const bond = { attach: 'addon', thisBond: '助力', bondByName: () => null, tierOf: () => null };
+  const [all] = got('休整期结束时，使当前所有已激活的盟约层数+2', bond);
+  assert.deepEqual([all.when.t, all.do[0].which], ['prepEnd', 'allActive']);
+  // 不识别：没有时机的回复技力；“战斗中”与备战时机并列；盟约中的期数标注
+  assert.equal(parseLine('自身获得2点sp', ctx), null);
+  assert.equal(parseLine('<战斗中><休整期结束时>使已激活的【远见】层数+4', ctx), null);
+  assert.equal(parseLine('【145】所有干员攻击力+10%', bond), null);
+});
+
 
 test('普通和精锐两种写法合成一条：只差数字时精锐数写进 elite，别的不一样就不合', async () => {
   const { parseLine, mergeElite } = await import('../src/core/rules/parse.js');

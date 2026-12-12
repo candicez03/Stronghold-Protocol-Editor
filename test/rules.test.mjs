@@ -861,3 +861,18 @@ test('盟约和策略的被动写法：按精锐人数的档位、“开启技�
   assert.deepEqual([egir.when, egir.do[0].value], [{ t: 'death', swap: 'no', who: 'allies', whoBond: ['egir'] }, { n: 0, per: { what: 'subjectTier', add: 1 } }]);
   assert.equal(ruleText(egir, { bond: () => '阿戈尔' }), '所有【阿戈尔】干员被击倒时，使已激活的【阿戈尔】层数：等同于触发者的等阶');
 });
+
+test('特质的几种写法：售出时下回合额外获得资金、此特质在整备区也生效、同一行有至少N名、睡眠、上限只写给后一个盟约', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => ({ 拉特兰: 'lat', 远见: 'far', 坚守: 'def', 萨尔贡: 'sar', 精准: 'pre' })[n] ?? null };
+  const [sold] = parseLine('<售出时>下回合额外获得2资金', ctx);
+  assert.deepEqual([sold.when.t, sold.do], ['sold', [{ t: 'nextFunds', value: { n: 2 } }]]);
+  const [bench] = parseLine('<休整期结束时>使下个休整期额外获得1资金（此特质在整备区也生效）', ctx);
+  assert.deepEqual(bench.if, [{ t: 'inBench' }]);
+  const [row] = parseLine('<休整期结束时>若同一行有至少3名干员，使已激活的【坚守】层数+6', ctx);
+  assert.deepEqual(row.if, [{ t: 'sameRow', n: 3 }]);
+  const [sleep] = parseLine('<战斗中>每当范围内有敌人或干员进入睡眠或晕眩时，使已激活的【萨尔贡】【精准】层数+2（每场战斗至多48层）', ctx);
+  assert.deepEqual(sleep.when.status, ['sleep', 'stun']);
+  const far = parseLine('<战斗中>自身每消耗7发子弹，使已激活的【拉特兰】层数+7、【远见】层数+3（【远见】每场战斗至多21层）', ctx);
+  assert.deepEqual(far.map((r) => [r.do[0].bond, r.do[0].cap, r.limit]), [[['lat'], 0, { every: 7 }], [['far'], 21, { every: 7 }]]);
+});

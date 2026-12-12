@@ -42,7 +42,7 @@ export const NOTES = [
   { re: /^每回合至多触发(\d+)次$/, apply: (m, n) => (n.perRound = Number(m[1])) },
   { re: /^(?:等阶)?不高于当前调度中心(?:等级)?$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
-  { re: /^此干员在整备区(?:也生效|时也有效)$/, apply: (m, n) => (n.bench = true) },
+  { re: /^此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = true) },
 ];
 
 /** 不带括号写在句尾的“，此干员在整备区也有效”。 */
@@ -55,7 +55,7 @@ export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
  */
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
-  { re: /^若同一行有(\d+)名干员，/, apply: (m, st) => st.conds.push({ t: 'sameRow', n: Number(m[1]) }) },
+  { re: re('^若同一行(?:有至少|至少有|有){N}名干员，'), apply: (m, st) => st.conds.push({ t: 'sameRow', n: int(m[1]) }) },
   { re: /^若当前为(奇|偶)数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: m[1] === '奇' ? 'odd' : 'even' }) },
   { re: /^场上每有一名携带装备的干员，/, apply: (m, st) => (st.per = { what: 'equipped' }) },
   { re: re('^本回合每(?:刷新过|进行过){N}次(?:刷新)?，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
@@ -271,6 +271,11 @@ export const REWRITES = [
     // “所有干员造成的伤害变为弱点伤害，精锐干员额外获得攻击力+16%”：后面的干员另起一句
     re: /^(.+?)，((?:所有|全体)?(?:精锐|地面|高台)?(?:【[^】]+】)*干员)额外(?:获得)?(.+)$/,
     to: (m) => `${m[1]}；${m[2]}${m[3]}`,
+  },
+  {
+    // “使已激活的【拉特兰】层数+7、【远见】层数+3（【远见】每场战斗至多21层）”：上限只属于后一项，拆成两句
+    re: /^(.*?使已激活的)((?:【[^】]+】)+层数\+\d+)、(【([^】]+)】层数\+\d+)（【([^】]+)】每场战斗至多(\d+)层）$/,
+    to: (m) => (m[4] === m[5] ? `${m[1]}${m[2]}；${m[1]}${m[3]}（每场战斗至多${m[6]}层）` : null),
   },
   {
     // “使已激活的【A】层数+2（每场战斗至多32层），【B】层数+2（每场战斗至多16层）”：两项各有上限，拆成两句

@@ -11,6 +11,7 @@
 import { re, int, namesIn, BONDS, STATUS, statusOf, WHO_PHRASE, whoOf } from './text.js';
 
 const STAT = { 攻击力: 'atkPct', 生命值: 'hpPct', 生命上限: 'hpPct', 防御力: 'defPct' };
+const FLAT = { 攻击力: 'atkFlat', 生命值: 'hpFlat', 生命上限: 'hpFlat' };
 const buff = (who, stat, value) => ({ t: 'buff', who, stat, value, dur: 'battle' });
 
 /** “攻击力+1%”“攻击力和生命值+2%”“攻击速度+0.5”“技力自然回复速度+0.15/秒”“再部署时间-1.5%” → 属性提升。build(m, who, value) */
@@ -19,6 +20,7 @@ const STATS = [
     re: /^(攻击力|生命值|生命上限|防御力)(?:和(攻击力|生命值|生命上限|防御力))?\+(\d+(?:\.\d+)?)%$/,
     build: (m, who, value) => [m[1], m[2]].filter(Boolean).map((k) => buff(who, STAT[k], value(Number(m[3]) / 100))),
   },
+  { re: /^基础(攻击力|生命值|生命上限)\+(\d+)$/, build: (m, who, value) => [buff(who, FLAT[m[1]], value(Number(m[2])))] },
   { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
   { re: /^(?:攻击速度|攻速)\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
   { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
@@ -84,7 +86,8 @@ const ACTIONS = [
   {
     // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
     // 授予的特质里省略“本干员”（“【卡西米尔】每叠加3层，攻击速度+1”）：读不出属性时交给其他写法
-    re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，(本干员)?(?!使)(.+)$`),
+    // “本干员部署后100秒内基础攻击力+10”：持续秒数从上场算起（一直生效的效果在上场时加上）
+    re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，(本干员)?(?!使)(?:部署后(\\d+)秒内)?(.+)$`),
     side: 'battle',
     build(m, { bonds }) {
       const ids = m[1] === '核心盟约' ? ['core'] : bonds(namesIn(m[1]));
@@ -92,12 +95,12 @@ const ACTIONS = [
       const every = Number(m[2]);
       const layered = (n) => ({ n: 0, layer: { add: n, every, bond: ids.length > 1 ? ids : ids[0] } });
       const out = [];
-      for (const part of m[4].split(/[，、]/)) {
+      for (const part of m[5].split(/[，、]/)) {
         const got = statSteps(part, 'self', layered);
         if (!got) return m[3] ? null : undefined;
         out.push(...got);
       }
-      return out;
+      return m[4] ? out.map((b) => ({ ...b, dur: 'sec', sec: { n: Number(m[4]) } })) : out;
     },
   },
   {

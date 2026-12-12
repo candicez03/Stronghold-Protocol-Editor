@@ -139,7 +139,7 @@ export const OPENERS = [
       st.conds.push({ t: 'firstOnTarget' });
     },
   },
-  { re: /^攻击范围内每有一名敌人被击倒(?:时)?，?/, apply: (m, st) => (st.event = { t: 'death', who: 'enemiesInRange' }) },
+  { re: /^(攻击范围内|周围12格)每有一名敌人被击倒(?:时)?，?/, apply: (m, st) => (st.event = { t: 'death', who: m[1] === '周围12格' ? 'enemiesAround12' : 'enemiesInRange' }) },
   { re: /^攻击范围内每有一名我方干员部署(?:时)?，?/, apply: (m, st) => (st.event = { t: 'deploy', who: 'alliesInRange' }) },
   {
     re: /^(周围八格|攻击范围内)每有一名敌人触发元素(?:损伤)?爆发(?:时)?，?/,

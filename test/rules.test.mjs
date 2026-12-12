@@ -629,6 +629,29 @@ test('战斗的触发和条件：击倒单位、被击倒或与替身切换、�
   assert.ok(!subjectWho('kill').includes('unitsInRange'));
 });
 
+test('对象按盟约筛选：“周围八格的【阿戈尔】干员”“所有【叙拉古】干员每击倒一名敌人”；只在战斗中、只有能筛选的对象才保留；叠层上限只能照搬官方', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 阿戈尔: 'egir', 叙拉古: 'syr' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const [sp] = parseLine('<战斗中>自身被击倒或与替身发生替换时使周围八格的【阿戈尔】干员回复5点技力', ctx);
+  assert.deepEqual(sp.do, [{ t: 'sp', who: 'around8', value: { n: 5 }, whoBond: ['egir'] }]);
+  assert.equal(ruleText(sp, names), '本干员被击倒或与替身切换时，为周围8格的【阿戈尔】干员回复5点技力');
+  const [kill] = parseLine('<战斗中>所有【叙拉古】干员每击倒一名敌人使已激活的【叙拉古】层数+4（每场战斗至多叠加40层）', ctx);
+  assert.deepEqual(kill.when, { t: 'kill', who: 'allies', victim: 'enemy', whoBond: ['syr'] });
+  assert.equal(ruleText(kill, names), '所有【叙拉古】干员击倒敌人时，使已激活的【叙拉古】层数+4（每场战斗至多40层）');
+  assert.equal(parseLine('<战斗中>所有【没有这个】干员每击倒一名敌人使已激活的【叙拉古】层数+4', ctx), null, '找不到的盟约整行不认');
+  // 规整：不能筛选的对象、备战中的效果去掉 whoBond；重复的去掉
+  const keep = normalizeRule({ when: { t: 'battleStart' }, if: [{ t: 'onBoard', who: 'allies', whoBond: ['egir', 'egir'] }], do: [{ t: 'heal', who: 'front', whoBond: ['egir'] }] });
+  assert.deepEqual([keep.if[0].whoBond, keep.do[0].whoBond], [['egir'], ['egir']]);
+  assert.equal(normalizeRule({ when: { t: 'battleStart' }, do: [{ t: 'heal', who: 'self', whoBond: ['egir'] }] }).do[0].whoBond, undefined);
+  assert.equal(normalizeRule({ when: { t: 'prepEnd' }, do: [{ t: 'price', who: 'allies', whoBond: ['egir'] }] }).do[0].whoBond, undefined);
+  assert.deepEqual(checkRule(keep, { attach: 'trait', bonds: (b) => b === 'syr' }).problems, ['找不到盟约“egir”。']);
+  // 原版的叠层上限在官方特质内部，积木改不了
+  const cap = normalizeRule({ when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'self', stat: 'layerCap', value: 5 }] });
+  assert.deepEqual(checkRule(cap, { attach: 'trait' }).problems, ['“本干员战斗中的叠层上限+5”只能照搬官方效果，不能新加。']);
+});
+
 test('获得：随机装备、几枚指定的装备、从几名干员中随机、当前人数最多盟约的干员；奇数回合；括号里的“；”不分句', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const chess = { 斯卡蒂: 'sk', 幽灵鲨: 'gs', 深巡: 'ds' };

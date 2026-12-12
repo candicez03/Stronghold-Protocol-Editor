@@ -757,6 +757,33 @@ test('战斗解释器：击倒敌人或单位；被击倒或与替身切换；�
     assert.deepEqual(log().slice(7), [3, 4], '被击倒时两条都算');
   }));
 
+test('战斗解释器：对象只算某几个盟约的干员（动作、条件、触发者，以及常驻效果之后上场的单位）', () =>
+  both(({ setup }) => {
+    const rules = flatRules(
+      BAND,
+      { id: 'sp', when: { t: 'battleStart' }, do: [{ t: 'sp', who: 'allies', whoBond: ['egir', 'kj'], value: { n: 5 } }] },
+      { id: 'n', when: { t: 'battleStart' }, if: [{ t: 'onBoard', cmp: 'least', n: 2, who: 'allies', whoBond: ['egir'] }], do: [{ t: 'dp', value: { n: 1 } }] },
+      { id: 'k', when: { t: 'kill', who: 'allies', whoBond: ['syr'] }, do: [{ t: 'dp', value: { n: 2 } }] },
+      { id: 'a', when: { t: 'always' }, do: [{ t: 'buff', who: 'allies', whoBond: ['egir'], stat: 'atkFlat', value: { n: 10 }, dur: 'battle' }] },
+    );
+    const egir = op({ bonds: ['egir'], skill: skill() });
+    const kj = op({ bonds: ['kj', 'x'], skill: skill() });
+    const syr = op({ bonds: ['syr'], skill: skill() });
+    const battle = setup(rules, { units: [egir, kj, syr] });
+    battle.emit('battleStart');
+    assert.deepEqual([egir, kj, syr].map((u) => u.skill.sp), [5, 5, 0], '属于其中任意一个盟约就算');
+    assert.deepEqual(calls(battle.log, 'dp'), [], '场上只有 1 名【egir】干员');
+    battle.emit('kill', { killer: egir, victim: enemy() });
+    battle.emit('kill', { killer: syr, victim: enemy() });
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 2]], '只有【syr】干员击倒时');
+    const late = op({ bonds: ['egir'] });
+    const other = op({ bonds: ['kj'] });
+    battle.allyUnits.push(late, other);
+    battle.emit('deploy', { unit: late });
+    battle.emit('deploy', { unit: other });
+    assert.deepEqual([egir, kj, late, other].map((u) => u.buffs.length), [1, 0, 1, 0], '之后上场的单位也按盟约筛选');
+  }));
+
 test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>
   both(({ setup }) => {
     const trait = { kind: 'trait', char: 'c1' };

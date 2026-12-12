@@ -186,7 +186,7 @@ export const BATTLE_LAYER_BONDS = {
   },
   units(a, ctx, k) {
     let out = [];
-    for (const u of k.targets(a.who, ctx)) out = out.concat(k.bondsOf(u));
+    for (const u of k.targetsOf(a, ctx)) out = out.concat(k.bondsOf(u));
     return out;
   },
   core(a, ctx, k) {

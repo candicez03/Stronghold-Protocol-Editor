@@ -108,10 +108,21 @@ export const LEGACY = Object.freeze({
 });
 const upgrade = (kind, x) => (x && LEGACY[kind][x.t] ? LEGACY[kind][x.t](x) : x);
 
+/**
+ * 对象的附加参数：动作的对象为“召唤物”时的具体种类（token），战斗中按盟约筛选（whoBond，见 WHO 的 byBond）。
+ * out 为已规整的积木（触发的 when、条件或动作），src 为原样。
+ */
+function whoExtras(out, src, side, { token = false } = {}) {
+  if (token && out.who === 'summons' && !('token' in out)) out.token = String(src.token ?? '');
+  const list = WHO[out.who]?.byBond && side !== 'prep' ? param({ type: 'bond', many: true }, src.whoBond) : [];
+  if (list.length) out.whoBond = list;
+  return out;
+}
+
 export function normalizeCond(c0, side) {
   const c = upgrade('if', c0);
   const def = CONDITIONS[c?.t];
-  return def ? { t: c.t, ...params(def.params, c, side) } : null;
+  return def ? whoExtras({ t: c.t, ...params(def.params, c, side) }, c, side) : null;
 }
 
 function normalizeStep(s, depth = 0, side) {
@@ -123,10 +134,7 @@ function normalizeStep(s, depth = 0, side) {
   s = upgrade('do', s);
   const def = ACTIONS[s?.t];
   if (!def) return null;
-  const out = { t: s.t, ...params(def.params, s, side) };
-  // 对象为“召唤物”时需要选择具体种类
-  if (out.who === 'summons' && !('token' in out)) out.token = String(s.token ?? '');
-  return out;
+  return whoExtras({ t: s.t, ...params(def.params, s, side) }, s, side, { token: true });
 }
 
 /**
@@ -142,7 +150,7 @@ export function normalizeRule(r, i = 0) {
   const tdef = loose ? {} : TRIGGERS[r?.when?.t];
   if (!tdef) return null;
   const when = loose ? { t: LOOSE } : { t: r.when.t, ...params(tdef.params, r.when) };
-  if (tdef.who) when.who = subjectWho(r.when.t).includes(r.when.who) ? r.when.who : tdef.who;
+  if (tdef.who) whoExtras(Object.assign(when, { who: subjectWho(r.when.t).includes(r.when.who) ? r.when.who : tdef.who }), r.when, tdef.side);
   const out = {
     id: String(r.id || `r${i + 1}`).slice(0, 16),
     when,
@@ -244,6 +252,15 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
   return out;
 }
 
+/** 对象的文字：召唤物写出具体种类，按盟约筛选时写出盟约名（“周围8格的【阿戈尔】干员”）。x 为带 who 的积木。 */
+export function whoText(x, names = defaultNames) {
+  const w = WHO[x?.who];
+  if (!w) return '';
+  if (x.who === 'summons' && x.token) return `“${names.token(x.token)}”`;
+  if (w.byBond && x.whoBond?.length) return w.byBond.replace('{bond}', x.whoBond.map((b) => bondName(b, names)).join(''));
+  return w.label;
+}
+
 const bondName = (id, names) => (id === 'core' ? '核心盟约' : !id || id === 'this' ? `【${names.thisBond}】` : `【${names.bond(id)}】`);
 
 function fill(text, p, names, defs = {}) {
@@ -251,8 +268,7 @@ function fill(text, p, names, defs = {}) {
     const v = p[k];
     if (defs[k]?.type === 'enum' && k !== 'per') return optionLabel(defs[k].options[v]);
     switch (k) {
-      // 对象为召唤物时写出具体种类
-      case 'who': return v === 'summons' && p.token ? `“${names.token(p.token)}”` : WHO[v]?.label ?? '';
+      case 'who': return whoText(p, names);
       case 'status': return [v].flat().map((x) => STATUSES[x] ?? x).join('或');
       case 'bond': return defs[k]?.extra?.[v] ?? (Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names));
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
@@ -287,16 +303,16 @@ export function actionText(a, names = defaultNames) {
       const s = STATS[a.stat];
       const dur = a.dur === 'sec' ? `，持续${round(a.sec)}秒` : a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
       const cap = plainValue(a.max) ? `（至多${s.pct ? pctText(plainValue(a.max)) : round(plainValue(a.max))}）` : '';
-      return `${WHO[a.who].label}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
+      return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
     }
     case 'status': {
       const strength = plainValue(a.value) ? `（${pctText(plainValue(a.value))}）` : '';
-      return `使${WHO[a.who].label}${STATUSES[a.status]}${strength}${valueText(a.sec, { names: N })}秒`;
+      return `使${whoText(a, N)}${STATUSES[a.status]}${strength}${valueText(a.sec, { names: N })}秒`;
     }
     case 'damage':
-      return `对${WHO[a.who].label}造成${a.flat === 'flat' ? valueText(a.value, { names: N }) + '点' : valueText(a.value, { pct: true, names: N }) + '攻击力的'}${DAMAGE[a.dmg]}${['burn', 'erosion', 'neural', 'apoptosis'].includes(a.dmg) ? '' : '伤害'}`;
-    case 'heal': return `为${WHO[a.who].label}回复${valueText(a.value, { pct: true, names: N })}最大生命值`;
-    case 'ammo': return `${WHO[a.who].label}获得的弹药量${valueText(a.value, { pct: true, signed: true, names: N })}`;
+      return `对${whoText(a, N)}造成${a.flat === 'flat' ? valueText(a.value, { names: N }) + '点' : valueText(a.value, { pct: true, names: N }) + '攻击力的'}${DAMAGE[a.dmg]}${['burn', 'erosion', 'neural', 'apoptosis'].includes(a.dmg) ? '' : '伤害'}`;
+    case 'heal': return `为${whoText(a, N)}回复${valueText(a.value, { pct: true, names: N })}最大生命值`;
+    case 'ammo': return `${whoText(a, N)}获得的弹药量${valueText(a.value, { pct: true, signed: true, names: N })}`;
     case 'summon': {
       const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
       const where = a.place === 'left' ? '（地图最左侧）' : a.place === 'around' ? '（触发者周围）' : '';
@@ -304,7 +320,7 @@ export function actionText(a, names = defaultNames) {
     }
     case 'layers': {
       const which0 = a.which === 'pick' ? (a.bond?.length ? a.bond.map((b) => bondName(b, N)).join('') : '（未选择盟约）') : a.which === 'this' ? bondName('this', N)
-        : a.which === 'units' ? `${WHO[a.who]?.label ?? ''}各自的已激活盟约` : optionLabel(LAYER_BONDS[a.which]);
+        : a.which === 'units' ? `${whoText(a, N)}各自的已激活盟约` : optionLabel(LAYER_BONDS[a.which]);
       const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
       const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors', 'frontAll', 'benchEach', 'core', 'extra', 'units'].includes(a.which);
       const dir = '';
@@ -314,7 +330,7 @@ export function actionText(a, names = defaultNames) {
       const cap = a.cap ? `（每场战斗至多${a.cap}层）` : '';
       return `使${a.needActive !== 'no' && !already ? '已激活的' : ''}${which}${dir}${temp}层数${/^[\d.]/.test(vt) ? '+' + vt : '：' + vt}${active}${cap}`;
     }
-    case 'price': return `${WHO[a.who].label}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
+    case 'price': return `${whoText(a, N)}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'item': return a.source === 'random'
       ? `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`
@@ -406,6 +422,10 @@ export function checkRule(rule, ctx) {
     if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
     optionSides(def, c, side, problems);
   }
+  // 触发者和条件的对象按盟约筛选
+  for (const b of [rule.when.whoBond, ...[...rule.if, ...flat.flatMap((f) => f.if)].map((c) => c.whoBond)].flat()) {
+    if (b && b !== 'this' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
+  }
   for (const f of flat) {
     const a = f.act;
     const def = ACTIONS[a.t];
@@ -413,7 +433,7 @@ export function checkRule(rule, ctx) {
       problems.push(`“${actionText(a)}”是${def.side === 'battle' ? '战斗里' : '备战阶段'}的动作，不能接在“${triggerText(rule.when)}”后面。`);
       continue;
     }
-    if (def.run.length === 1 && def.run[0] === 'official') problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
+    if ((def.run.length === 1 && def.run[0] === 'official') || (a.t === 'buff' && STATS[a.stat]?.official)) problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
     optionSides(def, a, side, problems);
     if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
@@ -426,7 +446,7 @@ export function checkRule(rule, ctx) {
       if (!a.pool?.length) problems.push('尚未选择干员。');
       for (const c of a.pool ?? []) if (ctx.chess && !ctx.chess(c)) problems.push(`这一期没有干员“${c}”。`);
     }
-    for (const b of [a.bond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
+    for (const b of [a.bond, a.whoBond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
       if (b && def.params?.bond?.extra?.[b]) continue;
       if (b && b !== 'this' && b !== 'ownActive' && b !== 'core' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }

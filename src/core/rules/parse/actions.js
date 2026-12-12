@@ -8,7 +8,7 @@
 //   side 'battle' | 'prep'；when 句首或标签给出的时机（没有时为 null）；bond(名字) / bonds(名字列表) → 盟约 id（找不到为 null）；
 //   value(n) → 数值表达式（带上句首的“每有…”和句尾的上限）；notes 句尾的括号；ctx 解析上下文
 
-import { re, int, namesIn, BONDS, STATUS, statusOf } from './text.js';
+import { re, int, namesIn, BONDS, STATUS, statusOf, WHO_PHRASE, whoOf } from './text.js';
 
 const STAT = { 攻击力: 'atkPct', 生命值: 'hpPct', 生命上限: 'hpPct', 防御力: 'defPct' };
 const buff = (who, stat, value) => ({ t: 'buff', who, stat, value, dur: 'battle' });
@@ -96,9 +96,13 @@ const ACTIONS = [
   { re: /^立刻复活$/, build: () => [{ t: 'revive', who: 'self' }] },
   { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
   {
-    re: re('^(?:使)?(自身|身前一格(?:的)?干员|身后一格(?:的)?干员)(?:回复|获得){N}点(?:技力|sp)$'),
+    re: re(`^(?:使)?${WHO_PHRASE}(?:回复|获得){N}点(?:技力|sp)$`),
     side: 'battle',
-    build: (m, { value }) => [{ t: 'sp', who: m[1] === '自身' ? 'self' : m[1].startsWith('身前') ? 'front' : 'behind', value: value(int(m[2])) }],
+    build(m, { value, bonds }) {
+      const { who, bondNames } = whoOf(m, 1);
+      const whoBond = bondNames.length ? bonds(bondNames) : [];
+      return whoBond ? [{ t: 'sp', who, ...(whoBond.length ? { whoBond } : {}), value: value(int(m[5])) }] : null;
+    },
   },
   // 原版的随机装备（pool_equip_normal）总是不高于调度中心等级，说明里写不写都一样
   { re: re('^获得{N}件随机装备$'), build: (m, { value }) => [{ t: 'item', source: 'random', count: value(int(m[1])) }] },

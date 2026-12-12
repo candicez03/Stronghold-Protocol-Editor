@@ -29,8 +29,8 @@ export const PREP_CONDITIONS = {
     if (c.mode === 'odd' || c.mode === 'even') return r % 2 === (c.mode === 'odd' ? 1 : 0);
     return r === c.n;
   },
-  chance(c, x) {
-    return x.ctx.rng() < c.p;
+  chance(c, x, k) {
+    return x.ctx.rng() < k.value(c.p, x);
   },
   // 备战中只看本次的棋子（“阻挡敌人”只在战斗中成立）
   state(c, x, k) {

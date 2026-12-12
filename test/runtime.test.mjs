@@ -718,7 +718,7 @@ test('战斗解释器：击倒敌人或单位；被击倒或与替身切换；�
       dp(4, { t: 'death', who: 'self' }),
       dp(5, { t: 'enemyStatus', who: 'unitsInRange', status: ['sleep', 'stun'] }),
       dp(6, { t: 'enemyStatus', who: 'enemiesInRange', status: ['sleep', 'stun'] }),
-      { id: 'sea', when: { t: 'beforeHit', who: 'self' }, if: [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], do: [{ t: 'hitScale', mode: 'to', value: { n: 1.5 } }] },
+      { id: 'sea', when: { t: 'beforeHit', who: 'self' }, if: [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], do: [{ t: 'hitScale', mode: 'atk', value: { n: 1.5 } }] },
       // 【炎】10 层，每 2 层 +1%：+5%
       { id: 'bind', when: { t: 'beforeHit', who: 'self' }, if: [{ t: 'has', who: 'target', status: ['bind', 'sluggish'] }], do: [{ t: 'hitScale', mode: 'add', value: { n: 0, layer: { add: 0.01, every: 2, bond: 'yan' } } }] },
     );
@@ -806,6 +806,43 @@ test('战斗解释器：授予特质，被授予的干员作为“本干员”�
     assert.deepEqual(calls(battle.log, 'layers'), [], '原本的主人和其他干员开启技能时不算');
     battle.emit('skillStart', { unit: b, skill: b.skill });
     assert.deepEqual(calls(battle.log, 'layers'), [['p1', 'yan', 1]], '身前一格的干员开启技能时');
+  }));
+
+test('战斗解释器：概率、持续秒数、叠加上限随层数变化；不处于某种状态；伤害提升至（最终伤害）；写了上限的增益叠加；自身和周围8格', () =>
+  both(({ setup }) => {
+    const yan = (add) => ({ n: 0, layer: { add, every: 1, bond: 'yan' } });
+    const rules = flatRules(
+      BAND,
+      // 【炎】10 层：概率 0.05 × 10 = 50%（假随机数为 0，大于 0 就成立）；第二条为 0%
+      { id: 'c1', when: { t: 'battleStart' }, if: [{ t: 'chance', p: yan(0.05) }], do: [{ t: 'dp', value: { n: 1 } }] },
+      { id: 'c0', when: { t: 'battleStart' }, if: [{ t: 'chance', p: yan(0) }], do: [{ t: 'dp', value: { n: 5 } }] },
+      { id: 'sec', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'aspd', value: { n: 1 }, dur: 'sec', sec: { n: 2, layer: { add: 0.5, every: 1, bond: 'yan' } } }] },
+      { id: 'cap', when: { t: 'deploy', who: 'allies' }, do: [{ t: 'buff', who: 'allies', stat: 'atkPct', value: { n: 0.2 }, max: { n: 0, layer: { add: 0.05, every: 1, bond: 'yan' } } }] },
+      { id: 'cold', when: { t: 'beforeHit', who: 'allies' }, if: [{ t: 'has', who: 'target', status: ['cold', 'freeze'], neg: 'yes' }], do: [{ t: 'hitScale', mode: 'to', value: { n: 1.2 } }] },
+    );
+    const a = op({ r: 1, c: 1 });
+    const battle = setup(rules, { units: [a] });
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'dp'), [['p1', 1]], '50% 成立，0% 不成立');
+    assert.equal(battle.log.find((x) => x[0] === 'buff' && x[2].includes(':r:sec'))[4], 7, '持续 2 + 0.5 × 10 秒');
+    // 上限 0.05 × 10 = 50%：每次 +20%，叠 2 层
+    for (let i = 0; i < 3; i++) battle.emit('deploy', { unit: a });
+    assert.equal(a.findBuff(a.buffs.find((b) => b.key.includes(':r:cap')).key).stacks, 2);
+    const hit = (target) => {
+      const dmg = { amount: 100, type: 'phys' };
+      battle.emit('hit', { source: a, target, dmg });
+      return dmg;
+    };
+    assert.deepEqual([hit(enemy()).mul, hit(enemy({ statuses: ['freeze'] })).mul], [1.2, undefined], '不处于寒冷或冻结的敌人：最终伤害 ×1.2');
+    assert.equal(hit(enemy()).amount, 100, '伤害提升至不改攻击力部分');
+
+    const trait = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', r: 1, c: 1 });
+    const diag = op({ r: 0, c: 0 });
+    const far = op({ r: 1, c: 3 });
+    const b2 = setup(flatRules(trait, { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'selfAround8', stat: 'atkFlat', value: { n: 5 } }] }), { units: [me, diag, far] });
+    b2.emit('battleStart');
+    assert.deepEqual([me, diag, far].map((u) => u.buffs.length), [1, 1, 0], '自身和周围8格（斜向也算）');
   }));
 
 test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>

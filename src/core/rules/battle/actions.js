@@ -20,11 +20,12 @@ export const BATTLE_ACTIONS = {
       for (const u of k.actTargets(a, ctx)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
       return;
     } else return;
-    const stack = STACKING.indexOf(rule.when.t) >= 0;
-    const cap = typeof a.max === 'object' ? Number(a.max.n) || 0 : Number(a.max) || 0;
+    const cap = k.value(a.max, ctx);
+    // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）也叠加
+    const stack = STACKING.indexOf(rule.when.t) >= 0 || cap > 0;
     const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
     const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
-    const duration = a.dur === 'sec' ? a.sec : Infinity;
+    const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;
     for (const u of k.actTargets(a, ctx)) {
       k.addMods(u, key, mods, { stack, maxStacks, duration, persist: a.dur === 'battle' });
       if (a.dur === 'skill' && subject) k.untilSkillEnd(subject, u, key);
@@ -37,7 +38,7 @@ export const BATTLE_ACTIONS = {
     if (!dmg) return;
     const v = k.value(a.value, ctx);
     if (a.mode === 'add') dmg.mul = (Number(dmg.mul) || 1) * (1 + v);
-    else if (v > 0) dmg.amount *= v;
+    else if (a.mode === 'atk') { if (v > 0) dmg.amount *= v; } else if (v > 0) dmg.mul = (Number(dmg.mul) || 1) * v;
   },
   status(a, ctx, k) {
     const sec = k.value(a.sec, ctx);
@@ -120,13 +121,14 @@ export const BATTLE_ACTIONS = {
   },
   wind(a, ctx, k) {
     const battle = k.battle;
+    const sec = k.value(a.sec, ctx);
     let n = 0;
     for (const e of battle.enemies) {
       if (!e.alive || e.hidden) continue;
-      if (battle.applyStatus(e, 'cold', { duration: a.sec, source: null })) n++;
+      if (battle.applyStatus(e, 'cold', { duration: sec, source: null })) n++;
     }
     const R = battle.rect;
-    battle.fx('coldWind', { x: (R.c0 + R.c1) / 2, y: (R.r0 + R.r1) / 2, playerId: ctx.ps.playerId, n, duration: a.sec });
+    battle.fx('coldWind', { x: (R.c0 + R.c1) / 2, y: (R.r0 + R.r1) / 2, playerId: ctx.ps.playerId, n, duration: sec });
   },
   layers(a, ctx, k) {
     // 加给哪些盟约见 BATTLE_LAYER_BONDS；同一个盟约可能出现几次（几名干员都属于它），每次都加。上限按每个盟约分别计算

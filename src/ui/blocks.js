@@ -26,7 +26,7 @@ const ATTACH_TIERED = new Set(['bond', 'addon']);
 /** 参数不在积木句子中时，前面显示的小字。 */
 const EXTRA_LABEL = {
   dur: '持续', sec: '秒数', max: '上限', value: '强度', flat: '', place: '出现在', atkPerLayer: '每层攻击力 +', aspdPerLayer: '每层攻击速度 +',
-  temp: '', cap: '每场至多', victim: '', swap: '', needActive: '', dir: '', set: '', mode: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约', notSelf: '',
+  temp: '', cap: '每场至多', victim: '', swap: '', needActive: '', dir: '', set: '', mode: '', neg: '', source: '', bond: '盟约', count: '数量', from: '从第几回合起', which: '加给哪些盟约', notSelf: '',
 };
 
 /** 积木上的句子与词表不同的情况（词表的句子用于白话，积木上需要留出输入框的位置）。 */
@@ -37,7 +37,7 @@ const labelOf = (obj, k) => (k === 'value' ? (obj.t === 'status' ? '强度' : '�
 
 /** 该数是否为百分数（输入框中显示 ×100，后面带 %）。 */
 function isPct(obj, key) {
-  if (ACTIONS[obj.t]?.params?.[key]?.pct) return true;
+  if (ACTIONS[obj.t]?.params?.[key]?.pct || CONDITIONS[obj.t]?.params?.[key]?.pct) return true;
   if (key === 'value') {
     if (obj.t === 'buff') return !!STATS[obj.stat]?.pct;
     if (obj.t === 'status' || obj.t === 'heal' || obj.t === 'ammo') return true;

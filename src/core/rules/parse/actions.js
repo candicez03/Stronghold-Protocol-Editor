@@ -20,7 +20,9 @@ const STATS = [
     build: (m, who, value) => [m[1], m[2]].filter(Boolean).map((k) => buff(who, STAT[k], value(Number(m[3]) / 100))),
   },
   { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
-  { re: /^攻击速度\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
+  { re: /^(?:攻击速度|攻速)\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
+  { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
+  { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
   { re: /^再部署时间-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 
@@ -34,16 +36,49 @@ function statSteps(s, who, value) {
 }
 
 const plain = (n) => ({ n });
+
+/**
+ * 属性提升的整段：“攻击速度+12（至多+300），持续8秒”“攻击力+5%，生命值+5%”。
+ * 每项可以带“（至多+N）”（叠加的上限），句尾可以带“，持续N秒”；whoBond 为对象只算的盟约。无法识别时返回 null。
+ */
+function statBody(s, who, whoBond = []) {
+  let body = s;
+  let sec = null;
+  body = body.replace(/，持续至战斗结束$/, '');
+  const d = /，持续(\d+(?:\.\d+)?)秒$/.exec(body);
+  if (d) {
+    body = body.slice(0, d.index);
+    sec = Number(d[1]);
+  }
+  const out = [];
+  for (const part0 of body.split(/[，、]/)) {
+    let part = part0;
+    let max = null;
+    const c = /（至多\+?(\d+(?:\.\d+)?)(%?)）$/.exec(part);
+    if (c) {
+      part = part.slice(0, c.index);
+      max = Number(c[1]) / (c[2] ? 100 : 1);
+    }
+    const got = statSteps(part, who, plain);
+    if (!got) return null;
+    for (const b of got) out.push({ ...b, ...(whoBond.length ? { whoBond } : {}), ...(max != null ? { max: { n: max } } : {}), ...(sec != null ? { dur: 'sec', sec: { n: sec } } : {}) });
+  }
+  return out;
+}
+
+/** 属性提升的主体：“所有干员”“【X】干员”“携带装备的【X】干员”“高台干员”“精锐状态的干员”“【灵巧】干员及周围4格的干员”。 */
+const STAT_SUBJECT = /^(所有|全体)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?/;
+const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
 /** 只有“每有…”的数值（加上句尾的上限）。 */
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
 
 const ACTIONS = [
   {
     // 伤害结算之前（“攻击海怪敌人时，攻击力提升至150%”“…攻击束缚状态的敌人造成的伤害提升1%”）
-    re: /^(?:攻击力提升至|造成的伤害提升)(\d+(?:\.\d+)?)%$/,
+    re: /^(攻击力提升至|造成的伤害提升至|伤害提升至|造成的伤害提升)(\d+(?:\.\d+)?)%$/,
     side: 'battle',
     build: (m, { when, value }) => (when?.t === 'beforeHit'
-      ? [{ t: 'hitScale', mode: m[0].startsWith('攻击力') ? 'to' : 'add', value: value(Number(m[1]) / 100) }] : undefined),
+      ? [{ t: 'hitScale', mode: m[1] === '攻击力提升至' ? 'atk' : m[1].endsWith('至') ? 'to' : 'add', value: value(Number(m[2]) / 100) }] : undefined),
   },
   {
     // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
@@ -77,24 +112,47 @@ const ACTIONS = [
       return got ? got.map((b) => ({ ...b, dur: 'sec', sec: Number(m[5]) })) : null;
     },
   },
-  { re: /^所有干员(.+)$/, build: (m) => statSteps(m[1], 'allies', plain) ?? undefined },
   {
-    // 盟约中的写法：“所有成员”“本盟约干员”“【本盟约名】干员”指本盟约的干员
+    re: STAT_SUBJECT,
+    build(m, { bonds }, s) {
+      const rest = s.slice(m[0].length);
+      const names = namesIn(m[3]);
+      if (!rest || !(m[1] || m[2] || names.length || m[4])) return undefined;
+      const ids = names.length ? bonds(names) : [];
+      if (!ids) return null;
+      const self = ids.length === 1 && ids[0] === 'this';
+      // “本盟约干员及周围4格的干员”：以本盟约的各干员为准
+      if (m[5]) return self && !m[2] && !m[4] ? statBody(rest, m[5] === '4' ? 'selfAround4' : 'selfAround8') ?? undefined : undefined;
+      const who = m[2] ? 'equipped' : m[4] ? KIND_WHO[m[4]] ?? 'elite' : self ? 'members' : 'allies';
+      return statBody(rest, who, who === 'members' ? [] : ids) ?? undefined;
+    },
+  },
+  {
+    // 盟约中的写法：“所有成员”“本盟约干员”指本盟约的干员（“【本盟约名】干员”见上一行）
     re: /^(?:所有|全体)?(?:成员|盟约成员|本盟约干员)(.+)$/,
-    build: (m, { ctx }) => (ctx.attach === 'bond' || ctx.attach === 'addon' ? statSteps(m[1], 'members', plain) ?? undefined : undefined),
+    build: (m, { ctx }) => (ctx.attach === 'bond' || ctx.attach === 'addon' ? statBody(m[1], 'members') ?? undefined : undefined),
   },
-  {
-    re: /^【([^】]+)】干员(.+)$/,
-    build: (m, { ctx }) => ((ctx.attach === 'bond' || ctx.attach === 'addon') && ctx.thisBond && m[1] === ctx.thisBond ? statSteps(m[2], 'members', plain) ?? undefined : undefined),
-  },
-  { re: /^/, build: (m, env, s) => statSteps(s, 'self', plain) ?? undefined },
+  { re: /^/, build: (m, env, s) => statBody(s, 'self') ?? undefined },
   { re: /^购买价格为(\d+)$/, build: (m) => [{ t: 'price', who: 'self', value: { n: Number(m[1]) }, set: 'set' }] },
   { re: /^售出价格为(\d+)$/, build: (m) => [{ t: 'sellPrice', value: { n: Number(m[1]) }, set: 'set' }] },
   { re: /^自身售出价格\+(\d+)$/, build: (m, { value }) => [{ t: 'sellPrice', value: value(Number(m[1])), set: 'add' }] },
   { re: re('^(?:使|进入)?下个休整期额外获得{N}资金$'), build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },
   { re: re('^获得{N}次免费刷新$'), build: (m, { value }) => [{ t: 'freeRefresh', value: value(int(m[1])) }] },
   { re: re('^获得(?:一次)?{N}资金$'), build: (m, { value }) => [{ t: 'funds', value: value(int(m[1])) }] },
-  { re: /^立刻复活$/, build: () => [{ t: 'revive', who: 'self' }] },
+  { re: /^立刻(?:复活|重新部署)$/, side: 'battle', build: () => [{ t: 'revive', who: 'self' }] },
+  { re: /^使下次刷新不消耗资金$/, side: 'prep', build: () => [{ t: 'freeRefresh', value: { n: 1 } }] },
+  { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
+  // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）
+  { re: /^获得的弹药量\+(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { when, value }) => (when?.t === 'skillStart' ? [{ t: 'ammo', who: 'self', value: value(Number(m[1]) / 100) }] : undefined) },
+  { re: re('^(?:立刻|立即)(?:回复|获得){N}点(?:技力|sp)$'), side: 'battle', build: (m, { value }) => [{ t: 'sp', who: 'self', value: value(int(m[1])) }] },
+  {
+    re: re('^为((?:【[^】]+】)+)叠加{N}层临时层数$'),
+    side: 'battle',
+    build(m, { bonds, value, notes }) {
+      const ids = bonds(namesIn(m[1]));
+      return ids ? [{ t: 'layers', which: 'pick', bond: ids, value: value(int(m[2])), temp: 'yes', cap: notes.battleCap ?? 0 }] : null;
+    },
+  },
   { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
   {
     re: re(`^(?:使)?${WHO_PHRASE}(?:回复|获得){N}点(?:技力|sp)$`),

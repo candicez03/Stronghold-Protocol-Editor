@@ -7,6 +7,7 @@
 //   句首    “若…，”“每有…，”“开启技能时，”（parse/clauses.js：OPENERS）
 //   主体    一个或多个动作，用“、”“，”分隔（parse/actions.js）
 // 授予特质的一整行（parse/heads.js：GRANT_LINE）：引号里的特质按一行读，再交给授予的对象。
+// 官方盟约说明中的 {i:格式}（受层数影响）见 parse/template.js，需要 ctx.templateParams。
 // 用“；”分隔的几句各成一条效果。盟约名、装备名按名字查找 id（由 ctx 提供），查找不到也视为无法识别。
 //
 // 覆盖率见 scripts/rule-coverage.mjs（读取本机的原版，只在本机运行，不进入仓库）。
@@ -17,14 +18,16 @@ import { cleanText, whoOf } from './parse/text.js';
 import { TIER_HEAD, TAGS, TIMING, GRANT_LINE } from './parse/heads.js';
 import { NOTES, BENCH_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
 import { actions } from './parse/actions.js';
+import { hasTemplate, readTemplate } from './parse/template.js';
 
 export { cleanText };
 
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
  *   chessByName?: (name: string) => string | null,
- *   tierOf?: (count: number) => number | null, thisBond?: string | null }} ParseCtx
- *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）
+ *   tierOf?: (count: number) => number | null, thisBond?: string | null, templateParams?: Map<number, { base: number, perStack: number }> }} ParseCtx
+ *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）；
+ *   templateParams：官方盟约说明中 {i} 的数值（parse/template.js 的 templateParams）
  */
 
 /**
@@ -35,6 +38,7 @@ export { cleanText };
  */
 export function parseLine(raw, ctx) {
   let s = cleanText(raw);
+  if (hasTemplate(s)) return readTemplate(s, ctx.templateParams, (x) => parseLine(x, ctx));
   if (ctx.attach === 'band') {
     // 策略说明中只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
     s = s.replace(/^【[^】]+】/, '');
@@ -112,6 +116,8 @@ function sentence(s0, head, ctx) {
   const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null };
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
+    // “攻击力+20%（至多+50%）”：叠加的上限属于属性提升本身（parse/actions.js 的 statBody）
+    if (!note && /^至多\+/.test(m[1])) break;
     if (!note) return null;
     note.apply(note.re.exec(m[1]), notes);
   }
@@ -133,9 +139,10 @@ function sentence(s0, head, ctx) {
   const { conds, per } = st;
   if (st.event?.bondNames) {
     const { bondNames, ...event } = st.event;
-    const whoBond = bonds(bondNames);
+    // 没写盟约时不筛选；只写了本盟约时就是“本盟约干员”
+    const whoBond = bondNames.length ? bonds(bondNames) : [];
     if (!whoBond) return null;
-    st.event = { ...event, whoBond };
+    st.event = event.who === 'allies' && whoBond.length === 1 && whoBond[0] === 'this' ? { ...event, who: 'members' } : whoBond.length ? { ...event, whoBond } : event;
   }
   const limit = notes.perBattle ? { ...st.limit, perBattle: notes.perBattle } : st.limit;
   let when = head.when;

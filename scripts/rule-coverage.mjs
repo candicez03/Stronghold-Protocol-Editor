@@ -6,6 +6,7 @@
 //   --shapes：把无法识别的行按句式归类（数字换成 N），按出现次数列出最常见的句式，用于决定下一步补哪种写法
 import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
+import { templateParams } from '../src/core/rules/parse/template.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -43,7 +44,7 @@ for (const v of inst.versions) {
   }
   for (const r of Object.values(bonds)) {
     const th = r.thresholds ?? [];
-    const ctx = { ...base, attach: 'addon', thisBond: r.name, tierOf: (n) => (th.indexOf(n) >= 0 ? th.indexOf(n) + 1 : null) };
+    const ctx = { ...base, attach: 'addon', thisBond: r.name, tierOf: (n) => (th.indexOf(n) >= 0 ? th.indexOf(n) + 1 : null), templateParams: templateParams(r) };
     for (const line of String(r.effectDesc ?? r.desc ?? '').split('\n')) add('盟约', line, ctx);
   }
   for (const r of Object.values(inst.table(v.id, 'bands'))) {

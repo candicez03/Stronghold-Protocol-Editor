@@ -71,7 +71,7 @@ export function flatToBondEffect(f) {
       return null;
     case 'summon':
       return when.t === 'battleStart' && act.place !== 'around' ? { tier, kind: 'summon', summon: act.token, count: act.count, place: act.place, atkPerLayer: act.atkPerLayer, aspdPerLayer: act.aspdPerLayer } : null;
-    case 'wind': return when.t === 'every' && typeof when.sec === 'number' ? { tier, kind: 'coldWind', interval: when.sec, duration: act.sec } : null;
+    case 'wind': return when.t === 'every' && typeof when.sec === 'number' && plainValue(act.sec) != null ? { tier, kind: 'coldWind', interval: when.sec, duration: plainValue(act.sec) } : null;
     case 'ammo': {
       const lv = layerValue(act.value);
       return when.t === 'skillStart' && when.who === 'members' && act.who === 'self' && lv ? { tier, kind: 'ammoGain', base: lv.base, perLayer: lv.perLayer } : null;

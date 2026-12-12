@@ -14,6 +14,12 @@ const victimOf = (s) => (s === '敌人' ? 'enemy' : 'unit');
 const STATUSES2 = `${STATUS}(?:或${STATUS})?`;
 const statusesOf = (a, b) => (b ? [statusOf(a), statusOf(b)] : statusOf(a));
 
+/** “【X】干员开启技能时”等句首的时机：动词 → 触发。 */
+const SUBJECT_EVENTS = { 开启技能: { t: 'skillStart' }, 技能结束: { t: 'skillEnd' }, 部署: { t: 'deploy' }, 被击倒: { t: 'death' }, 击倒敌人: { t: 'kill', victim: 'enemy' }, 击倒其他单位: { t: 'kill', victim: 'unit' }, 击倒单位: { t: 'kill', victim: 'unit' } };
+const SUBJECT_EVENT = `(${Object.keys(SUBJECT_EVENTS).join('|')})`;
+/** 地面、高台干员 → 对象。 */
+const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
+
 /** 敌人的种类名 → 键。 */
 const KIND_BY_NAME = Object.fromEntries(Object.entries(ENEMY_KINDS).map(([k, name]) => [name, k]));
 const KIND = `(${Object.keys(KIND_BY_NAME).join('|')})`;
@@ -155,6 +161,28 @@ export const OPENERS = [
     apply: (m, st) => (st.event = { t: 'enemyStatus', who: m[1] ? 'unitsAround8' : 'unitsInRange', status: statusesOf(m[2], m[3]) }),
   },
   { re: /^有(\d+)%概率，?/, apply: (m, st) => st.conds.push({ t: 'chance', p: Number(m[1]) / 100 }) },
+  // 盟约的写法：“【叙拉古】干员部署后”“【萨尔贡】干员开启技能时”“地面干员被击倒时”（本盟约的由 sentence 换成本盟约干员）
+  {
+    re: new RegExp(`^(?:所有)?((?:【[^】]+】)+)干员${SUBJECT_EVENT}(?:时|后)，?`),
+    apply: (m, st) => (st.event = { ...SUBJECT_EVENTS[m[2]], who: 'allies', bondNames: namesIn(m[1]) }),
+  },
+  { re: new RegExp(`^(地面|高台)干员${SUBJECT_EVENT}(?:时|后)，?`), apply: (m, st) => (st.event = { ...SUBJECT_EVENTS[m[2]], who: KIND_WHO[m[1]] }) },
+  { re: /^(?:每次)?有干员部署时，?/, apply: (m, st) => (st.event = { t: 'deploy', who: 'allies' }) },
+  { re: /^刷新(?:调度中心|商店)时，?/, apply: (m, st) => (st.event = { t: 'refresh' }) },
+  { re: /^(?:战场上|战斗中)?每(\d+(?:\.\d+)?)秒，?/, apply: (m, st) => (st.event = { t: 'every', sec: Number(m[1]) }) },
+  {
+    // “【谢拉格】干员攻击不处于寒冷或冻结状态的敌人时”（由 REWRITES 的“对…敌人额外提升至”改写而来）
+    re: new RegExp(`^((?:【[^】]+】)*)干员攻击(不处于)?${STATUSES2}状态的敌人时，?`),
+    apply(m, st) {
+      st.event = { t: 'beforeHit', who: 'allies', bondNames: namesIn(m[1]) };
+      st.conds.push({ t: 'has', who: 'target', status: statusesOf(m[3], m[4]), ...(m[2] ? { neg: 'yes' } : {}) });
+    },
+  },
+  {
+    // “携带装备的【维多利亚】干员伤害提升至125%”：伤害结算之前
+    re: /^(携带装备的)?((?:【[^】]+】)*)干员(?=(?:造成的)?伤害提升至)/,
+    apply: (m, st) => (st.event = { t: 'beforeHit', who: m[1] ? 'equipped' : 'allies', bondNames: namesIn(m[2]) }),
+  },
   {
     re: /^第(\d+)回合(?:开始时)?，?/,
     apply(m, st) {
@@ -190,6 +218,16 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // “【谢拉格】干员伤害提升至125%，对寒冷和冻结敌人额外提升至130%”：处于这两种状态的敌人按后一个数，其他按前一个数
+    re: new RegExp(`^(.+?干员)伤害提升至(\\d+%)，对${STATUS}和${STATUS}敌人额外提升至(.+)$`),
+    to: (m) => `${m[1]}攻击不处于${m[3]}或${m[4]}状态的敌人时，伤害提升至${m[2]}；${m[1]}攻击${m[3]}或${m[4]}状态的敌人时，伤害提升至${m[5]}`,
+  },
+  {
+    // “【乌萨斯】干员攻击力+5%，生命值+5%，【乌萨斯】干员击倒其他单位时为…”：属性和后面的时机各成一句
+    re: /^([^时；]+?)，((?:【[^】]+】)+干员[^，；]*时.+)$/,
+    to: (m) => (/[+-]\d/.test(m[1]) ? `${m[1]}；${m[2]}` : null),
+  },
   {
     // “使已激活的【A】层数+2（每场战斗至多32层），【B】层数+2（每场战斗至多16层）”：两项各有上限，拆成两句
     re: /^(.*?使已激活的)((?:【[^】]+】)+(?:临时)?层数\+\d+（[^（）]+）)，((?:【[^】]+】)+(?:临时)?层数\+\d+（[^（）]+）)$/,

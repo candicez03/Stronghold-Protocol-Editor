@@ -614,11 +614,11 @@ test('战斗的触发和条件：击倒单位、被击倒或与替身切换、�
   assert.equal(normalizeRule({ when: { t: 'enemyStatus', status: 'cold' }, do: [{ t: 'dp' }] }).when.status, 'cold');
   // 攻击某种敌人、处于某种状态的敌人：伤害结算之前
   const sea = one('攻击海怪敌人时攻击力提升至150%');
-  assert.deepEqual([sea.when, sea.if, sea.do], [{ t: 'beforeHit', who: 'self' }, [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], [{ t: 'hitScale', mode: 'to', value: { n: 1.5 } }]]);
-  assert.equal(ruleText(sea, names), '本干员即将对敌人造成伤害时，目标敌人是海怪时，这次伤害提升至150%');
+  assert.deepEqual([sea.when, sea.if, sea.do], [{ t: 'beforeHit', who: 'self' }, [{ t: 'enemyKind', who: 'target', kind: 'seamonster' }], [{ t: 'hitScale', mode: 'atk', value: { n: 1.5 } }]]);
+  assert.equal(ruleText(sea, names), '本干员即将对敌人造成伤害时，目标敌人是海怪时，这次攻击力提升至150%');
   assert.equal(one('攻击无人机敌人时攻击力提升至200%').if[0].kind, 'drone');
   const bind = one('【炎】【突袭】每叠加3层，本干员攻击束缚和停顿状态的敌人造成的伤害提升1%');
-  assert.deepEqual(bind.if, [{ t: 'has', who: 'target', status: ['bind', 'sluggish'] }]);
+  assert.deepEqual(bind.if, [{ t: 'has', who: 'target', status: ['bind', 'sluggish'], neg: 'no' }]);
   assert.deepEqual(bind.do[0], { t: 'hitScale', mode: 'add', value: { n: 0, layer: { add: 0.01, every: 3, bond: ['yan', 'assault'] } } });
   // “这次伤害提升”只能接在“即将对敌人造成伤害时”后面；不是这个时机的“攻击力提升至…”不认
   assert.deepEqual(checkRule(normalizeRule({ when: { t: 'attack', who: 'self' }, do: [{ t: 'hitScale' }] }), { attach: 'trait' }).warnings, ['“这次伤害”只在“即将对敌人造成伤害时”有效。']);
@@ -684,6 +684,55 @@ test('授予特质：“使身前一格干员获得特质“…””按一行�
   const low = lowerTraitRules([deploy], { char: 'c1', shop: true });
   assert.deepEqual([low.official.length, low.dsl.length, low.battle.length], [0, 0, 1]);
   assert.deepEqual(low.battle[0].grant, { who: 'rowEnd' });
+});
+
+test('官方盟约说明的 {i}（受层数影响）读成随本盟约层数增长的数值；盟约的主体和时机写法；伤害提升至、不处于某种状态', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 炎: 'yan', 谢拉格: 'kj', 维多利亚: 'vic' };
+  const ctx = (thisBond, params) => ({ attach: 'addon', thisBond, bondByName: (n) => ids[n] ?? null, tierOf: (n) => [3, 6].indexOf(n) + 1 || null, templateParams: new Map(params) });
+  const one = (line, c) => {
+    const r = parseLine(line, c);
+    assert.ok(r, line);
+    return r;
+  };
+  const yan = ctx('炎', [[0, { base: 0.23, perStack: 0.009 }]]);
+  const [atk] = one('【炎】干员攻击力+{0:0%}（受层数影响）', yan);
+  assert.deepEqual(atk.do, [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.23, layer: { add: 0.009, every: 1, bond: 'this' } }, dur: 'battle', max: { n: 0 } }]);
+  assert.equal(ruleText(atk, { thisBond: '炎' }), '本盟约干员攻击力+23%，【炎】每有1层再+0.9%');
+  // 概率、叠加上限、持续秒数也可以随层数变化
+  const [swift] = one('【炎】干员技能结束时有{0:0%}概率（受层数影响）立刻回复12点技力', ctx('炎', [[0, { base: 0.2, perStack: 0.0035 }]]));
+  assert.deepEqual([swift.when, swift.if, swift.do], [{ t: 'skillEnd', who: 'members' }, [{ t: 'chance', p: { n: 0.2, layer: { add: 0.0035, every: 1, bond: 'this' } } }], [{ t: 'sp', who: 'self', value: { n: 12 } }]]);
+  const [kz] = one('每次有干员部署时【炎】干员攻击力+20%（至多+{0:0%}），持续至战斗结束（受层数影响）', ctx('炎', [[0, { base: 0.5, perStack: 0.01 }]]));
+  assert.deepEqual([kz.when, kz.do[0].max], [{ t: 'deploy', who: 'allies' }, { n: 0.5, layer: { add: 0.01, every: 1, bond: 'this' } }]);
+  const [sy] = one('【炎】干员部署后攻击速度+{0:0}，持续{1:0}秒（受层数影响）', ctx('炎', [[0, { base: 25, perStack: 0.8 }], [1, { base: 32, perStack: 0.4 }]]));
+  assert.deepEqual([sy.when, sy.do[0].value, sy.do[0].dur, sy.do[0].sec], [{ t: 'deploy', who: 'members' }, { n: 25, layer: { add: 0.8, every: 1, bond: 'this' } }, 'sec', { n: 32, layer: { add: 0.4, every: 1, bond: 'this' } }]);
+  const [wind] = one('<在场6名不同【谢拉格】干员>战场上每25秒吹过一阵寒风使敌人寒冷{1:0}秒（受层数影响）', ctx('谢拉格', [[1, { base: 20, perStack: 0.1 }]]));
+  assert.deepEqual([wind.tier, wind.when, wind.do], [2, { t: 'every', sec: 25 }, [{ t: 'wind', sec: { n: 20, layer: { add: 0.1, every: 1, bond: 'this' } } }]]);
+  // “对寒冷和冻结敌人额外提升至”：拆成不处于、处于这两种状态的两条
+  const kj = one('【谢拉格】干员伤害提升至125%，对寒冷和冻结敌人额外提升至{0:0%}（受层数影响）', ctx('谢拉格', [[0, { base: 1.35, perStack: 0.01 }]]));
+  assert.deepEqual(kj.map((r) => [r.when, r.if, r.do[0].mode, r.do[0].value]), [
+    [{ t: 'beforeHit', who: 'members' }, [{ t: 'has', who: 'target', status: ['cold', 'freeze'], neg: 'yes' }], 'to', { n: 1.25 }],
+    [{ t: 'beforeHit', who: 'members' }, [{ t: 'has', who: 'target', status: ['cold', 'freeze'], neg: 'no' }], 'to', { n: 1.35, layer: { add: 0.01, every: 1, bond: 'this' } }],
+  ]);
+  const [vic] = one('携带装备的【维多利亚】干员伤害提升至{0:0%}（受层数影响）', ctx('维多利亚', [[0, { base: 1.25, perStack: 0.008 }]]));
+  assert.deepEqual(vic.when, { t: 'beforeHit', who: 'equipped', whoBond: ['this'] });
+  // 没有数值、数值落在不能随层数变化的参数上时整行不认
+  assert.equal(parseLine('【炎】干员攻击力+{0:0%}（受层数影响）', ctx('炎', [])), null);
+  assert.equal(parseLine('【炎】干员攻击力+{0:0%}（受层数影响）', { ...yan, templateParams: undefined }), null);
+  assert.equal(parseLine('第{0:0}回合开始时获得1资金', ctx('炎', [[0, { base: 3, perStack: 0 }]])), null);
+  // 主体：高台、精锐、所有【X】干员、自身和周围8格；受到的伤害、技力消耗
+  const plain = ctx('炎', []);
+  assert.deepEqual(one('高台干员攻击力+10%', plain)[0].do[0].who, 'ranged');
+  assert.deepEqual(one('<在场6名不同【炎】干员>精锐状态的干员技力消耗-30%', plain)[0].do[0], { t: 'buff', who: 'elite', stat: 'spCostPct', value: { n: -0.3 }, dur: 'battle', max: { n: 0 } });
+  assert.deepEqual(one('所有【谢拉格】干员攻击速度+12（至多+300），持续8秒', plain)[0].do[0], { t: 'buff', who: 'allies', stat: 'aspd', value: { n: 12 }, dur: 'sec', sec: { n: 8 }, max: { n: 300 }, whoBond: ['kj'] });
+  assert.equal(one('【炎】干员及周围8格的干员攻击速度+10', plain)[0].do[0].who, 'selfAround8');
+  assert.deepEqual(one('所有干员受到的物理和法术伤害-20%', plain)[0].do[0].stat, 'takenPct');
+  // 乌萨斯：属性和“击倒其他单位时”各成一条
+  const us = one('【炎】干员攻击力+5%，【炎】干员击倒其他单位时为【炎】叠加2层临时层数', plain);
+  assert.deepEqual(us.map((r) => r.when), [{ t: 'always' }, { t: 'kill', who: 'members', victim: 'unit' }]);
+  assert.deepEqual(us[1].do[0], { t: 'layers', which: 'pick', bond: ['this'], value: { n: 2 }, temp: 'yes', cap: 0 });
+  assert.deepEqual(one('地面干员被击倒时，有20%概率立刻重新部署', plain)[0].do, [{ t: 'revive', who: 'self' }]);
+  assert.deepEqual(one('刷新调度中心时，有20%概率使下次刷新不消耗资金', plain)[0].do, [{ t: 'freeRefresh', value: { n: 1 } }]);
 });
 
 test('获得：随机装备、几枚指定的装备、从几名干员中随机、当前人数最多盟约的干员；奇数回合；括号里的“；”不分句', async () => {

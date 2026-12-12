@@ -15,7 +15,7 @@ export const BATTLE_CONDITIONS = {
     return k.perCount('activeBonds', ctx) >= c.n;
   },
   chance(c, ctx, k) {
-    return k.battle.rng() < c.p;
+    return k.battle.rng() < k.value(c.p, ctx);
   },
   hpBelow(c, ctx, k) {
     return k.targetsOf(c, ctx).some((u) => u.maxHp > 0 && u.hp / u.maxHp < c.p);
@@ -23,7 +23,8 @@ export const BATTLE_CONDITIONS = {
   // 选了几种状态时，处于其中任意一种都算
   has(c, ctx, k) {
     const list = [].concat(c.status);
-    return k.targetsOf(c, ctx).some((u) => list.some((st) => k.hasStatus(u, st)));
+    const on = k.targetsOf(c, ctx).some((u) => list.some((st) => k.hasStatus(u, st)));
+    return c.neg === 'yes' ? !on : on;
   },
   enemyKind(c, ctx, k) {
     return k.targetsOf(c, ctx).some((u) => u.side === 'enemy' && !!u.def && Array.isArray(u.def.tags) && u.def.tags.indexOf(c.kind) >= 0);

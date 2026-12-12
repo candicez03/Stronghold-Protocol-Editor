@@ -274,7 +274,7 @@ function fill(text, p, names, defs = {}) {
       case 'status': return [v].flat().map((x) => STATUSES[x] ?? x).join('或');
       case 'bond': return defs[k]?.extra?.[v] ?? (Array.isArray(v) ? v.map((b) => bondName(b, names)).join('') : bondName(v, names));
       case 'sec': return typeof v === 'object' ? valueText(v, { names }) : `${round(v)}`;
-      case 'p': return pctText(v);
+      case 'p': return typeof v === 'object' && v ? valueText(v, { names, pct: true }) : pctText(v);
       case 'token': return `“${names.token(v) || '（未选择召唤物）'}”`;
       case 'item': return `“${names.item(v) || '（未选择装备）'}”`;
       case 'chess': return names.chess(v) || '（未选择干员）';
@@ -303,8 +303,8 @@ export function actionText(a, names = defaultNames) {
   switch (a.t) {
     case 'buff': {
       const s = STATS[a.stat];
-      const dur = a.dur === 'sec' ? `，持续${round(a.sec)}秒` : a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
-      const cap = plainValue(a.max) ? `（至多${s.pct ? pctText(plainValue(a.max)) : round(plainValue(a.max))}）` : '';
+      const dur = a.dur === 'sec' ? `，持续${valueText(a.sec, { names: N })}秒` : a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
+      const cap = a.max && (a.max.layer || a.max.per || plainValue(a.max)) ? `（至多${valueText(a.max, { pct: !!s.pct, names: N })}）` : '';
       return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
     }
     case 'status': {

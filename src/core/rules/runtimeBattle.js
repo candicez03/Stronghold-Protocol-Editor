@@ -28,8 +28,11 @@ export function installRules(battle, RULES, hooks) {
   const rules = (RULES && RULES.generic) || [];
   if (!rules.length) return;
   const H = BATTLE_HANDLERS;
-  /** 处理器共用的状态：次数、冷却、每 N 次的计数、第一次、加层数的上限、生命低于、随技能结束或被击倒移除的增益 */
-  const state = { used: {}, counts: {}, cooldown: {}, tally: {}, firsts: {}, hpFired: {}, timed: [] };
+  /**
+   * 处理器共用的状态：次数、冷却、每 N 次的计数、第一次、加层数的上限、生命低于、随技能结束或被击倒移除的增益，
+   * 正在造成伤害（dealing，这期间造成伤害、受到伤害不触发）
+   */
+  const state = { used: {}, counts: {}, cooldown: {}, tally: {}, firsts: {}, hpFired: {}, timed: [], dealing: 0 };
 
   function tierOf(ps, bond) {
     const b = ps && ps.bonds && ps.bonds[bond];

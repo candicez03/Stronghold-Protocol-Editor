@@ -250,6 +250,11 @@ export const BATTLE_PER = {
   bench(ctx, k) {
     return k.targets('bench', ctx).length;
   },
+  // 触发者的等阶（“被击倒时提供等同于该干员等阶的层数”）
+  subjectTier(ctx, k) {
+    const s = ctx.subject;
+    return s && s.kind === 'op' ? Number(k.defOf(s).tier) || 0 : 0;
+  },
   // 触发者所在的这一行（包括自己）
   row(ctx, k) {
     const s = ctx.subject;

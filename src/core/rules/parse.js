@@ -13,7 +13,7 @@
 // 覆盖率见 scripts/rule-coverage.mjs（读取本机的原版，只在本机运行，不进入仓库）。
 
 import { normalizeRule, sideOf } from './ir.js';
-import { CONDITIONS, ACTIONS, WHO } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO } from './vocab.js';
 import { cleanText, whoOf } from './parse/text.js';
 import { TIER_HEAD, TAGS, TIMING, GRANT_LINE } from './parse/heads.js';
 import { NOTES, BENCH_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
@@ -114,7 +114,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null };
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
     // “攻击力+20%（至多+50%）”：叠加的上限属于属性提升本身（parse/actions.js 的 statBody）
@@ -140,12 +140,15 @@ function sentence(s0, head, ctx) {
   const { conds, per } = st;
   if (st.event?.bondNames) {
     const { bondNames, ...event } = st.event;
-    // 没写盟约时不筛选；只写了本盟约时就是“本盟约干员”
+    // 没写盟约时不筛选；只写了本盟约时就是“本盟约干员”；备战中的时机改为条件“这名干员属于…”
     const whoBond = bondNames.length ? bonds(bondNames) : [];
     if (!whoBond) return null;
-    st.event = event.who === 'allies' && whoBond.length === 1 && whoBond[0] === 'this' ? { ...event, who: 'members' } : whoBond.length ? { ...event, whoBond } : event;
+    st.event = event;
+    if (event.who === 'allies' && whoBond.length === 1 && whoBond[0] === 'this') st.event = { ...event, who: 'members' };
+    else if (whoBond.length && TRIGGERS[event.t]?.side === 'prep') conds.push({ t: 'memberOf', bond: whoBond });
+    else if (whoBond.length) st.event = { ...event, whoBond };
   }
-  const limit = notes.perBattle ? { ...st.limit, perBattle: notes.perBattle } : st.limit;
+  const limit = notes.perBattle || notes.perRound ? { ...st.limit, ...(notes.perBattle ? { perBattle: notes.perBattle } : {}), ...(notes.perRound ? { perRound: notes.perRound } : {}) } : st.limit;
   let when = head.when;
   if (st.event) {
     if (when && when !== 'battle') return null;

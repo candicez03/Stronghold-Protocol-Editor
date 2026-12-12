@@ -83,15 +83,21 @@ export const BATTLE_ACTIONS = {
     const v = k.value(a.value, ctx);
     for (const u of k.actTargets(a, ctx)) k.battle.applyStatus(u, a.status, { duration: sec, source: ctx.subject || null, value: v || undefined });
   },
+  // 造成的伤害不再触发“造成伤害时”“受到伤害时”（k.state.dealing，原版 SIM §4 的重入规则），否则“造成伤害时额外附加一次伤害”会自己触发自己
   damage(a, ctx, k) {
     const DMG_TYPE = { phys: 'phys', arts: 'arts', true: 'true' };
     const src = ctx.subject && ctx.subject.side === 'ally' ? ctx.subject : null;
     const v = k.value(a.value, ctx);
-    for (const u of k.actTargets(a, ctx)) {
-      const amount = a.flat === 'flat' ? v : (src ? src.atk : 0) * v;
-      if (!(amount > 0)) continue;
-      if (DMG_TYPE[a.dmg]) k.battle.dealDamage({ source: src, target: u, amount, type: DMG_TYPE[a.dmg], attackType: 'ADDITION' });
-      else if (k.battle.dealElementDamage) k.battle.dealElementDamage({ source: src, target: u, amount, element: a.dmg });
+    k.state.dealing++;
+    try {
+      for (const u of k.actTargets(a, ctx)) {
+        const amount = a.flat === 'flat' ? v : (src ? src.atk : 0) * v;
+        if (!(amount > 0)) continue;
+        if (DMG_TYPE[a.dmg]) k.battle.dealDamage({ source: src, target: u, amount, type: DMG_TYPE[a.dmg], attackType: 'ADDITION' });
+        else if (k.battle.dealElementDamage) k.battle.dealElementDamage({ source: src, target: u, amount, element: a.dmg });
+      }
+    } finally {
+      k.state.dealing--;
     }
   },
   heal(a, ctx, k) {

@@ -177,11 +177,17 @@ export function prepHandler(RULES) {
     ctx.setCounter(key, n);
     return n % L.every !== 0;
   }
+  /**
+   * 一次事件：先选出本次的棋子（对象、决定算不算触发的条件 H.filter），有棋子时计一次“每 N 次”，再判断其他条件。
+   * 因此“每购买3名本盟约干员”只数本盟约的干员。
+   */
   function runFor(rule, ctx, ev) {
-    if (skipped(rule, ctx)) return;
-    for (const piece of subjects(rule, ctx, ev)) {
+    const isFilter = (c) => !!(H.filter && H.filter[c.t]);
+    const list = subjects(rule, ctx, ev).filter((piece) => rule.if.every((c) => !isFilter(c) || condOk(c, { rule, ctx, piece, ev })));
+    if (!list.length || skipped(rule, ctx)) return;
+    for (const piece of list) {
       const x = { rule, ctx, piece, ev };
-      if (!rule.if.every((c) => condOk(c, x))) continue;
+      if (!rule.if.every((c) => isFilter(c) || condOk(c, x))) continue;
       if (limited(rule, ctx)) continue;
       const f = H.act[rule.act.t];
       if (f) f(rule.act, x, k);

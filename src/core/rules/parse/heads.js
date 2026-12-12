@@ -38,7 +38,8 @@ export const TAGS = [
     },
   },
   {
-    re: /^在场(\d+)名(?:不同的?)?【([^】]+)】干员$/,
+    // “在场3名不同【炎】干员”“在场2名精锐状态的干员”（按精锐干员人数激活的盟约）
+    re: /^在场(\d+)名(?:不同的?)?(?:【[^】]+】|精锐状态的)干员$/,
     apply(m, st, ctx) {
       st.head.tier = ctx.tierOf?.(Number(m[1])) ?? null;
       return !!st.head.tier;

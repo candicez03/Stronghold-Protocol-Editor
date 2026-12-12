@@ -68,7 +68,7 @@ function statBody(s, who, whoBond = []) {
 }
 
 /** 属性提升的主体：“所有干员”“【X】干员”“携带装备的【X】干员”“高台干员”“精锐状态的干员”“【灵巧】干员及周围4格的干员”。 */
-const STAT_SUBJECT = /^(所有|全体)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?/;
+const STAT_SUBJECT = /^(?:使)?(所有|全体)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?/;
 const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
 /** 只有“每有…”的数值（加上句尾的上限）。 */
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
@@ -141,6 +141,14 @@ const ACTIONS = [
   { re: re('^获得{N}次免费刷新$'), build: (m, { value }) => [{ t: 'freeRefresh', value: value(int(m[1])) }] },
   { re: re('^获得(?:一次)?{N}资金$'), build: (m, { value }) => [{ t: 'funds', value: value(int(m[1])) }] },
   { re: /^立刻(?:复活|重新部署)$/, side: 'battle', build: () => [{ t: 'revive', who: 'self' }] },
+  { re: re('^下回合开始时资金\\+{N}$'), side: 'prep', build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },
+  { re: re('^使?(?:场上)?所有(?:我方)?干员(?:的)?技力\\+{N}$'), side: 'battle', build: (m, { value }) => [{ t: 'sp', who: 'allies', value: value(int(m[1])) }] },
+  {
+    // “造成伤害时额外附加一次37%攻击力的法术伤害”
+    re: /^(?:额外)?附加一次(\d+(?:\.\d+)?)%攻击力的(物理|法术|真实)伤害$/,
+    side: 'battle',
+    build: (m, { value }) => [{ t: 'damage', who: 'target', dmg: { 物理: 'phys', 法术: 'arts', 真实: 'true' }[m[2]], value: value(Number(m[1]) / 100), flat: 'atk' }],
+  },
   { re: /^使下次刷新不消耗资金$/, side: 'prep', build: () => [{ t: 'freeRefresh', value: { n: 1 } }] },
   { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
   // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）
@@ -257,6 +265,18 @@ const LAYERS = [
   { re: /^已激活的(核心|附加)盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: m[1] === '核心' ? 'core' : 'extra', value: value(Number(m[2])), needActive: 'yes' }) },
   { re: /^自身正前方的所有干员所属已激活盟约分别各?层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'frontAll', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^(?:当前)?所有已激活的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'allActive', value: value(Number(m[1])), needActive: 'yes' }) },
+  {
+    // “【阿戈尔】干员被击倒时，使已激活的【阿戈尔】盟约叠加等同于该干员等阶的层数”
+    re: re(`^(已激活的)?${BONDS}盟约叠加等同于该干员等阶的层数$`),
+    build(m, { side, bonds, notes }) {
+      const ids = bonds(namesIn(m[2]));
+      if (!ids) return null;
+      const value = { n: 0, per: { what: 'subjectTier', add: 1 } };
+      return side === 'battle'
+        ? (m[1] ? { t: 'layers', which: 'pick', bond: ids, value, temp: 'no', cap: notes.battleCap ?? 0 } : null)
+        : { t: 'layers', which: 'pick', bond: ids, value, needActive: m[1] ? 'yes' : 'no' };
+    },
+  },
   { re: /^自身所属的?盟约层数\+(\d+)$/, side: 'prep', build: (m, { value, notes }) => ({ t: 'layers', which: 'own', value: value(Number(m[1])), needActive: notes.noActive ? 'no' : 'yes' }) },
   { re: /^(?:当前)?(?:已)?激活且层数最多的盟约层数\+(\d+)$/, build: (m, { value, notes }) => ({ t: 'layers', which: 'top', value: value(Number(m[1])), needActive: 'yes', cap: notes.battleCap ?? 0 }) },
   {

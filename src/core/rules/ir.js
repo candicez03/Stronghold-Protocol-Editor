@@ -242,7 +242,10 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
     const b = [val.layer.bond].flat().map((x) => bondName(x, names)).join('');
     parts.push(`${b}每${val.layer.every > 1 ? `叠加${val.layer.every}` : '有1'}层${lead}${sign(val.layer.add)}${f(val.layer.add)}`);
   }
-  if (val.per) {
+  const P = val.per && VALUE_PER[val.per.what];
+  if (P?.same && !parts.length && val.per.add === 1 && !(val.per.every > 1) && val.per.eliteAdd == null && val.per.eliteEvery == null) {
+    parts.push(P.same);
+  } else if (val.per) {
     const k = val.per.every > 1 ? val.per.every : 1;
     const pb = val.per.bond ? (val.per.bond === 'top' ? '层数最多的已激活盟约的' : bondName(val.per.bond, names)) : '';
     let s = `${VALUE_PER[val.per.what].text(k, pb)}${parts.length ? '再' : ''}${sign(val.per.add)}${f(val.per.add)}`;

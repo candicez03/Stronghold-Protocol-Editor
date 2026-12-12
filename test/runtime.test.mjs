@@ -955,3 +955,14 @@ test('备战解释器：触发身前一格、身后一格、身前两格干员�
     // 旧工程的“触发身后一格干员的获得时特质”打开时换成新积木
     assert.deepEqual(flatRules(trait, { when: { t: 'gain', who: 'self' }, do: [{ t: 'triggerGain', who: 'behind' }] })[0].act, { t: 'triggerTrait', dir: 'behind', kind: 'gain' });
   }));
+
+test('备战解释器：随机装备可以选不高于或等于调度中心等级', () =>
+  bothPrep(({ handler }) => {
+    const h = handler({ prep: flatRules(BAND,
+      { when: { t: 'roundStart' }, do: [{ t: 'item', source: 'random', count: { n: 1 } }] },
+      { when: { t: 'roundStart' }, do: [{ t: 'item', source: 'random', tier: 'exact', count: { n: 1 } }] },
+    ) });
+    const ctx = fakePrep(prepPlayer({ shopLevel: 4 }));
+    h.onRoundStart(ctx, {});
+    assert.deepEqual(ctx.log, [['item', 'item@4'], ['item', 'item=4']]);
+  }));

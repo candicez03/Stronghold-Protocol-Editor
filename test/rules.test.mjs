@@ -886,3 +886,21 @@ test('触发其他干员的特质：“触发身前一格 / 两格的其他干�
   const [fin] = parseLine('<进入休整期时>触发身前一格的其他干员的“休整期结束时”类效果', ctx);
   assert.deepEqual(fin.do, [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd' }]);
 });
+
+test('策略的备战写法：几个回合各一句、第N回合进入休整期时、从第N回合开始每M回合、每使用N资金、主动刷新N次后、等于调度中心等级的随机装备、写明等阶的随机干员', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const band = { attach: 'band', bondByName: (n) => ({ 维多利亚: 'vic', 叙拉古: 'syr' })[n] ?? null, itemByName: (n) => (n === '寻呼模块' ? 'pager' : null) };
+  const pager = parseLine('被动效果：在第4、7、10、13回合进入休整期时获得1个<寻呼模块>', band);
+  assert.deepEqual(pager.map((r) => [r.when.t, r.if[0].n, r.do[0].item]), [['prepStart', 4, 'pager'], ['prepStart', 7, 'pager'], ['prepStart', 10, 'pager'], ['prepStart', 13, 'pager']]);
+  const [equip] = parseLine('被动效果：在第3、6、9、12、14回合进入休整期时获得1件当前调度中心等级的随机装备', band);
+  assert.deepEqual(equip.do, [{ t: 'item', source: 'random', tier: 'exact', count: { n: 1 } }]);
+  assert.equal(ruleText(equip), '进入休整期时，第3回合时，获得1件随机装备（等于调度中心等级）');
+  const [box] = parseLine('被动效果：从第4回合开始每2回合获得1名【维多利亚】干员（等阶不高于当前调度中心）', band);
+  assert.deepEqual([box.when, box.if, box.do[0].bond, box.do[0].tier], [{ t: 'roundStart' }, [{ t: 'round', mode: 'every', n: 2, from: 4 }], 'vic', 'shop']);
+  const [spend] = parseLine('【通关奖励】每使用20资金，获得一名不高于当前调度中心等级的随机干员', band);
+  assert.deepEqual([spend.when, spend.do[0].bond], [{ t: 'spend', n: 20 }, '']);
+  const [gang] = parseLine('【团伙行动】主动刷新6次调度中心后获得一名不高于当前调度中心等级的<叙拉古>干员（每回合至多获得2名）', band);
+  assert.deepEqual([gang.when, gang.limit, gang.do[0].bond], [{ t: 'refresh' }, { every: 6, perRound: 2 }, 'syr']);
+  // 没写等阶的随机干员不认（原版的等阶范围不明）
+  assert.equal(parseLine('【人才盲盒】从第4回合开始每2回合获得1名<维多利亚>干员', band), null);
+});

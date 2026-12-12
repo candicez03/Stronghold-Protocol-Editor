@@ -358,8 +358,11 @@ export const ACTIONS = Object.freeze({
   },
   item: {
     cat: 'gain', side: 'prep', run: ['official', 'dsl', 'script'], hint: '指定的装备可以走原版 DSL；随机装备由备战解释器发放',
-    text: { by: 'source', pick: '获得{count}件{item}', random: '获得{count}件随机装备（不高于调度中心等级）' },
-    params: { source: { type: 'enum', options: { pick: '指定的装备', random: '随机装备' }, def: 'pick' }, item: { type: 'item', def: '', when: { source: 'pick' } }, count: { type: 'value', def: 1 } },
+    text: { by: 'source', pick: '获得{count}件{item}', random: '获得{count}件随机装备（{tier}）' },
+    params: {
+      source: { type: 'enum', options: { pick: '指定的装备', random: '随机装备' }, def: 'pick' }, item: { type: 'item', def: '', when: { source: 'pick' } }, count: { type: 'value', def: 1 },
+      tier: { type: 'enum', options: { shop: '不高于调度中心等级', exact: '等于调度中心等级' }, def: 'shop', when: { source: 'random' } },
+    },
   },
   chess: {
     cat: 'gain', side: 'prep', run: ['official', 'script'],

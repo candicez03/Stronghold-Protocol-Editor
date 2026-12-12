@@ -22,7 +22,8 @@ export const PREP_ACTIONS = {
     const n = Math.floor(k.value(a.count, x));
     for (let i = 0; i < n; i++) {
       if (a.source === 'random') {
-        const id = x.ctx.rollItem({ maxTier: x.ctx.shopLevel() });
+        // 原版的随机装备池：不高于（maxTier）或等于（tier）调度中心等级
+        const id = x.ctx.rollItem(a.tier === 'exact' ? { tier: x.ctx.shopLevel() } : { maxTier: x.ctx.shopLevel() });
         if (id) x.ctx.grantItem(id);
       } else x.ctx.grantItem(a.item, { requirePool: false });
     }

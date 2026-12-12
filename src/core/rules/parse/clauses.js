@@ -39,7 +39,7 @@ export const NOTES = [
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.battleCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)(?:分别)?至多触发(\d+)次$/, apply: (m, n) => (n.perBattle = Number(m[1])) },
-  { re: /^每回合至多触发(\d+)次$/, apply: (m, n) => (n.perRound = Number(m[1])) },
+  { re: /^每回合至多(?:触发(\d+)次|获得(\d+)[名件个])$/, apply: (m, n) => (n.perRound = Number(m[1] ?? m[2])) },
   { re: /^(?:等阶)?不高于当前调度中心(?:等级)?$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
   { re: /^此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = true) },
@@ -209,7 +209,32 @@ export const OPENERS = [
     apply: (m, st) => (st.event = { t: 'beforeHit', who: m[1] ? 'equipped' : 'allies', bondNames: namesIn(m[2]) }),
   },
   {
-    re: /^第(\d+)回合(?:开始时)?，?/,
+    // “在第4回合进入休整期时”
+    re: /^在?第(\d+)回合(?:进入休整期|休整期开始)时，?/,
+    apply(m, st) {
+      st.event = { t: 'prepStart' };
+      st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
+    },
+  },
+  {
+    // “从第4回合开始每2回合”
+    re: /^从第(\d+)回合(?:开始|起)，?每(\d+)个?回合，?/,
+    apply(m, st) {
+      st.event = { t: 'roundStart' };
+      st.conds.push({ t: 'round', mode: 'every', n: Number(m[2]), from: Number(m[1]) });
+    },
+  },
+  { re: /^每(?:使用|花费|消耗)(\d+)资金，?/, apply: (m, st) => (st.event = { t: 'spend', n: Number(m[1]) }) },
+  {
+    // “主动刷新6次调度中心后”：每刷新 6 次
+    re: /^(?:每)?主动刷新(\d+)次(?:调度中心)?后，?/,
+    apply(m, st) {
+      st.event = { t: 'refresh' };
+      st.limit = { ...st.limit, every: Number(m[1]) };
+    },
+  },
+  {
+    re: /^第(\d+)回合(?:开始)?时?，?/,
     apply(m, st) {
       st.event = { t: 'roundStart' };
       st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
@@ -243,6 +268,11 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // “在第4、7、10回合进入休整期时…”：每个回合各一句
+    re: /^(.*?第)(\d+(?:、\d+)+)(回合.+)$/,
+    to: (m) => m[2].split('、').map((n) => `${m[1]}${n}${m[3]}`).join('；'),
+  },
   {
     // “全体【拉特兰】干员攻击力+4%，至多+200%”：上限写在括号里
     re: /^(.+?[+-]\d+(?:\.\d+)?%?)，至多(\+?\d+(?:\.\d+)?%?)$/,

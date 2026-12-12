@@ -892,6 +892,15 @@ test('策略的几种写法：<盟约名>盟约层数、等同于该干员等阶
   assert.deepEqual([spend.when, spend.do[0].tier], [{ t: 'spend', n: 20 }, 'shop']);
 });
 
+test('不是效果的行：策略指令的解锁条件、核心盟约包含哪些、某策略下效果有变化', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const band = { attach: 'band', bondByName: () => null };
+  for (const l of ['第4回合解锁', '消耗资金达到60时解锁', '调度中心等级达到4级解锁']) assert.deepEqual(parseLine(l, band), [], l);
+  const bond = { attach: 'bond', bondByName: () => null };
+  assert.deepEqual(parseLine('（核心盟约包含【炎】【萨尔贡】）', bond), []);
+  assert.deepEqual(parseLine('选择策略【某策略】时，<在场6名不同【萨尔贡】干员>的效果会有所改变', bond), []);
+});
+
 test('特质的属性写法：基础攻击力和基础生命值、部署后N秒内、周围12格的敌人被击倒', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const ctx = { attach: 'trait', bondByName: (n) => (n === '卡西米尔' ? 'kaz' : null) };

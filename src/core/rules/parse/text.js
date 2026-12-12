@@ -28,7 +28,7 @@ export const namesIn = (s) => [...s.matchAll(/【([^】]+)】/g)].map((m) => m[1
 export const BONDS = '((?:【[^】]+】(?:和|、)?)+)';
 
 /** 状态名 → 键（vocab.js 的 STATUSES），以及官方说明中的其他叫法。 */
-const STATUS_BY_NAME = { ...Object.fromEntries(Object.entries(STATUSES).map(([k, name]) => [name, k])), 眩晕: 'stun' };
+const STATUS_BY_NAME = { ...Object.fromEntries(Object.entries(STATUSES).map(([k, name]) => [name, k])), 眩晕: 'stun', 睡眠: 'sleep' };
 
 /** “冻结”→ 'freeze'；不是状态名时为 null。 */
 export const statusOf = (name) => STATUS_BY_NAME[name] ?? null;

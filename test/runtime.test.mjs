@@ -784,6 +784,30 @@ test('战斗解释器：对象只算某几个盟约的干员（动作、条件�
     assert.deepEqual([egir, kj, late, other].map((u) => u.buffs.length), [1, 0, 1, 0], '之后上场的单位也按盟约筛选');
   }));
 
+test('战斗解释器：授予特质，被授予的干员作为“本干员”（身前一格、同一行最右边、按盟约筛选的所有干员），原本的主人不再算', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const rules = flatRules(
+      trait,
+      { id: 'f', when: { t: 'skillStart', who: 'self' }, do: [{ t: 'layers', which: 'pick', bond: ['yan'], value: { n: 1 } }], grant: { who: 'front' } },
+      { id: 'row', when: { t: 'battleStart' }, do: [{ t: 'sp', who: 'self', value: { n: 5 } }], grant: { who: 'rowEnd' } },
+      { id: 'kj', when: { t: 'always' }, do: [{ t: 'buff', who: 'self', stat: 'atkFlat', value: { n: 10 }, dur: 'battle' }], grant: { who: 'allies', whoBond: ['kj'] } },
+    );
+    const a = op({ charId: 'c1', r: 0, c: 0, skill: skill() });
+    const b = op({ r: 0, c: 1, skill: skill() });
+    const far = op({ r: 0, c: 3, skill: skill(), bonds: ['kj'] });
+    const other = op({ r: 1, c: 5, skill: skill() });
+    const battle = setup(rules, { units: [a, b, far, other] });
+    battle.emit('battleStart');
+    assert.deepEqual([a, b, far, other].map((u) => u.skill.sp), [0, 0, 5, 0], '主人所在的一行最右边的干员');
+    assert.deepEqual([a, b, far, other].map((u) => u.buffs.length), [0, 0, 1, 0], '只授予【kj】干员');
+    battle.emit('skillStart', { unit: a, skill: a.skill });
+    battle.emit('skillStart', { unit: other, skill: other.skill });
+    assert.deepEqual(calls(battle.log, 'layers'), [], '原本的主人和其他干员开启技能时不算');
+    battle.emit('skillStart', { unit: b, skill: b.skill });
+    assert.deepEqual(calls(battle.log, 'layers'), [['p1', 'yan', 1]], '身前一格的干员开启技能时');
+  }));
+
 test('战斗解释器：每 N 次生效一次按触发者分别计数，先计数再判断条件；同一行的条件看触发者所在的行', () =>
   both(({ setup }) => {
     const trait = { kind: 'trait', char: 'c1' };

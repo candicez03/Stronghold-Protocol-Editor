@@ -47,7 +47,8 @@ const ACTIONS = [
   },
   {
     // “【A】【B】每叠加3层，本干员攻击力+1%，攻击速度+0.5”：属性随这些已激活盟约的层数增加
-    re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，本干员(.+)$`),
+    // 授予的特质里省略“本干员”（“【卡西米尔】每叠加3层，攻击速度+1”）：读不出属性时交给其他写法
+    re: re(`^(${BONDS.slice(1, -1)}|核心盟约)(?:盟约)?每叠加(\\d+)层，(本干员)?(?!使)(.+)$`),
     side: 'battle',
     build(m, { bonds }) {
       const ids = m[1] === '核心盟约' ? ['core'] : bonds(namesIn(m[1]));
@@ -55,9 +56,9 @@ const ACTIONS = [
       const every = Number(m[2]);
       const layered = (n) => ({ n: 0, layer: { add: n, every, bond: ids.length > 1 ? ids : ids[0] } });
       const out = [];
-      for (const part of m[3].split(/[，、]/)) {
+      for (const part of m[4].split(/[，、]/)) {
         const got = statSteps(part, 'self', layered);
-        if (!got) return null;
+        if (!got) return m[3] ? null : undefined;
         out.push(...got);
       }
       return out;
@@ -172,9 +173,9 @@ const ACTIONS = [
 /** 加层数（一项）。build 返回一个动作、null 或 undefined，含义同上。 */
 const LAYERS = [
   {
-    re: re(`^(?:已激活的)?${BONDS}(?:盟约)?(临时)?层数\\+(\\d+)$`),
+    re: re(`^(?:已激活的?)?${BONDS}(?:盟约)?(临时)?层数\\+(\\d+)$`),
     build(m, { side, bonds, value, notes }, s) {
-      const already = /^已激活的/.test(s);
+      const already = /^已激活/.test(s);
       if (!(side === 'battle' || already || !m[2])) return undefined;
       const ids = bonds(namesIn(m[1]));
       if (!ids) return null;
@@ -187,7 +188,7 @@ const LAYERS = [
     },
   },
   {
-    re: /^自身已激活的盟约层数\+(\d+)$/,
+    re: /^自身(?:所属)?已激活的?盟约层数\+(\d+)$/,
     build(m, { side, value, notes }) {
       if (side === 'battle') return value(1).per ? null : { t: 'layers', which: 'ownActive', value: value(Number(m[1])), temp: 'no', cap: notes.battleCap ?? 0 };
       return { t: 'layers', which: 'ownActive', value: value(Number(m[1])), needActive: 'yes' };

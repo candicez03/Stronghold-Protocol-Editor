@@ -27,7 +27,7 @@ export function flatRules(owner, ...rules) {
   return rules.flatMap((r, n) => {
     const rule = normalizeRule({ id: r.id ?? `r${n + 1}`, ...r });
     assertOk(rule, r);
-    return flatten(rule).map((f, i) => ({ id: i ? `${f.id}.${i}` : f.id, owner, when: f.when, if: f.if, act: f.act, ...(f.limit ? { limit: f.limit } : {}) }));
+    return flatten(rule).map((f, i) => ({ id: i ? `${f.id}.${i}` : f.id, owner, when: f.when, if: f.if, act: f.act, ...(f.limit ? { limit: f.limit } : {}), ...(f.grant ? { grant: f.grant } : {}) }));
   });
 }
 

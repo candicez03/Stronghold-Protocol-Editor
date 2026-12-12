@@ -652,6 +652,40 @@ test('对象按盟约筛选：“周围八格的【阿戈尔】干员”“所�
   assert.deepEqual(checkRule(cap, { attach: 'trait' }).problems, ['“本干员战斗中的叠层上限+5”只能照搬官方效果，不能新加。']);
 });
 
+test('授予特质：“使身前一格干员获得特质“…””按一行读出引号里的效果再授予；只用于战斗；由通用解释器运行', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 精准: 'prec', 谢拉格: 'kj', 卡西米尔: 'kz' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const names = { bond: (id) => Object.keys(ids).find((k) => ids[k] === id) ?? id };
+  const read = (line) => {
+    const r = parseLine(line, ctx);
+    assert.ok(r, line);
+    return r.map((x) => ruleText(x, names));
+  };
+  assert.deepEqual(read('<战斗开始时>使身前一格干员获得特质“开启技能时使已激活【精准】层数+1”（每场战斗至多10层）'),
+    ['使身前一格的干员获得这条特质“本干员开启技能时，使已激活的【精准】层数+1（每场战斗至多10层）”']);
+  assert.deepEqual(read('<战斗开始时>使身前一格干员获得特质“<开启技能时>使自身已激活的盟约层数+1（每回合至多叠加7层）”'),
+    ['使身前一格的干员获得这条特质“本干员开启技能时，使自身已激活的盟约层数+1（每场战斗至多7层）”']);
+  assert.deepEqual(read('<战斗开始时>使同一行最右边一名干员获得特质“<部署时>使已激活的【卡西米尔】【精准】层数+4（每场作战至多24层）”'),
+    ['使同一行最右边的干员获得这条特质“本干员部署时，使已激活的【卡西米尔】【精准】层数+4（每场战斗至多24层）”']);
+  const [kj] = parseLine('<战斗开始时>使身前一格【谢拉格】干员获得特质“范围内1名敌人进入冻结时，有60%概率使已激活的【谢拉格】层数+1”', ctx);
+  assert.deepEqual(kj.grant, { who: 'front', whoBond: ['kj'] });
+  assert.equal(kj.when.who, 'enemiesInRange');
+  const [kz] = parseLine('【145】<战斗开始时>使自身和身前一格干员获得特质“【卡西米尔】每叠加3层，攻击速度+1”', ctx);
+  assert.deepEqual([kz.when.t, kz.grant.who, kz.do[0].who], ['always', 'selfFront', 'self']);
+  assert.equal(parseLine('<战斗开始时>使身前一格干员获得特质“<进入休整期时>获得1资金”', ctx), null, '引号里只能是战斗中的效果');
+  assert.equal(parseLine('<战斗开始时>使身前一格【没有这个】干员获得特质“开启技能时使已激活【精准】层数+1”', ctx), null, '找不到的盟约整行不认');
+  // 规整：备战中的效果去掉 grant；不能授予的对象改为默认的身前一格
+  assert.equal(normalizeRule({ when: { t: 'prepEnd' }, do: [{ t: 'funds', value: 1 }], grant: { who: 'front' } }).grant, undefined);
+  assert.deepEqual(normalizeRule({ when: { t: 'battleStart' }, do: [{ t: 'dp', value: 1 }], grant: { who: 'enemies' } }).grant, { who: 'front' });
+  assert.deepEqual(checkRule(kj, { attach: 'trait', bonds: (b) => b === 'prec' }).problems, ['找不到盟约“kj”。']);
+  // 授予的效果不照搬官方特质、不用特质 DSL，交给通用解释器并带上 grant
+  const deploy = normalizeRule({ when: { t: 'deploy', who: 'self' }, do: [{ t: 'layers', which: 'pick', bond: ['prec'], value: 4 }], grant: { who: 'rowEnd' } });
+  const low = lowerTraitRules([deploy], { char: 'c1', shop: true });
+  assert.deepEqual([low.official.length, low.dsl.length, low.battle.length], [0, 0, 1]);
+  assert.deepEqual(low.battle[0].grant, { who: 'rowEnd' });
+});
+
 test('获得：随机装备、几枚指定的装备、从几名干员中随机、当前人数最多盟约的干员；奇数回合；括号里的“；”不分句', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const chess = { 斯卡蒂: 'sk', 幽灵鲨: 'gs', 深巡: 'ds' };

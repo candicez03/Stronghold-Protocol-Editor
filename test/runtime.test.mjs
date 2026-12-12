@@ -869,3 +869,29 @@ test('备战解释器：每 N 次生效一次按规则计数', () =>
     for (let i = 0; i < 5; i++) h.onRefresh(ctx, {});
     assert.deepEqual(ctx.log, [['funds', 1], ['funds', 1]]);
   }));
+
+test('战斗解释器：弱点伤害按敌人的防御力和法术抗性改为伤害更高的一种（计入无视防御），相同时不变；只作用于带标记的干员，直到被击倒时随之移除', () =>
+  both(({ setup }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', r: 1, c: 1 });
+    const other = op({ r: 2, c: 1 });
+    const battle = setup(flatRules(trait, { when: { t: 'battleStart' }, do: [{ t: 'weakness', who: 'self', dur: 'death' }] }), { units: [me, other] });
+    battle.emit('battleStart');
+    const typeOf = (source, type, def, res) => {
+      const t = enemy();
+      Object.assign(t.s, { def, res });
+      const dmg = { amount: 100, type };
+      battle.emit('damageCalculate', { source, target: t, dmg });
+      return dmg.type;
+    };
+    assert.equal(typeOf(me, 'phys', 80, 0), 'arts', '高防御：物理改为法术');
+    assert.equal(typeOf(me, 'arts', 0, 50), 'phys', '高法抗：法术改为物理');
+    assert.equal(typeOf(me, 'phys', 50, 50), 'phys', '相同时不变');
+    assert.equal(typeOf(me, 'true', 80, 0), 'true', '真实伤害不变');
+    assert.equal(typeOf(other, 'phys', 80, 0), 'phys', '没有标记的干员不变');
+    me.s = { defIgnorePct: 1 };
+    assert.equal(typeOf(me, 'phys', 80, 10), 'phys', '无视全部防御时物理更高');
+    battle.emit('death', { unit: me });
+    me.s = {};
+    assert.equal(typeOf(me, 'phys', 80, 0), 'phys', '被击倒后移除');
+  }));

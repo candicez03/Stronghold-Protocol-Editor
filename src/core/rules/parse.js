@@ -41,7 +41,7 @@ export function parseLine(raw, ctx) {
   if (hasTemplate(s)) return readTemplate(s, ctx.templateParams, (x) => parseLine(x, ctx));
   if (ctx.attach === 'band') {
     // 策略说明中只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
-    s = s.replace(/^【[^】]+】/, '');
+    s = s.replace(/^【[^】]+】/, '').replace(/^被动效果：/, '');
     if (!s || /体验可能不完整$/.test(s)) return [];
     // 策略中的名字写为 <炎>：替换为 【炎】，装备名保留 <> 供后续查找
     s = s.replace(/<([^<>]+)>干员/g, '【$1】干员');
@@ -77,7 +77,8 @@ export function parseLine(raw, ctx) {
   }
   const out = [];
   for (const when of st.whens.length ? st.whens : [null]) {
-    for (const part of s.split(/；(?![^（]*）)/)) {
+    // 句尾多出的“；”不算一句
+    for (const part of s.split(/；(?![^（]*）)/).filter(Boolean)) {
       const r = sentence(part, { ...st.head, when }, ctx);
       if (!r) return null;
       out.push(r);

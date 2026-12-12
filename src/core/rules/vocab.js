@@ -330,6 +330,11 @@ export const ACTIONS = Object.freeze({
     // atk：按攻击力计算的部分乘上倍数（受防御、法抗影响，与官方“攻击某种敌人时攻击力提升至”相同）；to：最终伤害乘上倍数；add：最终伤害加算提升
     params: { mode: { type: 'enum', options: { atk: '攻击力提升至（倍数）', to: '伤害提升至（倍数）', add: '伤害提升（加算）' }, def: 'to' }, value: { type: 'value', def: 1.5, pct: true } },
   },
+  weakness: {
+    cat: 'fight', side: 'battle', text: '{who}造成的物理和法术伤害变为弱点伤害', run: ['script'],
+    params: { who: { type: 'who', def: 'self' }, dur: { type: 'enum', options: DURATIONS, def: 'battle' }, sec: { type: 'value', def: 10, when: { dur: 'sec' } } },
+    hint: '与官方相同：按敌人的防御力和法术抗性，每次改为伤害更高的一种',
+  },
   wind: { cat: 'fight', side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'value', def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
   dp: { cat: 'support', side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
   // 备战

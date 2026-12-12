@@ -354,9 +354,9 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
   assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
   // 多行：识别出的编号，无法识别的列出
-  const out = parseText('<获得时>获得1次免费刷新\n<战斗中>造成的伤害变为弱点伤害\n<售出时>获得1次免费刷新', ctx);
+  const out = parseText('<获得时>获得1次免费刷新\n<获得时>获得1个野鬃或灰毫，小概率获得远牙\n<售出时>获得1次免费刷新', ctx);
   assert.deepEqual(out.rules.map((r) => r.id), ['r1', 'r2']);
-  assert.deepEqual(out.rest, ['<战斗中>造成的伤害变为弱点伤害']);
+  assert.deepEqual(out.rest, ['<获得时>获得1个野鬃或灰毫，小概率获得远牙']);
 });
 
 test('作者的写法：“3人：…”表示档位，“所有成员”“【本盟约】干员”表示本盟约的干员', async () => {
@@ -808,4 +808,26 @@ test('数值：整备区人数、同一行人数、某盟约不同阶的干员�
   assert.deepEqual(read('<休整期开始时>使已激活的【远见】层数+3'), ['进入休整期时，使已激活的【远见】层数+3']);
   // 找不到的盟约：整句不识别
   assert.equal(parseLine('<休整期结束时>场上每有1名不同阶的【没有】干员，使已激活的【迅捷】层数+2', ctx), null);
+});
+
+test('弱点伤害：特质和策略说明里的写法（去掉术语解释、句尾多出的“；”、“被动效果：”，“精锐干员额外获得”另起一句）；由通用解释器运行', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const trait = { attach: 'trait', bondByName: (n) => ({ 叙拉古: 'syr', 奇迹: 'mir' })[n] ?? null };
+  const weak = (who) => ({ t: 'weakness', who, dur: 'battle' });
+  const [w1] = parseLine('<战斗中>造成的伤害变为弱点伤害（根据敌人的防御力与法术抗性变换伤害类型）；', trait);
+  assert.deepEqual([w1.when, w1.do], [{ t: 'always' }, [weak('self')]]);
+  assert.equal(ruleText(w1), '本干员造成的物理和法术伤害变为弱点伤害');
+  const [w2] = parseLine('<战斗中>攻击力和生命上限+25%，造成的伤害变为弱点伤害（根据敌人的防御力与法术抗性变换伤害类型）', trait);
+  assert.deepEqual(w2.do.map((a) => a.t), ['buff', 'buff', 'weakness']);
+  const syr = parseLine('【152】<战斗中>造成的伤害变为弱点伤害（基于敌人的防御力和法术抗性变换物理和法术伤害），前3次击倒敌人时使已激活的【叙拉古】层数+2、【奇迹】层数+1', trait);
+  assert.deepEqual(syr.map((r) => r.when.t), ['always', 'kill']);
+  assert.deepEqual(syr[1].limit, { perBattle: 3 });
+  const band = { attach: 'band', bondByName: () => null };
+  assert.deepEqual(parseLine('【以己之长】高台干员造成的物理和法术伤害变为弱点伤害（根据敌人的防御力和法术抗性变更伤害类型）', band)[0].do, [weak('ranged')]);
+  const both = parseLine('被动效果：所有干员造成的物理和法术伤害变为弱点伤害（根据敌人的防御力和法术抗性变更伤害类型），精锐干员额外获得攻击力+16%，攻击速度+16', band);
+  assert.deepEqual(both.map((r) => r.do.map((a) => [a.t, a.who])), [[['weakness', 'allies']], [['buff', 'elite'], ['buff', 'elite']]]);
+  const sec = normalizeRule({ when: { t: 'skillStart', who: 'self' }, do: [{ t: 'weakness', who: 'self', dur: 'sec', sec: 8 }] });
+  assert.equal(ruleText(sec), '本干员开启技能时，本干员造成的物理和法术伤害变为弱点伤害，持续8秒');
+  const low = lowerTraitRules([normalizeRule({ id: 'w', when: { t: 'always' }, do: [weak('self')] })], { char: 'c', shop: true });
+  assert.equal(low.battle.length, 1);
 });

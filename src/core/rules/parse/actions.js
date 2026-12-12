@@ -23,6 +23,7 @@ const STATS = [
   { re: /^(?:攻击速度|攻速)\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
   { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
   { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
+  { re: /^造成的(?:物理和法术)?伤害变为弱点伤害$/, build: (m, who) => [{ t: 'weakness', who, dur: 'battle' }] },
   { re: /^再部署时间-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 

@@ -33,7 +33,8 @@ export const PREP_CONDITIONS = {
     });
   },
   activeBonds(c, x, k) {
-    return k.activeBonds(x.ctx).length >= c.n;
+    const n = k.activeBonds(x.ctx).length;
+    return c.cmp === 'only' ? n === c.n : n >= c.n;
   },
   round(c, x) {
     const r = x.ctx.round;

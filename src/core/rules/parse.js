@@ -44,7 +44,7 @@ export function parseLine(raw, ctx) {
     s = s.replace(/^【[^】]+】/, '').replace(/^被动效果：/, '');
     if (!s || /体验可能不完整$/.test(s)) return [];
     // 策略中的名字写为 <炎>：替换为 【炎】，装备名保留 <> 供后续查找
-    s = s.replace(/<([^<>]+)>干员/g, '【$1】干员');
+    s = s.replace(/<([^<>]+)>(干员|盟约)/g, '【$1】$2').replace(/“(当前调度中心等级)”/g, '$1');
   }
   // 特质说明开头的“【145】”“【23】”注明适用的期数，与效果无关
   if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');

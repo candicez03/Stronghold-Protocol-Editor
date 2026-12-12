@@ -15,7 +15,7 @@ const STATUSES2 = `${STATUS}(?:或${STATUS})?`;
 const statusesOf = (a, b) => (b ? [statusOf(a), statusOf(b)] : statusOf(a));
 
 /** “【X】干员开启技能时”等句首的时机：动词 → 触发。 */
-const SUBJECT_EVENTS = { 开启技能: { t: 'skillStart' }, 技能结束: { t: 'skillEnd' }, 部署: { t: 'deploy' }, 被击倒: { t: 'death' }, 击倒敌人: { t: 'kill', victim: 'enemy' }, 击倒其他单位: { t: 'kill', victim: 'unit' }, 击倒单位: { t: 'kill', victim: 'unit' } };
+const SUBJECT_EVENTS = { 开启技能: { t: 'skillStart' }, 技能结束: { t: 'skillEnd' }, 部署: { t: 'deploy' }, 被击倒: { t: 'death' }, 击倒敌人: { t: 'kill', victim: 'enemy' }, 击倒其他单位: { t: 'kill', victim: 'unit' }, 击倒单位: { t: 'kill', victim: 'unit' }, 造成伤害: { t: 'hitDealt' } };
 const SUBJECT_EVENT = `(${Object.keys(SUBJECT_EVENTS).join('|')})`;
 /** 地面、高台干员 → 对象。 */
 const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
@@ -29,8 +29,8 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle }
- *   battleCap 为加层数的上限（层），perBattle 为这条效果每场战斗的触发次数上限（次）
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound }
+ *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
  * 没有匹配的括号时整句无法识别。
  */
 export const NOTES = [
@@ -39,7 +39,8 @@ export const NOTES = [
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.battleCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)(?:分别)?至多触发(\d+)次$/, apply: (m, n) => (n.perBattle = Number(m[1])) },
-  { re: /^不高于当前调度中心等级$/, apply: (m, n) => (n.shopCap = true) },
+  { re: /^每回合至多触发(\d+)次$/, apply: (m, n) => (n.perRound = Number(m[1])) },
+  { re: /^(?:等阶)?不高于当前调度中心(?:等级)?$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
   { re: /^此干员在整备区(?:也生效|时也有效)$/, apply: (m, n) => (n.bench = true) },
 ];
@@ -168,6 +169,30 @@ export const OPENERS = [
   },
   { re: new RegExp(`^(地面|高台)干员${SUBJECT_EVENT}(?:时|后)，?`), apply: (m, st) => (st.event = { ...SUBJECT_EVENTS[m[2]], who: KIND_WHO[m[1]] }) },
   { re: /^(?:每次)?有干员部署时，?/, apply: (m, st) => (st.event = { t: 'deploy', who: 'allies' }) },
+  { re: /^我方干员被击倒时，?/, apply: (m, st) => (st.event = { t: 'death', who: 'allies' }) },
+  // “开启技能还会使所有【萨尔贡】干员攻击力+12%”：接着上一档的“【萨尔贡】干员开启技能时”
+  { re: /^开启技能还会(?=使)/, apply: (m, st) => (st.event = { t: 'skillStart', who: 'members' }) },
+  {
+    re: /^任意((?:【[^】]+】)+)干员每消耗(\d+)发(?:子弹|弹药)(?:时)?，?/,
+    apply(m, st) {
+      st.event = { t: 'ammoUsed', who: 'allies', bondNames: namesIn(m[1]) };
+      if (Number(m[2]) > 1) st.limit = { ...st.limit, every: Number(m[2]) };
+    },
+  },
+  {
+    re: /^(?:每回合)?首次主动刷新(?:调度中心)?后，?/,
+    apply(m, st) {
+      st.event = { t: 'refresh' };
+      st.conds.push({ t: 'first', per: 'round' });
+    },
+  },
+  {
+    re: re('^每购买{N}名((?:【[^】]+】)*)干员，?'),
+    apply(m, st) {
+      st.event = { t: 'buy', who: 'allies', bondNames: namesIn(m[2]) };
+      if (int(m[1]) > 1) st.limit = { ...st.limit, every: int(m[1]) };
+    },
+  },
   { re: /^刷新(?:调度中心|商店)时，?/, apply: (m, st) => (st.event = { t: 'refresh' }) },
   { re: /^(?:战场上|战斗中)?每(\d+(?:\.\d+)?)秒，?/, apply: (m, st) => (st.event = { t: 'every', sec: Number(m[1]) }) },
   {
@@ -218,6 +243,19 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // “全体【拉特兰】干员攻击力+4%，至多+200%”：上限写在括号里
+    re: /^(.+?[+-]\d+(?:\.\d+)?%?)，至多(\+?\d+(?:\.\d+)?%?)$/,
+    to: (m) => `${m[1]}（至多${m[2]}）`,
+  },
+  {
+    // “下回合开始时资金+1，每回合至多3资金”：每回合的触发次数
+    re: /^(.+?资金\+(\d+))(?:，每回合至多(\d+)资金|（每回合至多(\d+)资金）)$/,
+    to: (m) => {
+      const cap = Number(m[3] ?? m[4]);
+      return cap % Number(m[2]) === 0 ? `${m[1]}（每回合至多触发${cap / Number(m[2])}次）` : null;
+    },
+  },
   {
     // “【谢拉格】干员伤害提升至125%，对寒冷和冻结敌人额外提升至130%”：处于这两种状态的敌人按后一个数，其他按前一个数
     re: new RegExp(`^(.+?干员)伤害提升至(\\d+%)，对${STATUS}和${STATUS}敌人额外提升至(.+)$`),

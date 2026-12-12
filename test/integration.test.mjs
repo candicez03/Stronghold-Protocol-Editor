@@ -601,12 +601,16 @@ test('官方策略加积木：选了这个策略才生效（战斗里法术抗�
   const band = Object.keys(bands).find((id) => !/法术抗性|层/.test(String(bands[id].desc ?? '')));
   assert.ok(band, '没有合适的策略');
   const layerBond = Object.keys(inst.table(version, 'bonds'))[0];
+  // 每购买 2 名某盟约的干员 +5 资金：中间买的别的盟约的干员不算（原版的购买事件里读棋子的盟约）
+  const buyBond = member.bonds[0];
+  const outsider = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.visible && !r.bonds.includes(buyBond));
   let p = newProject({ id: 'it10', name: '策略积木', pluginId: 'sp-editor-band', gameVersion: version });
   p = setBandAddon(p, band, { rules: [
     { id: 'res', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'resFlat', value: { n: 17 }, dur: 'battle' }] },
     { id: 'lay', when: { t: 'roundStart' }, do: [{ t: 'layers', which: 'pick', bond: [layerBond], value: { n: 7 }, needActive: 'no' }] },
     // 弱点伤害：原版的 damageCalculate 钩子里按敌人的防御力和法术抗性改伤害类型
     { id: 'wk', when: { t: 'always' }, do: [{ t: 'weakness', who: 'allies', dur: 'battle' }] },
+    { id: 'buy', when: { t: 'buy', who: 'allies' }, if: [{ t: 'memberOf', bond: [buyBond] }], do: [{ t: 'funds', value: { n: 5 } }], limit: { every: 2 } },
   ] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
@@ -643,7 +647,7 @@ test('策略的战斗效果', run, async () => {
   assert.deepEqual(types, { [BAND]: 'arts', none: 'phys' }, '弱点伤害：' + JSON.stringify(types));
 });
 test('策略的备战效果', run, async () => {
-  const { makeMatch } = await import('../../../test/match/harness.js');
+  const { makeMatch, give } = await import('../../../test/match/harness.js');
   const h = makeMatch({ mode: 'solo', fake: true, seed: 3 }).start();
   try {
     h.toPrep(1, { band: BAND });
@@ -657,6 +661,14 @@ test('策略的备战效果', run, async () => {
       gain[bandId ?? 'none'] = layers() - l0;
     }
     assert.equal(gain[BAND] - gain.none, 7, '选了策略才 +7 层：' + JSON.stringify(gain));
+    ps.bandId = BAND;
+    const f0 = ps.funds;
+    ps.hand.fill(null);
+    for (const id of [${JSON.stringify(member.chessId)}, ${JSON.stringify(outsider.chessId)}, ${JSON.stringify(member.chessId)}]) {
+      const piece = give(h.m, ps, id, 'hand');
+      h.m.dispatch(ps, 'onBuy', { piece, price: 0, kind: 'chess' });
+    }
+    assert.equal(ps.funds - f0, 5, '第 2 名该盟约的干员时 +5 资金，中间的不算');
   } finally { h.m.dispose(); }
 });
 `,

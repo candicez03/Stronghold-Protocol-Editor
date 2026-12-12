@@ -51,16 +51,17 @@ export const BATTLE_TRIGGERS = {
       return { subject: d.attacker, extra: { target: d.targets && d.targets[0] } };
     },
   },
+  // 解释器自己造成的伤害不算（k.state.dealing，见动作 damage）
   hitDealt: {
     event: 'damaged',
-    pick(d) {
-      return d.amount > 0 && d.source && d.source.side === 'ally' ? { subject: d.source, extra: { target: d.target } } : null;
+    pick(d, k) {
+      return !k.state.dealing && d.amount > 0 && d.source && d.source.side === 'ally' ? { subject: d.source, extra: { target: d.target } } : null;
     },
   },
   hitTaken: {
     event: 'damaged',
-    pick(d) {
-      return d.amount > 0 && d.target && d.target.side === 'ally' ? { subject: d.target, extra: { source: d.source } } : null;
+    pick(d, k) {
+      return !k.state.dealing && d.amount > 0 && d.target && d.target.side === 'ally' ? { subject: d.target, extra: { source: d.source } } : null;
     },
   },
   kill: {
@@ -91,9 +92,9 @@ export const BATTLE_TRIGGERS = {
   // 伤害结算之前（原版的 hit 钩子）：动作“这次伤害提升”修改 ctx.dmg。持续伤害、元素损伤、没有来源的伤害不算
   beforeHit: {
     event: 'hit',
-    pick(d) {
+    pick(d, k) {
       const s = d.source, dmg = d.dmg;
-      if (!s || s.side !== 'ally' || !d.target || d.target.side !== 'enemy' || !dmg || dmg.type === 'element') return null;
+      if (k.state.dealing || !s || s.side !== 'ally' || !d.target || d.target.side !== 'enemy' || !dmg || dmg.type === 'element') return null;
       if (Array.isArray(dmg.tags) && dmg.tags.indexOf('dot') >= 0) return null;
       return { subject: s, extra: { target: d.target, dmg } };
     },

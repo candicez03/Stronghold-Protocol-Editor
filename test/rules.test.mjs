@@ -831,3 +831,33 @@ test('弱点伤害：特质和策略说明里的写法（去掉术语解释、�
   const low = lowerTraitRules([normalizeRule({ id: 'w', when: { t: 'always' }, do: [weak('self')] })], { char: 'c', shop: true });
   assert.equal(low.battle.length, 1);
 });
+
+test('盟约和策略的被动写法：按精锐人数的档位、“开启技能还会使”、任意干员每消耗弹药、不带括号的上限、首次主动刷新后、每购买N名某盟约干员、等同于该干员等阶的层数、额外附加一次伤害', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 萨尔贡: 'sar', 拉特兰: 'lat', 卡西米尔: 'kz', 维多利亚: 'vic', 阿戈尔: 'egir', 奥术: 'arc' };
+  const bond = (thisBond, th = [3, 6]) => ({ attach: 'addon', thisBond, bondByName: (n) => ids[n] ?? null, tierOf: (n) => th.indexOf(n) + 1 || null, templateParams: new Map([[0, { base: 0.2, perStack: 0.01 }]]) });
+  const band = { attach: 'band', bondByName: (n) => ids[n] ?? null };
+  const one = (line, c) => {
+    const r = parseLine(line, c);
+    assert.ok(r, line);
+    return r[0];
+  };
+  assert.equal(one('<在场5名精锐状态的干员>精锐状态的干员技力消耗-30%', bond('绝技', [2, 5])).tier, 2);
+  const sar = one('<在场6名不同【萨尔贡】干员>开启技能还会使所有【萨尔贡】干员攻击力+12%（至多+300%）', bond('萨尔贡'));
+  assert.deepEqual([sar.when, sar.do[0].who, sar.do[0].max], [{ t: 'skillStart', who: 'members' }, 'members', { n: 3 }]);
+  const lat = one('<在场6名不同【拉特兰】干员>任意【拉特兰】干员每消耗1发弹药，全体【拉特兰】干员攻击力+4%，至多+200%', bond('拉特兰'));
+  assert.deepEqual([lat.when, lat.do[0].value, lat.do[0].max], [{ t: 'ammoUsed', who: 'members' }, { n: 0.04 }, { n: 2 }]);
+  assert.deepEqual(one('<在场3名不同【不屈】干员>地面干员被击倒时使场上所有干员技力+5', bond('不屈')).do, [{ t: 'sp', who: 'allies', value: { n: 5 } }]);
+  const arc = one('【奥术】干员造成伤害时额外附加一次{0:0%}（受层数影响）攻击力的法术伤害', bond('奥术'));
+  assert.deepEqual([arc.when, arc.do[0].dmg, arc.do[0].value], [{ t: 'hitDealt', who: 'members' }, 'arts', { n: 0.2, layer: { add: 0.01, every: 1, bond: 'this' } }]);
+  const refresh = one('被动效果：每回合首次主动刷新后获得1资金', band);
+  assert.deepEqual([refresh.when, refresh.if], [{ t: 'refresh' }, [{ t: 'first', per: 'round' }]]);
+  // 备战中的时机按盟约筛选写成条件“这名干员属于…”
+  const kz = one('【业务指标】每购买一名<卡西米尔>干员，下回合开始时资金+1（每回合至多3资金）', band);
+  assert.deepEqual([kz.when, kz.if, kz.do, kz.limit], [{ t: 'buy', who: 'allies' }, [{ t: 'memberOf', bond: ['kz'] }], [{ t: 'nextFunds', value: { n: 1 } }], { perRound: 3 }]);
+  const vic = one('被动效果：每购买3名【维多利亚】干员，获得1件随机装备（等阶不高于当前调度中心）', band);
+  assert.deepEqual([vic.if, vic.limit], [[{ t: 'memberOf', bond: ['vic'] }], { every: 3 }]);
+  const egir = one('被动效果：【阿戈尔】干员被击倒时，使已激活的【阿戈尔】盟约叠加等同于该干员等阶的层数', band);
+  assert.deepEqual([egir.when, egir.do[0].value], [{ t: 'death', swap: 'no', who: 'allies', whoBond: ['egir'] }, { n: 0, per: { what: 'subjectTier', add: 1 } }]);
+  assert.equal(ruleText(egir, { bond: () => '阿戈尔' }), '所有【阿戈尔】干员被击倒时，使已激活的【阿戈尔】层数：等同于触发者的等阶');
+});

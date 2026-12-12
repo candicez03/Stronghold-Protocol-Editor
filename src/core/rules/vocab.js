@@ -187,6 +187,10 @@ export const CONDITIONS = Object.freeze({
   tier: { cat: 'bond', text: '本盟约达到第{n}档', params: { n: { type: 'int', min: 1, max: 16, def: 1 } }, side: 'both', run: ['dsl', 'script'] },
   layers: { cat: 'bond', text: '{bond}层数至少{n}', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 40 } }, side: 'both', run: ['script'] },
   active: { cat: 'bond', text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
+  memberOf: {
+    cat: 'bond', text: '这名干员属于{bond}', side: 'prep', run: ['script'], params: { bond: { type: 'bond', def: 'this', many: true } },
+    hint: '购买、获得、售出、合成的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
+  },
   activeBonds: { cat: 'bond', text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
   round: {
     cat: 'round', side: 'prep', run: ['dsl', 'script'], hint: '“第几回合”可以走原版 DSL；另外两种由备战解释器判断',
@@ -393,6 +397,7 @@ export const ACTIONS = Object.freeze({
  *   elite  精锐时改用该基础值（特质的“普通 / 精锐”）
  * 也可以直接写数字。
  */
+/** same：数值恰好等于这个数量（基础为 0、每 1 个 +1）时的读法。 */
 export const VALUE_PER = Object.freeze({
   elite: { label: '场上的精锐干员', text: (k) => `场上每有${k}名精锐干员` },
   members: { label: '场上的本盟约干员', text: (k) => `场上每有${k}名本盟约干员` },
@@ -408,4 +413,5 @@ export const VALUE_PER = Object.freeze({
   bench: { label: '整备区的干员', text: (k) => `整备区每有${k}名干员` },
   row: { label: '同一行的干员', text: (k) => `同一行每有${k}名干员` },
   boardSell: { label: '场上所有干员的售出价格', text: (k) => `场上所有干员的售出价格每有${k}资金` },
+  subjectTier: { label: '触发者的等阶', text: (k) => `触发者每${k}阶`, same: '等同于触发者的等阶' },
 });

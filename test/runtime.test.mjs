@@ -895,3 +895,43 @@ test('战斗解释器：弱点伤害按敌人的防御力和法术抗性改为�
     me.s = {};
     assert.equal(typeOf(me, 'phys', 80, 0), 'phys', '被击倒后移除');
   }));
+
+test('备战解释器：“这名干员属于某盟约”在计“每 N 次”之前判断；每回合的次数上限；触发者的等阶', () =>
+  bothPrep(({ handler }) => {
+    const chess = { vic_a: { bonds: ['vic'], tier: 4 }, kz_a: { bonds: ['kz'], tier: 2 }, mani_a: { bonds: ['maniShip'], tier: 3 } };
+    const h = handler({ prep: flatRules(BAND,
+      { id: 'b3', when: { t: 'buy', who: 'allies' }, if: [{ t: 'memberOf', bond: ['vic'] }], do: [{ t: 'item', source: 'random', count: { n: 1 }, tier: 'shop' }], limit: { every: 3 } },
+      { id: 'kz', when: { t: 'buy', who: 'allies' }, if: [{ t: 'memberOf', bond: ['kz'] }], do: [{ t: 'nextFunds', value: { n: 1 } }], limit: { perRound: 2 } },
+      { id: 'tier', when: { t: 'buy', who: 'allies' }, if: [{ t: 'memberOf', bond: ['core1'] }], do: [{ t: 'layers', which: 'pick', bond: ['core1'], value: { n: 0, per: { what: 'subjectTier', add: 1 } }, needActive: 'no' }] },
+    ) });
+    const ctx = fakePrep(prepPlayer({ bonds: { core1: { active: true, tier: 1 }, maniShip: { active: true, tier: 1 } }, core: ['core1'] }), chess);
+    const buy = (id) => h.onBuy(ctx, { piece: { uid: id + Math.random(), id } });
+    // 中间买别的盟约的干员不算：第 3 名【维多利亚】干员时才获得装备
+    for (const id of ['vic_a', 'kz_a', 'kz_a', 'vic_a', 'kz_a', 'vic_a']) buy(id);
+    assert.equal(ctx.log.filter((x) => x[0] === 'item').length, 1);
+    assert.equal(ctx.log.filter((x) => x[0] === 'nextFunds').length, 2, '每回合至多 2 次');
+    // 已激活的【调和】干员算核心盟约：加等同于它等阶的层数
+    buy('mani_a');
+    assert.deepEqual(ctx.log.filter((x) => x[0] === 'layers'), [['layers', 'core1', 3, false]]);
+  }));
+
+test('战斗解释器：造成伤害时额外造成的伤害不再触发“造成伤害时”；被击倒时按触发者的等阶加层数', () =>
+  both(({ setup }) => {
+    const a = op({ r: 1, c: 1, tier: 5 });
+    const e = enemy();
+    const battle = setup(flatRules(BAND,
+      { when: { t: 'hitDealt', who: 'allies' }, do: [{ t: 'damage', who: 'target', dmg: 'arts', value: { n: 0.2 }, flat: 'atk' }] },
+      { when: { t: 'death', who: 'allies' }, do: [{ t: 'layers', which: 'pick', bond: ['yan'], value: { n: 0, per: { what: 'subjectTier', add: 1 } }, temp: 'no' }] },
+    ), { units: [a], enemies: [e] });
+    battle.emit('battleStart');
+    // 假战斗的 dealDamage 不发事件；这里模拟原版：额外的伤害也会发出 damaged
+    const deal = battle.dealDamage;
+    battle.dealDamage = (o) => {
+      deal(o);
+      battle.emit('damaged', { source: o.source, target: o.target, amount: o.amount });
+    };
+    battle.emit('damaged', { source: a, target: e, amount: 10 });
+    assert.equal(calls(battle.log, 'damage').length, 1, '只额外造成一次');
+    battle.emit('death', { unit: a });
+    assert.deepEqual(calls(battle.log, 'layers'), [['p1', 'yan', 5]]);
+  }));

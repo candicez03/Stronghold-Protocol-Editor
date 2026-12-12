@@ -2,9 +2,12 @@
 // x 为 { rule, ctx, piece, ev }（ctx 为原版 META 的上下文），k 为内核提供的接口（runtimePrep.js）。
 //
 // PREP_CONDITIONS：(c, x, k) → 是否满足
+// PREP_FILTERS：其中决定“这次算不算触发”的条件（“每购买3名【维多利亚】干员”只数这个盟约的干员），在计“每 N 次”之前判断
 // PREP_WHO：(piece, x, k) → 棋子是否符合对象（vocab.js 的 WHO 中能在备战中判断的）
 // PREP_PER：(x, k, per) → 数值“每有…”的数量（vocab.js 的 VALUE_PER；per.bond 为只数的盟约）
 // PREP_LAYER_BONDS：(a, x, k) → 动作“加层数”的盟约（vocab.js 的 LAYER_BONDS）
+
+export const PREP_FILTERS = { memberOf: true };
 
 export const PREP_CONDITIONS = {
   tier(c, x, k) {
@@ -18,6 +21,16 @@ export const PREP_CONDITIONS = {
   },
   active(c, x, k) {
     return !!k.bondInfo(x.ctx, k.bondOf(c.bond, x.rule)).active;
+  },
+  // 本次的棋子属于其中任意一个盟约（与原版相同，已激活的【调和】干员算核心盟约）
+  memberOf(c, x, k) {
+    const p = x.piece;
+    if (!p) return false;
+    const own = k.bondsOfPiece(x.ctx, p);
+    return [].concat(c.bond).some((b0) => {
+      const b = k.bondOf(b0, x.rule);
+      return !!b && (own.indexOf(b) >= 0 || (own.indexOf('maniShip') >= 0 && k.isCore(x.ctx, b) && k.bondInfo(x.ctx, 'maniShip').active));
+    });
   },
   activeBonds(c, x, k) {
     return k.activeBonds(x.ctx).length >= c.n;
@@ -124,6 +137,10 @@ export const PREP_PER = {
     const p = x.piece;
     if (!p || p.row == null) return 0;
     return k.chessOnly(x.ctx.board()).filter((q) => q.row === p.row).length;
+  },
+  // 本次的棋子（购买、获得、售出的干员）的等阶
+  subjectTier(x, k) {
+    return x.piece ? Number(k.rec(x.ctx, x.piece).tier) || 0 : 0;
   },
   boardSell(x, k) {
     let sum = 0;

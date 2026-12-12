@@ -7,6 +7,8 @@ export function cleanText(s) {
   return String(s ?? '')
     .replace(/<@[^>]*>|<\/>|<\$[^>]*>/g, '')
     .replace(/\([^()]*\{showtag_[^}]*\}[^()]*\)/g, '')
+    // 术语后面的解释（“弱点伤害（根据敌人的防御力与法术抗性变换伤害类型）”）
+    .replace(/弱点伤害（[^）]*）/g, '弱点伤害')
     .replace(/[ \u3000]+/g, '')
     .trim();
 }

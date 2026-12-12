@@ -605,6 +605,8 @@ test('官方策略加积木：选了这个策略才生效（战斗里法术抗�
   p = setBandAddon(p, band, { rules: [
     { id: 'res', when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'resFlat', value: { n: 17 }, dur: 'battle' }] },
     { id: 'lay', when: { t: 'roundStart' }, do: [{ t: 'layers', which: 'pick', bond: [layerBond], value: { n: 7 }, needActive: 'no' }] },
+    // 弱点伤害：原版的 damageCalculate 钩子里按敌人的防御力和法术抗性改伤害类型
+    { id: 'wk', when: { t: 'always' }, do: [{ t: 'weakness', who: 'allies', dur: 'battle' }] },
   ] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
@@ -622,12 +624,23 @@ const BAND = ${JSON.stringify(band)};
 test('策略的战斗效果', run, async () => {
   const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
   const res = {};
+  const types = {};
   for (const bandId of [BAND, null]) {
-    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bandId, enemies: [{ key: 'enemy_1007_slime', time: 5, count: 1 }] });
+    const h = makeBattle({ units: [{ chessId: ${JSON.stringify(member.chessId)}, row: 10, col: 5 }], bandId, enemies: [{ key: 'enemy_1007_slime', time: 0.2, count: 1 }] });
     h.run(1);
-    res[bandId ?? 'none'] = h.b.allyUnits.find((u) => u.kind === 'op').s.res;
+    const op = h.b.allyUnits.find((u) => u.kind === 'op');
+    res[bandId ?? 'none'] = op.s.res;
+    // 防御力很高、没有法术抗性的敌人：物理伤害改为法术伤害（在弱点伤害之后看最终的类型）
+    const e = h.b.aliveEnemies()[0];
+    let seen = null;
+    h.b.on('damageCalculate', ({ source, dmg }) => { if (source === op) seen = dmg.type; }, { priority: -20 });
+    e.s.def = 5000;
+    e.s.res = 0;
+    h.b.dealDamage({ source: op, target: e, amount: 100, type: 'phys' });
+    types[bandId ?? 'none'] = seen;
   }
   assert.equal(Math.round(res[BAND] - res.none), 17, JSON.stringify(res));
+  assert.deepEqual(types, { [BAND]: 'arts', none: 'phys' }, '弱点伤害：' + JSON.stringify(types));
 });
 test('策略的备战效果', run, async () => {
   const { makeMatch } = await import('../../../test/match/harness.js');

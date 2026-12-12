@@ -297,16 +297,23 @@ export function condText(c, names = defaultNames) {
   return def ? fill(textOf(def, c), c, { ...defaultNames, ...names }, def.params) : '';
 }
 
+/** 增益类动作的持续时间（vocab.js 的 DURATIONS）：直到战斗结束时不写。 */
+function durText(a, N) {
+  if (a.dur === 'sec') return `，持续${valueText(a.sec, { names: N })}秒`;
+  return a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
+}
+
 /** 一个动作的白话。 */
 export function actionText(a, names = defaultNames) {
   const N = { ...defaultNames, ...names };
   switch (a.t) {
     case 'buff': {
       const s = STATS[a.stat];
-      const dur = a.dur === 'sec' ? `，持续${valueText(a.sec, { names: N })}秒` : a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
+      const dur = durText(a, N);
       const cap = a.max && (a.max.layer || a.max.per || plainValue(a.max)) ? `（至多${valueText(a.max, { pct: !!s.pct, names: N })}）` : '';
       return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
     }
+    case 'weakness': return `${whoText(a, N)}造成的物理和法术伤害变为弱点伤害${durText(a, N)}`;
     case 'status': {
       const strength = plainValue(a.value) ? `（${pctText(plainValue(a.value))}）` : '';
       return `使${whoText(a, N)}${STATUSES[a.status]}${strength}${valueText(a.sec, { names: N })}秒`;
@@ -460,7 +467,7 @@ export function checkRule(rule, ctx) {
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');
     if (def.only && rule.when.t !== def.only.after) warnings.push(`“${def.only.name}”只在“${triggerText({ t: def.only.after })}”有效。`);
-    if (a.t === 'buff' && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
+    if ((a.t === 'buff' || a.t === 'weakness') && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
   }
   if (ctx.diy && side === 'prep' && ctx.attach === 'trait' && ['prepStart', 'prepEnd'].includes(rule.when.t)) warnings.push('自选干员不能沿用官方特质，这条效果由编辑器的脚本实现。');
   return { problems: [...new Set(problems)], warnings: [...new Set(warnings)], side };

@@ -40,6 +40,44 @@ export const BATTLE_ACTIONS = {
     if (a.mode === 'add') dmg.mul = (Number(dmg.mul) || 1) * (1 + v);
     else if (a.mode === 'atk') { if (v > 0) dmg.amount *= v; } else if (v > 0) dmg.mul = (Number(dmg.mul) || 1) * v;
   },
+  // 弱点伤害（与原版特质“混乱”相同）：带标记的我方单位对敌人造成物理或法术伤害时，按敌人的防御力和法术抗性改为伤害更高的一种，相同时不变。
+  // 标记是一个没有属性的增益（持续时间、常驻效果补给新上场的单位、移除都与增益相同）。
+  // 第一次用到时注册原版的 damageCalculate 钩子，优先级 -10：在攻击力倍数之后判断（与原版相同）。
+  weakness(a, ctx, k) {
+    const PREFIX = 'sp-editor:weak:';
+    const { rule, subject } = ctx;
+    const key = PREFIX + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
+    const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;
+    for (const u of k.actTargets(a, ctx)) {
+      k.addMods(u, key, {}, { stack: false, duration, persist: a.dur === 'battle' });
+      if (a.dur === 'skill' && subject) k.untilSkillEnd(subject, u, key);
+      if (a.dur === 'death') k.untilDeath(u, key);
+    }
+    if (k.state.weakness) return;
+    k.state.weakness = true;
+    const num = (x) => Number(x) || 0;
+    const clamp01 = (x) => Math.max(0, Math.min(1, x));
+    const marked = (u) => Array.isArray(u.buffs) && u.buffs.some((b) => b && typeof b.key === 'string' && b.key.indexOf(PREFIX) === 0);
+    // 原版的减免公式：物理减去防御力，法术先加上目标的法术受击加成再按法术抗性减免，都至少保留 5%；无视防御、法抗计入来源和这次伤害的
+    function mitigated(type, amount, ts, ss, dmg) {
+      const ign = (f) => num(dmg[f]) + (ss ? num(ss[f]) : 0);
+      if (type === 'phys') {
+        const eff = Math.max(0, num(ts.def) - ign('defIgnoreFlat')) * (1 - clamp01(ign('defIgnorePct')));
+        return Math.max(amount - eff, 0.05 * amount);
+      }
+      const input = amount + num(ts.artsAttackAddition);
+      const eff = Math.max(0, num(ts.res) - ign('resIgnoreFlat')) * (1 - clamp01(ign('resIgnorePct')));
+      return Math.max(input * (1 - Math.min(100, eff) / 100), 0.05 * input);
+    }
+    k.battle.on('damageCalculate', (d) => {
+      const src = d && d.source, t = d && d.target, dmg = d && d.dmg;
+      if (!src || src.side !== 'ally' || !t || t.side !== 'enemy' || !t.s || !dmg || (dmg.type !== 'phys' && dmg.type !== 'arts') || !marked(src)) return;
+      const ph = mitigated('phys', num(dmg.amount), t.s, src.s, dmg);
+      const ar = mitigated('arts', num(dmg.amount), t.s, src.s, dmg);
+      if (ar > ph + 1e-9) dmg.type = 'arts';
+      else if (ph > ar + 1e-9) dmg.type = 'phys';
+    }, { priority: -10 });
+  },
   status(a, ctx, k) {
     const sec = k.value(a.sec, ctx);
     const v = k.value(a.value, ctx);

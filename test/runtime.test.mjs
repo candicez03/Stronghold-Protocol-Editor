@@ -181,7 +181,7 @@ test('战斗解释器：本盟约的档位条件；核心盟约时变形者（ma
 
 test('战斗解释器：对象（本干员、周围、身前身后、攻击范围内、周围的敌人、整备区、地面、远程、精锐、携带装备）', () =>
   both(({ install, setup }) => {
-    const whos = ['self', 'around4', 'around8', 'front', 'behind', 'enemiesInRange', 'enemiesAround', 'bench', 'ground', 'ranged', 'elite', 'equipped', 'allies'];
+    const whos = ['self', 'around4', 'around8', 'front', 'behind', 'enemiesInRange', 'enemiesAround', 'bench', 'ground', 'ranged', 'elite', 'equipped', 'allies', 'enemiesAround12'];
     const rules = flatRules(BAND, ...whos.map((who, i) => ({ id: who, when: { t: 'deploy', who: 'allies' }, do: [{ t: 'heal', who, value: { n: (i + 1) / 100 } }] })));
     const s = op({ id: 's', r: 1, c: 1, range: [1 * 21 + 5] });
     const f = op({ id: 'f', r: 1, c: 2, position: 'RANGED' });
@@ -190,13 +190,15 @@ test('战斗解释器：对象（本干员、周围、身前身后、攻击范�
     const dead = op({ id: 'dead', alive: false });
     const e1 = enemy({ id: 'e1', x: 5, y: 1 });
     const e2 = enemy({ id: 'e2', x: 7, y: 3 });
-    const battle = setup(rules, { units: [s, f, d, bk, dead], enemies: [e1, e2] });
+    // 上下左右两格以内
+    const e3 = enemy({ id: 'e3', x: 3, y: 1 });
+    const battle = setup(rules, { units: [s, f, d, bk, dead], enemies: [e1, e2, e3] });
     battle.emit('deploy', { unit: s, initial: true });
     const by = {};
     for (const [id, amount] of calls(battle.log, 'heal')) (by[whos[Math.round(amount) - 1]] ??= []).push(id);
     assert.deepEqual(by, {
-      self: ['s'], around4: ['f', 'bk'], around8: ['f', 'd', 'bk'], front: ['f'], behind: ['bk'], enemiesInRange: ['e1'], enemiesAround: ['e1', 'e2'],
-      bench: ['dead'], ground: ['s', 'd', 'bk'], ranged: ['f'], elite: ['d'], equipped: ['bk'], allies: ['s', 'f', 'd', 'bk'],
+      self: ['s'], around4: ['f', 'bk'], around8: ['f', 'd', 'bk'], front: ['f'], behind: ['bk'], enemiesInRange: ['e1'], enemiesAround: ['e1', 'e2', 'e3'],
+      bench: ['dead'], ground: ['s', 'd', 'bk'], ranged: ['f'], elite: ['d'], equipped: ['bk'], allies: ['s', 'f', 'd', 'bk'], enemiesAround12: ['e3'],
     });
   }));
 

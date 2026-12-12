@@ -94,6 +94,7 @@ export const WHO = Object.freeze({
   enemies: { label: '所有敌人', side: 'battle', subject: 'enemy' },
   enemiesInRange: { label: '攻击范围内的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   enemiesAround: { label: '周围的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员周围8格；作为动作的对象时看目标或触发者周围' },
+  enemiesAround12: { label: '周围12格的敌人', side: 'battle', subject: 'enemy', hint: '上下左右两格以内（共12格）。作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   unitsInRange: { label: '攻击范围内的敌人和干员', side: 'battle', subject: 'both', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   unitsAround8: { label: '周围8格的敌人和干员', side: 'battle', subject: 'both', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   summons: { label: '召唤物', side: 'battle', subject: 'ally', param: 'token' },

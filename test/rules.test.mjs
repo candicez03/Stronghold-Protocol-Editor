@@ -338,7 +338,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
-  assert.equal(parseLine('<战斗中>周围12格每有一名敌人被击倒自身回复3点技力', ctx), null);
+  assert.equal(parseLine('<战斗中>每当范围内1名敌人进入冻结时，回复数次1.5%最大生命值', ctx), null);
   assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
   // 盟约：在场N名 → 档位；每叠加 / 达到N层
   const bctx = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '测试盟约', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
@@ -875,6 +875,20 @@ test('特质的几种写法：售出时下回合额外获得资金、此特质�
   assert.deepEqual(sleep.when.status, ['sleep', 'stun']);
   const far = parseLine('<战斗中>自身每消耗7发子弹，使已激活的【拉特兰】层数+7、【远见】层数+3（【远见】每场战斗至多21层）', ctx);
   assert.deepEqual(far.map((r) => [r.do[0].bond, r.do[0].cap, r.limit]), [[['lat'], 0, { every: 7 }], [['far'], 21, { every: 7 }]]);
+});
+
+test('特质的属性写法：基础攻击力和基础生命值、部署后N秒内、周围12格的敌人被击倒', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => (n === '卡西米尔' ? 'kaz' : null) };
+  const kaz = parseLine('<战斗中>【卡西米尔】每叠加5层，本干员部署后100秒内基础攻击力+10、基础生命上限+50', ctx);
+  assert.deepEqual(kaz[0].when, { t: 'always' });
+  assert.deepEqual(kaz[0].do.map((b) => [b.stat, b.value.layer.add, b.value.layer.every, b.dur, b.sec]), [
+    ['atkFlat', 10, 5, 'sec', { n: 100 }],
+    ['hpFlat', 50, 5, 'sec', { n: 100 }],
+  ]);
+  const [near] = parseLine('<战斗中>周围12格每有一名敌人被击倒自身回复3点技力', ctx);
+  assert.deepEqual([near.when, near.do], [{ t: 'death', who: 'enemiesAround12', swap: 'no' }, [{ t: 'sp', who: 'self', value: { n: 3 } }]]);
+  assert.equal(ruleText(near), '周围12格的敌人被击倒时，为本干员回复3点技力');
 });
 
 test('触发其他干员的特质：“触发身前一格 / 两格的其他干员的“获得时”“休整期结束时”类效果”', async () => {

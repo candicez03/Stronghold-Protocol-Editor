@@ -186,6 +186,15 @@ export const BATTLE_WHO = {
       return e.side === 'enemy' ? k.anchors(ctx).find((o) => k.tileDist(o, e, 8) <= 1) || null : null;
     },
   },
+  // 上下左右两格以内（共12格）
+  enemiesAround12: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => k.battle.aliveEnemies().filter((e) => k.tileDist(s, e, 4) <= 2));
+    },
+    anchor(e, ctx, k) {
+      return e.side === 'enemy' ? k.anchors(ctx).find((o) => k.tileDist(o, e, 4) <= 2) || null : null;
+    },
+  },
   // 敌人和我方干员（“范围内有敌人或干员进入沉睡时”）：我方的只算干员，不算召唤物
   unitsInRange: {
     pick(ctx, k) {

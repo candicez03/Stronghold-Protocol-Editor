@@ -84,9 +84,25 @@ export function prepHandler(RULES) {
       if (id && ctx.grantChess(id)) return;
     }
   }
-  /** 棋子的售出价格（效果改过的价格优先）。 */
+  /**
+   * 永久记下的数值（“从此以后”的购买价格、记在棋子上的售出价格），没有记过时为 null。
+   * 原版的计数只能存数字，另用一个计数记“记过”。
+   */
+  function kept(ctx, key) {
+    return ctx.counter(PREFIX + 'has:' + key) ? Number(ctx.counter(PREFIX + 'keep:' + key)) || 0 : null;
+  }
+  function keep(ctx, key, n) {
+    ctx.setCounter(PREFIX + 'keep:' + key, n);
+    ctx.setCounter(PREFIX + 'has:' + key, 1);
+  }
+  function keepSell(ctx, uid, n) {
+    keep(ctx, 'sell:' + uid, n);
+  }
+  /** 棋子的售出价格：记在这枚棋子上的优先，其次为原版效果改过的，再次为数据表中的。 */
   function sellOf(ctx, piece) {
     if (!piece) return 0;
+    const own = piece.uid != null ? kept(ctx, 'sell:' + piece.uid) : null;
+    if (own != null) return own;
     if (ctx.sellPrice && piece.uid != null) return Number(ctx.sellPrice(piece.uid)) || 0;
     return Number(rec(ctx, piece).sellPrice) || 0;
   }
@@ -206,8 +222,6 @@ export function prepHandler(RULES) {
   }
   function dispatch(hook, ctx, ev) {
     for (const rule of rules) {
-      const only = H.actHook[rule.act.t];
-      if (only && only !== hook) continue;
       const T = H.trig[rule.when.t];
       if (!T || T.hook !== hook || !ownerOn(rule, ctx)) continue;
       if (T.skip && T.skip(ev)) continue;
@@ -218,29 +232,66 @@ export function prepHandler(RULES) {
 
   /** 处理器使用的接口 */
   const k = {
-    H, PREFIX, rec, charOf, bondsOfPiece, ahead, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
+    H, PREFIX, rec, charOf, kept, keep, keepSell, bondsOfPiece, ahead, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
   };
 
-  // ---- 注册钩子：只注册用到的 ----
+  /**
+   * 计算购买价格（原版 onPrice，只读：不改计数、不随机）。先“改为”再“加减”，与原版相同（先定价格，其他再加减）。
+   * “调度中心计算购买价格时”的效果按当时的条件；其他时机的效果用之前永久记下的数值。
+   */
+  function pricing(ctx, ev, list) {
+    if (!ev || ev.kind !== 'chess') return;
+    const piece = { id: ev.id };
+    for (const set of [true, false]) {
+      for (const rule of list) {
+        if ((rule.act.set === 'set') !== set) continue;
+        const x = { rule, ctx, piece, ev, pricing: null };
+        if (!matchesWho(rule.act.who, piece, x)) continue;
+        if (H.trig[rule.when.t] && H.trig[rule.when.t].own) {
+          // “第一次”和“概率”会改计数、用随机数，这里不判断（检查时会报问题）
+          if (!ownerOn(rule, ctx) || !rule.if.every((c) => c.t === 'first' || c.t === 'chance' || condOk(c, x))) continue;
+          x.pricing = { live: true };
+        } else {
+          const n = kept(ctx, 'price:' + rule.id);
+          if (n == null) continue;
+          x.pricing = { n };
+        }
+        H.act.price(rule.act, x, k);
+      }
+    }
+  }
+
+  // ---- 注册钩子：只注册用到的；同一个钩子有几件事时依次运行 ----
   const handler = {};
+  function on(hook, fn) {
+    const prev = handler[hook];
+    handler[hook] = prev ? (ctx, ev) => { prev(ctx, ev); fn(ctx, ev); } : fn;
+  }
+  if (rules.some((r) => r.act.t === 'sellPrice' && r.when.t !== 'sold')) {
+    // 售出时换上记在这枚棋子上的售出价格（在“售出时”的效果之前）
+    on('onSold', (ctx, ev) => {
+      const p = ev && ev.piece;
+      const n = p && p.uid != null ? kept(ctx, 'sell:' + p.uid) : null;
+      if (n != null) ev.gain = n;
+    });
+    // 合成精锐：保留被合成的棋子中最高的售出价格，高于精锐本身的价格时才换（与原版的 carrySellPrice 相同）
+    on('onMerge', (ctx, ev) => {
+      if (!ev || ev.kind !== 'chess' || !ev.piece || ev.piece.uid == null) return;
+      let best = null;
+      for (const uid of ev.consumed || []) {
+        const n = kept(ctx, 'sell:' + uid);
+        if (n != null && (best == null || n > best)) best = n;
+      }
+      if (best != null && best > sellOf(ctx, ev.piece)) keepSell(ctx, ev.piece.uid, best);
+    });
+  }
+  const hooks = {};
   for (const r of rules) {
     const T = H.trig[r.when.t];
-    if (T) handler[T.hook] = (ctx, ev) => dispatch(T.hook, ctx, ev);
+    if (T && !T.own) hooks[T.hook] = true;
   }
-  if (rules.some((r) => H.actHook[r.act.t] === 'onSold')) handler.onSold = (ctx, ev) => dispatch('onSold', ctx, ev);
-  // 购买价格：只读，不修改计数（onPrice 必须为纯函数），因此跳过“第一次”和“概率”条件
-  const priceRules = rules.filter((r) => H.actHook[r.act.t] === 'onPrice');
-  if (priceRules.length) {
-    handler.onPrice = (ctx, ev) => {
-      if (!ev || ev.kind !== 'chess') return;
-      const piece = { id: ev.id };
-      for (const rule of priceRules) {
-        const x = { rule, ctx, piece, ev };
-        if (!ownerOn(rule, ctx) || !matchesWho(rule.act.who, piece, x)) continue;
-        if (!rule.if.every((c) => c.t === 'first' || c.t === 'chance' || condOk(c, x))) continue;
-        H.act[rule.act.t](rule.act, x, k);
-      }
-    };
-  }
+  for (const hook in hooks) on(hook, (ctx, ev) => dispatch(hook, ctx, ev));
+  const priceRules = rules.filter((r) => r.act.t === 'price');
+  if (priceRules.length) on('onPrice', (ctx, ev) => pricing(ctx, ev, priceRules));
   return handler;
 }

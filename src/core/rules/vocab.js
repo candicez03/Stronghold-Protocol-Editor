@@ -121,6 +121,7 @@ export const ENEMY_KINDS = Object.freeze({ seamonster: '海怪', drone: '无人�
  * who：需要选择触发者（默认值）。subjects：能选哪些触发者，对应 WHO 的 subject：'ally'（默认）、'enemy'、'both'
  *   或其中几个（数组）；'any' 为所有能当触发者的对象。run：见文件开头。
  * every：效果的次数限制设为“每 N 次生效一次”（limit.every）时的读法，{every} 为 N；没有时在说明后面注明“每N次生效1次”。
+ * acts：后面只能接这几种动作（检查时报问题）。pure：运行时不能改计数、不能随机（原版 onPrice），条件“第一次”“概率”不能用。
  */
 export const TRIGGERS = Object.freeze({
   // 战斗
@@ -163,6 +164,10 @@ export const TRIGGERS = Object.freeze({
   place: { cat: 'ops', side: 'prep', text: '把{who}放上场时', who: 'self', run: ['dsl'], hint: '休整期里从手里放到棋盘上' },
   refresh: { cat: 'shop', side: 'prep', text: '刷新调度中心时', every: '每刷新{every}次调度中心时', run: ['dsl', 'script'] },
   levelUp: { cat: 'shop', side: 'prep', text: '调度中心升级时', run: ['dsl', 'script'] },
+  pricing: {
+    cat: 'shop', side: 'prep', text: '调度中心计算购买价格时', run: ['script'], acts: ['price'], pure: true,
+    hint: '每次显示和购买时都会重新计算，条件按当时的情况判断。只能接“购买价格”；不能用“第一次”和“概率”',
+  },
   merge: { cat: 'ops', side: 'prep', text: '合成精锐时', every: '每合成{every}次精锐时', run: ['dsl', 'script'] },
   spend: { cat: 'shop', side: 'prep', text: '每花费{n}资金时', params: { n: { type: 'int', min: 1, max: 999, def: 20 } }, run: ['script'] },
   battleEnd: { cat: 'round', side: 'prep', text: '战斗结束时', run: ['dsl', 'script'] },
@@ -190,7 +195,7 @@ export const CONDITIONS = Object.freeze({
   active: { cat: 'bond', text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
   memberOf: {
     cat: 'bond', text: '这名干员属于{bond}', side: 'prep', run: ['script'], params: { bond: { type: 'bond', def: 'this', many: true } },
-    hint: '购买、获得、售出、合成的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
+    hint: '购买、获得、售出、合成或计算价格的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
   },
   activeBonds: {
     cat: 'bond', text: '已激活的盟约{cmp}{n}种', side: 'both', run: ['script'],
@@ -382,8 +387,16 @@ export const ACTIONS = Object.freeze({
   },
   freeRefresh: { cat: 'shop', side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
   specialRefresh: { cat: 'shop', side: 'prep', text: '下次刷新优先出现{bond}干员', run: ['official'], params: { bond: { type: 'bond', def: '' } } },
-  price: { cat: 'shop', side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'], params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
-  sellPrice: { cat: 'shop', side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'], params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
+  price: {
+    cat: 'shop', side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'],
+    hint: '接在“调度中心计算购买价格时”后面：条件成立时有效。接在其他时机后面：从那时起永久生效，每触发一次再加减一次',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } },
+  },
+  sellPrice: {
+    cat: 'shop', side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'],
+    hint: '接在“售出时”后面：只改这一次。接在其他时机后面：记在这枚棋子上，“至多”为售出价格的上限；合成精锐时保留其中最高的价格',
+    params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } },
+  },
   deployCap: { cat: 'shop', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },

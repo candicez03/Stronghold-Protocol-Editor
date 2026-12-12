@@ -503,6 +503,8 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
       { id: 'sell', tier: 1, when: { t: 'prepEnd' }, do: [{ t: 'funds', value: { n: 0, per: { add: 1, what: 'boardSell' } } }] },
       // 积木存的是干员 id，原版发放要棋子 id
       { id: 'ch', tier: 1, when: { t: 'levelUp' }, do: [{ t: 'chess', chess: member.charId }] },
+      // 其他时机下的购买价格：首次达到 5 层后永久 -1（原版的 onPrice 读计数）
+      { id: 'px', tier: 1, when: { t: 'layersReach', bond: 'this', n: 5 }, do: [{ t: 'price', who: 'members', value: { n: -1 } }] },
     ],
   });
   // 该干员的特质也用积木编写：造成伤害时使目标减速（与盟约无关，盟约未激活时也生效）
@@ -511,7 +513,9 @@ test('积木写的效果走通用解释器：战斗（攻击力、寒冷、部�
   p = setTrait(p, member.charId, { rules: [
     { id: 't1', when: { t: 'hitDealt', who: 'self' }, do: [{ t: 'status', who: 'target', status: 'slow', sec: { n: 1 }, value: { n: 0.2 } }] },
     { id: 't2', when: { t: 'always' }, do: [{ t: 'buff', who: 'self', stat: 'hpFlat', value: { n: 0, layer: { add: 10, every: 3, bond: ['bond_x_sp_editor_rules_b1', otherBond] } } }] },
+    { id: 't3', when: { t: 'pricing' }, do: [{ t: 'price', who: 'self', value: { n: 1 } }] },
   ] });
+  const outsider = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible && r.charId !== member.charId);
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
   assert.equal(built.manifest.class, 'script');
@@ -569,7 +573,11 @@ test('积木的备战效果', run, async () => {
     const l0 = ps.bondsView()[${JSON.stringify(bondId)}].layers;
     const piece = [...ps.board.values()].find(Boolean);
     const f1 = ps.funds;
+    const price = (id) => ps.priceOf({ kind: 'chess', id, basePrice: 3 });
+    const gap0 = price(${JSON.stringify(member.chessId)}) - price(${JSON.stringify(outsider.chessId)});
     h.m.dispatch(ps, 'onPrepEnd', { round: 2 });
+    const gap1 = price(${JSON.stringify(member.chessId)}) - price(${JSON.stringify(outsider.chessId)});
+    assert.deepEqual([gap0, gap1], [1, 0], '计算购买价格时 +1；首次达到 5 层后永久 -1');
     assert.equal(ps.bondsView()[${JSON.stringify(bondId)}].layers - l0, 6, '休整期结束时 +4 层，新盟约不是核心盟约，附加盟约再 +2');
     assert.equal(ps.funds - f1, ps.sellPriceOf(piece), '场上所有干员的售出价格每 1 资金 +1 资金');
     assert.ok(ps.sellPriceOf(piece) > 0);

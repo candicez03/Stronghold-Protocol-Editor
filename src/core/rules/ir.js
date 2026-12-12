@@ -107,8 +107,27 @@ export const LEGACY = Object.freeze({
       return { ...a, t: 'layers', which: 'pick', bond: list };
     },
   },
+  // 整条效果的旧写法（依次检查，返回 null 表示不适用）
+  rule: [
+    // 2026-12 以前，购买价格和售出价格不看时机，从说明文字读出时接在“获得本干员时”。
+    // 现在价格接在其他时机后面表示“从那时起永久生效”，因此换成原来的意思：“调度中心计算购买价格时”“售出本干员时”。
+    (r) => {
+      const steps = Array.isArray(r.do) ? r.do : [];
+      if (r.when?.t !== 'gain' || (r.when.who ?? 'self') !== 'self' || !steps.length) return null;
+      if (steps.every((s) => s?.t === 'price')) return { ...r, when: { t: 'pricing' } };
+      if (steps.every((s) => s?.t === 'sellPrice')) return { ...r, when: { t: 'sold', who: 'self' } };
+      return null;
+    },
+  ],
 });
 const upgrade = (kind, x) => (x && LEGACY[kind][x.t] ? LEGACY[kind][x.t](x) : x);
+const upgradeRule = (r) => {
+  for (const f of LEGACY.rule) {
+    const out = r && f(r);
+    if (out) return out;
+  }
+  return r;
+};
 
 /**
  * 对象的附加参数：动作的对象为“召唤物”时的具体种类（token），战斗中按盟约筛选（whoBond，见 WHO 的 byBond）。
@@ -147,7 +166,8 @@ export const LOOSE = 'none';
 export const isLoose = (r) => r?.when?.t === LOOSE;
 
 /** 规整一条效果。无法识别的触发返回 null。 */
-export function normalizeRule(r, i = 0) {
+export function normalizeRule(r0, i = 0) {
+  const r = upgradeRule(r0);
   const loose = isLoose(r);
   const tdef = loose ? {} : TRIGGERS[r?.when?.t];
   if (!tdef) return null;
@@ -307,8 +327,8 @@ function durText(a, N) {
   return a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
 }
 
-/** 一个动作的白话。 */
-export function actionText(a, names = defaultNames) {
+/** 一个动作的白话。when 为所在效果的触发（有的动作按触发换说法，例如其他时机下的购买价格为“永久”）。 */
+export function actionText(a, names = defaultNames, when = null) {
   const N = { ...defaultNames, ...names };
   switch (a.t) {
     case 'buff': {
@@ -344,7 +364,12 @@ export function actionText(a, names = defaultNames) {
       const amount = /^[\d.]/.test(vt) ? `${temp}层数+${vt}` : vt.startsWith('等同于') ? `叠加${vt}的${temp}层数` : `${temp}层数：${vt}`;
       return `使${a.needActive !== 'no' && !already ? '已激活的' : ''}${which}${amount}${active}${cap}`;
     }
-    case 'price': return `${whoText(a, N)}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
+    case 'price': {
+      const keep = when && when.t !== 'pricing' ? '永久' : '';
+      // 调度中心里的干员还不是“我方”的
+      const who = a.who === 'allies' ? '所有干员' : whoText(a, N);
+      return `${who}的购买价格${keep}${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
+    }
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'item': return a.source === 'random'
       ? `获得${valueText(a.count, { names: N })}件随机装备（${ACTIONS.item.params.tier.options[a.tier] ?? ACTIONS.item.params.tier.options.shop}）`
@@ -391,7 +416,7 @@ export function ruleText(rule, names = defaultNames) {
   const walk = (list, prefix) => {
     for (const s of list) {
       if (s.t === 'if') walk(s.do, `${prefix}如果${condText(s.cond, N)}，`);
-      else steps.push(prefix + actionText(s, N));
+      else steps.push(prefix + actionText(s, N, rule.when));
     }
   };
   walk(rule.do, '');
@@ -436,8 +461,11 @@ export function checkRule(rule, ctx) {
   if (rule.when.t === 'gain' || rule.when.t === 'sold') {
     if (ctx.attach !== 'trait' && rule.when.who === 'self') problems.push(`“${triggerText(rule.when)}”中的“本干员”只能用于干员特质，盟约和策略请改为“本盟约干员”或“所有我方干员”。`);
   }
+  // 只能接某几种动作、只读的触发（“调度中心计算购买价格时”）
+  if (tdef.acts) for (const f of flat) if (!tdef.acts.includes(f.act.t)) problems.push(`“${triggerText(rule.when)}”后面不能接“${actionText(f.act)}”。`);
   for (const c of [...rule.if, ...flat.flatMap((f) => f.if)]) {
     const def = CONDITIONS[c.t];
+    if (tdef.pure && (c.t === 'first' || c.t === 'chance')) problems.push(`“${triggerText(rule.when)}”不能判断“${condText(c)}”：计算价格时不能计次数，也不能随机。`);
     if (def.side !== 'both' && def.side !== side) problems.push(`条件“${condText(c)}”用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
     if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
     optionSides(def, c, side, problems);

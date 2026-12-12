@@ -56,6 +56,7 @@ export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
   { re: re('^若同一行(?:有至少|至少有|有){N}名干员，'), apply: (m, st) => st.conds.push({ t: 'sameRow', n: int(m[1]) }) },
+  { re: re('^若已激活的盟约(只有|至少){N}种，'), apply: (m, st) => st.conds.push({ t: 'activeBonds', cmp: m[1] === '只有' ? 'only' : 'least', n: int(m[2]) }) },
   { re: /^若当前为(奇|偶)数回合，/, apply: (m, st) => st.conds.push({ t: 'round', mode: m[1] === '奇' ? 'odd' : 'even' }) },
   { re: /^场上每有一名携带装备的干员，/, apply: (m, st) => (st.per = { what: 'equipped' }) },
   { re: re('^本回合每(?:刷新过|进行过){N}次(?:刷新)?，'), apply: (m, st) => (st.per = { what: 'roundRefresh', every: int(m[1]) }) },
@@ -268,6 +269,16 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // “第8回合开始时，若仅激活了1个盟约，使其增加36层；否则使所有已激活盟约增加12层”：按已激活的盟约数分成两句
+    re: /^(.*?)若仅激活了1个盟约，使其增加(\d+)层；否则使所有已激活盟约增加(\d+)层$/,
+    to: (m) => `${m[1]}若已激活的盟约只有1种，所有已激活的盟约层数+${m[2]}；${m[1]}若已激活的盟约至少2种，所有已激活的盟约层数+${m[3]}`,
+  },
+  {
+    // “<阿戈尔>干员被击倒时，提供等同于该干员等阶的<阿戈尔>盟约层数”
+    re: /^(.+?)，提供等同于该干员等阶的((?:【[^】]+】)+)盟约层数$/,
+    to: (m) => `${m[1]}，使已激活的${m[2]}盟约叠加等同于该干员等阶的层数`,
+  },
   {
     // “在第4、7、10回合进入休整期时…”：每个回合各一句
     re: /^(.*?第)(\d+(?:、\d+)+)(回合.+)$/,

@@ -192,7 +192,10 @@ export const CONDITIONS = Object.freeze({
     cat: 'bond', text: '这名干员属于{bond}', side: 'prep', run: ['script'], params: { bond: { type: 'bond', def: 'this', many: true } },
     hint: '购买、获得、售出、合成的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
   },
-  activeBonds: { cat: 'bond', text: '已激活的盟约至少{n}种', params: { n: { type: 'int', min: 1, max: 20, def: 3 } }, side: 'both', run: ['script'] },
+  activeBonds: {
+    cat: 'bond', text: '已激活的盟约{cmp}{n}种', side: 'both', run: ['script'],
+    params: { cmp: { type: 'enum', options: { least: '至少', only: '只有' }, def: 'least' }, n: { type: 'int', min: 1, max: 20, def: 3 } },
+  },
   round: {
     cat: 'round', side: 'prep', run: ['dsl', 'script'], hint: '“第几回合”可以走原版 DSL；另外两种由备战解释器判断',
     text: { by: 'mode', at: '第{n}回合', from: '第{n}回合起', every: '每{n}个回合（从第{from}回合起）', odd: '当前为奇数回合', even: '当前为偶数回合' },
@@ -420,5 +423,5 @@ export const VALUE_PER = Object.freeze({
   bench: { label: '整备区的干员', text: (k) => `整备区每有${k}名干员` },
   row: { label: '同一行的干员', text: (k) => `同一行每有${k}名干员` },
   boardSell: { label: '场上所有干员的售出价格', text: (k) => `场上所有干员的售出价格每有${k}资金` },
-  subjectTier: { label: '触发者的等阶', text: (k) => `触发者每${k}阶`, same: '等同于触发者的等阶' },
+  subjectTier: { label: '触发者的等阶', text: (k) => `触发者每${k}阶`, same: '等同于触发者等阶' },
 });

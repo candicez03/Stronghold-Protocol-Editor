@@ -149,6 +149,8 @@ test('战斗解释器：条件（层数、已激活、几种盟约、概率、�
       { t: 'blocking', who: 'allies' },
       { t: 'onBoard', who: 'allies', n: 2 },
       { t: 'onlyOne', who: 'allies' },
+      { t: 'activeBonds', cmp: 'only', n: 1 },
+      { t: 'activeBonds', cmp: 'only', n: 2 },
     ];
     const rules = flatRules(BAND, ...conds.map((c, i) => rule(i + 1, c)), rule(99, { t: 'first', per: 'battle' }, 'attack'));
     const a = op({ hp: 40, items: ['i'] });
@@ -159,7 +161,7 @@ test('战斗解释器：条件（层数、已激活、几种盟约、概率、�
     battle.emit('battleStart');
     battle.emit('attack', { attacker: a, targets: [cold] });
     battle.emit('attack', { attacker: a, targets: [cold] });
-    assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [1, 4, 5, 7, 8, 9, 10, 11, 12, 99]);
+    assert.deepEqual(calls(battle.log, 'dp').map((x) => x[1]), [1, 4, 5, 7, 8, 9, 10, 11, 12, 14, 99]);
   }));
 
 test('战斗解释器：本盟约的档位条件；核心盟约时变形者（maniShip）也算成员', () =>
@@ -967,4 +969,18 @@ test('备战解释器：随机装备可以选不高于或等于调度中心等�
     const ctx = fakePrep(prepPlayer({ shopLevel: 4 }));
     h.onRoundStart(ctx, {});
     assert.deepEqual(ctx.log, [['item', 'item@4'], ['item', 'item=4']]);
+  }));
+
+test('备战解释器：已激活的盟约至少 / 只有几种', () =>
+  bothPrep(({ handler }) => {
+    const h = handler({ prep: flatRules(BAND,
+      { when: { t: 'roundStart' }, if: [{ t: 'activeBonds', cmp: 'only', n: 1 }], do: [{ t: 'funds', value: { n: 1 } }] },
+      { when: { t: 'roundStart' }, if: [{ t: 'activeBonds', cmp: 'least', n: 2 }], do: [{ t: 'funds', value: { n: 2 } }] },
+      { when: { t: 'roundStart' }, if: [{ t: 'activeBonds', n: 1 }], do: [{ t: 'funds', value: { n: 4 } }] },
+    ) });
+    const one = fakePrep(prepPlayer({ bonds: { yan: { active: true, tier: 1, layers: 3 } } }));
+    h.onRoundStart(one, {});
+    const two = fakePrep(prepPlayer({ bonds: { yan: { active: true, tier: 1, layers: 3 }, kj: { active: true, tier: 1, layers: 1 } } }));
+    h.onRoundStart(two, {});
+    assert.deepEqual([one.log, two.log], [[['funds', 1], ['funds', 4]], [['funds', 2], ['funds', 4]]]);
   }));

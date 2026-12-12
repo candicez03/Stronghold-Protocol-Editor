@@ -12,7 +12,8 @@ export const BATTLE_CONDITIONS = {
     return k.tierOf(ctx.ps, k.bondOf(c.bond, ctx)) > 0;
   },
   activeBonds(c, ctx, k) {
-    return k.perCount('activeBonds', ctx) >= c.n;
+    const n = k.perCount('activeBonds', ctx);
+    return c.cmp === 'only' ? n === c.n : n >= c.n;
   },
   chance(c, ctx, k) {
     return k.battle.rng() < k.value(c.p, ctx);

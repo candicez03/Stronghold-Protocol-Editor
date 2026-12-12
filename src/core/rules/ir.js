@@ -272,7 +272,7 @@ const bondName = (id, names) => (id === 'core' ? '核心盟约' : !id || id === 
 function fill(text, p, names, defs = {}) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
     const v = p[k];
-    if (defs[k]?.type === 'enum' && k !== 'per') return optionLabel(defs[k].options[v]);
+    if (defs[k]?.type === 'enum' && k !== 'per') return optionLabel(defs[k].options[v ?? defs[k].def]);
     switch (k) {
       case 'who': return whoText(p, names);
       case 'status': return [v].flat().map((x) => STATUSES[x] ?? x).join('或');
@@ -336,12 +336,13 @@ export function actionText(a, names = defaultNames) {
         : a.which === 'units' ? `${whoText(a, N)}各自的已激活盟约` : optionLabel(LAYER_BONDS[a.which]);
       const active = a.needActive === 'no' ? '（无需激活盟约）' : '';
       const already = ['top', 'allActive', 'random', 'ownActive', 'neighbors', 'frontAll', 'benchEach', 'core', 'extra', 'units'].includes(a.which);
-      const dir = '';
       const which = a.which === 'neighbors' ? `自身和${a.dir === 'behind' ? '身后' : '身前'}一格干员各自的已激活盟约` : which0;
       const vt = valueText(a.value, { names: N });
       const temp = a.temp === 'yes' ? '临时' : '';
       const cap = a.cap ? `（每场战斗至多${a.cap}层）` : '';
-      return `使${a.needActive !== 'no' && !already ? '已激活的' : ''}${which}${dir}${temp}层数${/^[\d.]/.test(vt) ? '+' + vt : '：' + vt}${active}${cap}`;
+      // “+3”“+【X】每有1层…”；“等同于触发者等阶”读作“叠加等同于…的层数”
+      const amount = /^[\d.]/.test(vt) ? `${temp}层数+${vt}` : vt.startsWith('等同于') ? `叠加${vt}的${temp}层数` : `${temp}层数：${vt}`;
+      return `使${a.needActive !== 'no' && !already ? '已激活的' : ''}${which}${amount}${active}${cap}`;
     }
     case 'price': return `${whoText(a, N)}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;

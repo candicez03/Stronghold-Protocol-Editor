@@ -380,7 +380,10 @@ export const ACTIONS = Object.freeze({
   deployCap: { cat: 'shop', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
-  triggerGain: { cat: 'ops', side: 'prep', text: '触发{who}的“获得时”特质', run: ['official', 'script'], params: { who: { type: 'who', def: 'front' } } },
+  triggerTrait: {
+    cat: 'ops', side: 'prep', text: '触发{dir}干员的“{kind}”特质', run: ['script'], hint: '按这种时机再运行一次那名干员的特质（原版的 triggerGarrisons）',
+    params: { dir: { type: 'enum', options: { front: '身前一格', behind: '身后一格', front2: '身前两格' }, def: 'front' }, kind: { type: 'enum', options: { gain: '获得时', prepEnd: '休整期结束时', prepStart: '进入休整期时' }, def: 'gain' } },
+  },
   // 只有照搬官方才能运行（编辑器能识别、能改数字，不能移到别处）
   official: { cat: 'other', side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },
 });

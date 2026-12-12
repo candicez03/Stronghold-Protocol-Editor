@@ -59,11 +59,14 @@ export const PREP_ACTIONS = {
     const p = x.piece;
     if (p && !k.isElite(x.ctx, p) && p.uid != null) x.ctx.promote(p.uid);
   },
-  triggerGain(a, x) {
-    const p = x.piece;
-    if (!p || p.row == null) return;
-    const other = x.ctx.pieceAt(p.row, p.col + (a.who === 'behind' ? -1 : 1));
-    if (other && other.kind !== 'item') x.ctx.triggerGarrisons(other.uid, 'SERVER_GAIN');
+  // 原版的 ctx.triggerGarrisons：按这种时机再运行一次那名干员的特质
+  triggerTrait(a, x, k) {
+    const EVENT = { gain: 'SERVER_GAIN', prepEnd: 'SERVER_PREP_FIN', prepStart: 'SERVER_PREP_START' };
+    const STEPS = { front: [1], behind: [-1], front2: [1, 2] };
+    for (const n of STEPS[a.dir] || []) {
+      const other = k.ahead(x.ctx, x.piece, n);
+      if (other) x.ctx.triggerGarrisons(other.uid, EVENT[a.kind]);
+    }
   },
 };
 

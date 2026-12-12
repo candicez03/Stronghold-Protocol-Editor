@@ -93,6 +93,17 @@ export function prepHandler(RULES) {
   function roundStats(ctx) {
     return ctx.roundStats ? ctx.roundStats() : {};
   }
+  /**
+   * 棋盘上的棋子 p 面朝方向 n 格处的棋子（n 为负数时为身后），没有时为 null。与原版的 frontPiece 相同：沿棋子的朝向 dir
+   * 走（原版 sim/dir.js 的 DIR_VEC，默认朝右）。
+   */
+  function ahead(ctx, p, n) {
+    if (!p || p.row == null || p.col == null) return null;
+    const VEC = { UP: [1, 0], RIGHT: [0, 1], DOWN: [-1, 0], LEFT: [0, -1] };
+    const v = VEC[p.dir] || VEC.RIGHT;
+    const q = ctx.pieceAt(p.row + v[0] * n, p.col + v[1] * n);
+    return q && q.kind !== 'item' ? q : null;
+  }
   /** 'this' → 本盟约（只有盟约的效果有本盟约）。 */
   function bondOf(b, rule) {
     return b === 'this' ? (rule.owner.kind === 'bond' ? rule.owner.bond : null) : b;
@@ -207,7 +218,7 @@ export function prepHandler(RULES) {
 
   /** 处理器使用的接口 */
   const k = {
-    H, PREFIX, rec, charOf, bondsOfPiece, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
+    H, PREFIX, rec, charOf, bondsOfPiece, ahead, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
   };
 
   // ---- 注册钩子：只注册用到的 ----

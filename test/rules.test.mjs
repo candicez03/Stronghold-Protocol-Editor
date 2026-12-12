@@ -876,3 +876,13 @@ test('特质的几种写法：售出时下回合额外获得资金、此特质�
   const far = parseLine('<战斗中>自身每消耗7发子弹，使已激活的【拉特兰】层数+7、【远见】层数+3（【远见】每场战斗至多21层）', ctx);
   assert.deepEqual(far.map((r) => [r.do[0].bond, r.do[0].cap, r.limit]), [[['lat'], 0, { every: 7 }], [['far'], 21, { every: 7 }]]);
 });
+
+test('触发其他干员的特质：“触发身前一格 / 两格的其他干员的“获得时”“休整期结束时”类效果”', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: () => null };
+  const [two] = parseLine('<进入休整期时>触发身前两格的其他干员的“获得时”类效果', ctx);
+  assert.deepEqual([two.when, two.do], [{ t: 'prepStart' }, [{ t: 'triggerTrait', dir: 'front2', kind: 'gain' }]]);
+  assert.equal(ruleText(two), '进入休整期时，触发身前两格干员的“获得时”特质');
+  const [fin] = parseLine('<进入休整期时>触发身前一格的其他干员的“休整期结束时”类效果', ctx);
+  assert.deepEqual(fin.do, [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd' }]);
+});

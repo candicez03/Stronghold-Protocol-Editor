@@ -179,9 +179,9 @@ export const PREP_LAYER_BONDS = {
     const p = x.piece;
     if (!p || p.row == null) return [];
     const act = k.activeBonds(x.ctx);
-    const other = x.ctx.pieceAt(p.row, p.col + (a.dir === 'behind' ? -1 : 1));
+    const other = k.ahead(x.ctx, p, a.dir === 'behind' ? -1 : 1);
     const own = k.bondsOfPiece(x.ctx, p).filter((b) => act.indexOf(b) >= 0);
-    const near = other && other.kind !== 'item' ? k.bondsOfPiece(x.ctx, other).filter((b) => act.indexOf(b) >= 0) : [];
+    const near = other ? k.bondsOfPiece(x.ctx, other).filter((b) => act.indexOf(b) >= 0) : [];
     return own.concat(near);
   },
   // 以下几项：同一个盟约可能出现几次（几名干员都属于它），每次都加
@@ -190,7 +190,11 @@ export const PREP_LAYER_BONDS = {
     if (!p || p.row == null) return [];
     const act = k.activeBonds(x.ctx);
     let out = [];
-    for (const q of k.chessOnly(x.ctx.board())) if (q.row === p.row && q.col > p.col) out = out.concat(k.bondsOfPiece(x.ctx, q).filter((b) => act.indexOf(b) >= 0));
+    // 沿朝向直到棋盘边（中间的空格跳过）
+    for (let n = 1; n <= 12; n++) {
+      const q = k.ahead(x.ctx, p, n);
+      if (q) out = out.concat(k.bondsOfPiece(x.ctx, q).filter((b) => act.indexOf(b) >= 0));
+    }
     return out;
   },
   benchEach(a, x, k) {

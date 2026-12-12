@@ -138,6 +138,17 @@ const ACTIONS = [
   },
   { re: /^/, build: (m, env, s) => statBody(s, 'self') ?? undefined },
   { re: /^购买价格为(\d+)$/, build: (m) => [{ t: 'price', who: 'self', value: { n: Number(m[1]) }, set: 'set' }] },
+  {
+    // 盟约“首次到达N层”的：“所有【远见】干员购买价格永久-1资金”“调度中心内所有干员的购买价格永久减少1资金”（“额外”是相对上一行说的）
+    re: re(`^(?:调度中心内)?所有${BONDS}?干员的?购买价格(?:额外)?永久(?:-|减少){N}资金$`),
+    side: 'prep',
+    build(m, { bonds, when, value }) {
+      const ids = m[1] ? bonds(namesIn(m[1])) : [];
+      // 永久：要有触发的时机；对象只能是本盟约干员或所有干员
+      if (!when || !ids || ids.length > 1 || (ids.length === 1 && ids[0] !== 'this')) return null;
+      return [{ t: 'price', who: ids.length ? 'members' : 'allies', value: value(-int(m[2])), set: 'add' }];
+    },
+  },
   { re: /^售出价格为(\d+)$/, build: (m) => [{ t: 'sellPrice', value: { n: Number(m[1]) }, set: 'set' }] },
   { re: /^自身售出价格\+(\d+)$/, build: (m, { value }) => [{ t: 'sellPrice', value: value(Number(m[1])), set: 'add' }] },
   { re: re('^(?:使|进入)?(?:下个休整期|下回合)额外获得{N}资金$'), build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },

@@ -98,6 +98,7 @@ export const LEGACY = Object.freeze({
   do: {
     randomItem: (a) => ({ ...a, t: 'item', source: 'random' }),
     randomChess: (a) => ({ ...a, t: 'chess', source: 'random' }),
+    triggerGain: ({ who, ...a }) => ({ ...a, t: 'triggerTrait', dir: who === 'behind' ? 'behind' : 'front', kind: 'gain' }),
     // 战斗里的加层数：盟约列表中的 ownActive 是“自身已激活的盟约”
     battleLayers(a) {
       const list = [a.bond ?? 'this'].flat();

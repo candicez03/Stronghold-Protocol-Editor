@@ -935,3 +935,23 @@ test('战斗解释器：造成伤害时额外造成的伤害不再触发“造�
     battle.emit('death', { unit: a });
     assert.deepEqual(calls(battle.log, 'layers'), [['p1', 'yan', 5]]);
   }));
+
+test('备战解释器：触发身前一格、身后一格、身前两格干员的某种时机的特质；“身前”沿棋子的朝向', () =>
+  bothPrep(({ handler }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const chess = { a: { charId: 'c1' }, b: {}, c: {} };
+    const h = handler({ prep: flatRules(trait,
+      { when: { t: 'prepStart' }, do: [{ t: 'triggerTrait', dir: 'front2', kind: 'gain' }] },
+      { when: { t: 'prepEnd' }, do: [{ t: 'triggerTrait', dir: 'behind', kind: 'prepEnd' }] },
+      { when: { t: 'roundStart' }, do: [{ t: 'triggerTrait', dir: 'front', kind: 'prepStart' }] },
+    ) });
+    // 本干员朝上（原版 DIR_VEC：UP 为 row + 1）：身前是 (2, 1)、(3, 1)，身后是 (0, 1)；右边的 (1, 2) 不算
+    const board = [{ uid: 1, id: 'a', row: 1, col: 1, dir: 'UP' }, { uid: 2, id: 'b', row: 2, col: 1 }, { uid: 3, id: 'c', row: 3, col: 1 }, { uid: 4, id: 'b', row: 0, col: 1 }, { uid: 5, id: 'c', row: 1, col: 2 }];
+    const ctx = fakePrep(prepPlayer({ board }), chess);
+    h.onPrepStart(ctx, {});
+    h.onPrepEnd(ctx, {});
+    h.onRoundStart(ctx, {});
+    assert.deepEqual(ctx.log, [['trigger', 2, 'SERVER_GAIN'], ['trigger', 3, 'SERVER_GAIN'], ['trigger', 4, 'SERVER_PREP_FIN'], ['trigger', 2, 'SERVER_PREP_START']]);
+    // 旧工程的“触发身后一格干员的获得时特质”打开时换成新积木
+    assert.deepEqual(flatRules(trait, { when: { t: 'gain', who: 'self' }, do: [{ t: 'triggerGain', who: 'behind' }] })[0].act, { t: 'triggerTrait', dir: 'behind', kind: 'gain' });
+  }));

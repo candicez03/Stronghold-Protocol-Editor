@@ -149,6 +149,12 @@ const ACTIONS = [
     side: 'battle',
     build: (m, { value }) => [{ t: 'damage', who: 'target', dmg: { 物理: 'phys', 法术: 'arts', 真实: 'true' }[m[2]], value: value(Number(m[1]) / 100), flat: 'atk' }],
   },
+  {
+    // “触发身前一格的其他干员的“获得时”类效果”
+    re: /^触发(身前一格|身后一格|身前两格)的(?:其他)?干员的“(获得时|休整期结束时|进入休整期时)”类?(?:效果|特质)$/,
+    side: 'prep',
+    build: (m) => [{ t: 'triggerTrait', dir: { 身前一格: 'front', 身后一格: 'behind', 身前两格: 'front2' }[m[1]], kind: { 获得时: 'gain', 休整期结束时: 'prepEnd', 进入休整期时: 'prepStart' }[m[2]] }],
+  },
   { re: /^使下次刷新不消耗资金$/, side: 'prep', build: () => [{ t: 'freeRefresh', value: { n: 1 } }] },
   { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
   // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）

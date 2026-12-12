@@ -9,8 +9,9 @@
 // BATTLE_HANDLERS、edgeTiles 这两个名字；同时需要遵守原版沙箱的检查（不使用 Math.random、Date、globalThis、eval，
 // 随机数使用 battle.rng）。测试中直接调用该函数，也会用生成的源代码调用一遍。
 //
-// RULES.generic：[{ id, owner, when, if, act, limit, tier }]（lower.js 的 battle 部分）
+// RULES.generic：[{ id, owner, when, if, act, limit, tier, grant }]（lower.js 的 battle 部分）
 //   owner：{ kind: 'bond', bond, tier, core } | { kind: 'trait', char } | { kind: 'band', band }
+//   grant：授予特质（vocab.js 的 GRANT）。被授予的干员是这条规则的“本干员”：以原本的主人为准选出（ctx.base），随站位实时变化
 // 原版每个插件每场战斗有 8000 次执行预算：只为用到的触发注册钩子，每个原版事件一个。
 
 import { BATTLE_HANDLERS } from './battle/index.js';
@@ -134,8 +135,9 @@ export function installRules(battle, RULES, hooks) {
     if (Array.isArray(u.buffs) && u.buffs.some((b) => b && b.key === st)) return true;
     return !!(u.s && u.s.flags && u.s.flags[st]);
   }
-  /** 单位能否作为该对象的触发者。 */
+  /** 单位能否作为该对象的触发者。授予特质的规则中，“本干员”为被授予的干员。 */
   function matches(u, who, ctx) {
+    if (who === 'self' && ctx.rule && ctx.rule.grant && !ctx.base) return granted(u, ctx);
     const w = H.who[who];
     return !!u && !!w && !!w.match && w.match(u, ctx, k);
   }
@@ -156,6 +158,11 @@ export function installRules(battle, RULES, hooks) {
   /** 单位能否作为积木 x 的对象（常驻效果补给新上场的单位时用）。 */
   function matchesOf(u, x, ctx) {
     return matches(u, x.who, ctx) && inBonds(u, x.whoBond, ctx);
+  }
+  /** 单位 u 被授予了这条规则：按原本的主人（ctx.base）选出授予的对象。 */
+  function granted(u, ctx) {
+    if (!u || !mine(u, ctx) || u.kind !== 'op') return false;
+    return targetsOf(ctx.rule.grant, { ps: ctx.ps, owner: ctx.owner, rule: ctx.rule, base: true }).indexOf(u) >= 0;
   }
   /** 动作作用的单位：常驻效果补给新上场的单位时（ctx.only）只作用于该单位。 */
   function actTargets(a, ctx) {
@@ -273,7 +280,8 @@ export function installRules(battle, RULES, hooks) {
     const own = subject.side === 'ally' ? playerOf(subject.ownerId) : null;
     if (subject.side === 'ally' && !own) return;
     for (const rule of list) {
-      const w = H.who[rule.when.who || (own ? 'members' : 'enemies')];
+      const who = rule.when.who || (own ? 'members' : 'enemies');
+      const w = H.who[who];
       if (!w) continue;
       for (const p of own ? [own] : battle.players) {
         const ctx = { ps: p, owner: rule.owner, rule, subject, ...extra };
@@ -281,7 +289,7 @@ export function installRules(battle, RULES, hooks) {
           ctx.target = subject;
           ctx.subject = w.anchor(subject, ctx, k);
           if (!ctx.subject) continue;
-        } else if (!w.match || !w.match(subject, ctx, k) || (own && !inBonds(subject, rule.when.whoBond, ctx))) continue;
+        } else if (!matches(subject, who, ctx) || (own && !inBonds(subject, rule.when.whoBond, ctx))) continue;
         else if (!own) {
           // 引起事件的我方单位属于这名玩家时才作为触发者
           const a = extra && extra.ally;

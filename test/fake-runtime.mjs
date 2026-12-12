@@ -182,7 +182,7 @@ export function fakePrep(state = {}, chess = {}) {
     addPendingFunds: (n) => log.push(['nextFunds', n]),
     addLayers: (b, n, o) => log.push(['layers', b, n, o.requireActive]),
     grantItem: (id) => log.push(['item', id]),
-    rollItem: (o) => `item@${o.maxTier}`,
+    rollItem: (o) => (o.tier != null ? `item=${o.tier}` : `item@${o.maxTier}`),
     grantChess: (id) => log.push(['chess', id]),
     rollChess: (o) => (o.filter && !o.filter(`${o.bond ?? ''}_a`) ? null : `chess:${o.bond ?? ''}:${o.maxTier ?? ''}:${o.tier ?? ''}`),
     grantFreeRefresh: (n) => log.push(['freeRefresh', n]),

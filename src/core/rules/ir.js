@@ -346,7 +346,7 @@ export function actionText(a, names = defaultNames) {
     case 'price': return `${whoText(a, N)}的购买价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     case 'item': return a.source === 'random'
-      ? `获得${valueText(a.count, { names: N })}件随机装备（不高于调度中心等级）`
+      ? `获得${valueText(a.count, { names: N })}件随机装备（${ACTIONS.item.params.tier.options[a.tier] ?? ACTIONS.item.params.tier.options.shop}）`
       : `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
     case 'chess': {
       const n = valueText(a.count ?? 1, { names: N });

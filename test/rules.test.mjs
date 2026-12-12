@@ -227,7 +227,7 @@ test('备战解释器：花费、层数里程碑、售价、购买价格', () =>
   const spend = flatOf({ id: 's', when: { t: 'spend', n: 5 }, do: [{ t: 'layers', which: 'this', value: 1, needActive: 'no' }] }, { kind: 'bond', bond: 'b', tier: 1 });
   const reach = flatOf({ id: 'r', when: { t: 'layersReach', bond: 'this', n: 50 }, do: [{ t: 'item', item: 'gift', count: 1 }] }, { kind: 'bond', bond: 'b', tier: 1 });
   const sold = flatOf({ id: 'o', when: { t: 'sold', who: 'self' }, do: [{ t: 'sellPrice', value: 2 }] }, { kind: 'trait', char: 'char_1' });
-  const price = flatOf({ id: 'p', when: { t: 'roundStart' }, do: [{ t: 'price', who: 'members', value: -1 }] }, { kind: 'bond', bond: 'b', tier: 1 });
+  const price = flatOf({ id: 'p', when: { t: 'pricing' }, do: [{ t: 'price', who: 'members', value: -1 }] }, { kind: 'bond', bond: 'b', tier: 1 });
   const h = prepHandler({ prep: [...spend, ...reach, ...sold, ...price] });
   const ctx = fakeCtx({ bonds: { b: { active: true, tier: 1, layers: 0 } }, records: { c1: { charId: 'char_1', bonds: ['b'] }, c2: { charId: 'char_2', bonds: [] } } });
   h.onSpend(ctx, { amount: 3 });
@@ -244,6 +244,55 @@ test('备战解释器：花费、层数里程碑、售价、购买价格', () =>
   h.onPrice(ctx, { kind: 'chess', id: 'c1', price: 3 });
   h.onPrice(ctx, { kind: 'chess', id: 'c2', price: 3 });
   assert.deepEqual(ctx.log, [['price', -1]], '只有本盟约干员便宜');
+});
+
+test('备战解释器：其他时机下的购买价格从此永久生效；售出价格记在棋子上，合成精锐时保留', () => {
+  const bond = { kind: 'bond', bond: 'b', tier: 1 };
+  const reach = flatOf({ id: 'r', when: { t: 'layersReach', bond: 'this', n: 80 }, do: [{ t: 'price', who: 'members', value: -1 }] }, bond);
+  const round = flatOf({ id: 'q', when: { t: 'roundStart' }, do: [{ t: 'price', who: 'allies', value: -1 }] }, bond);
+  const fixed = flatOf({ id: 'f', when: { t: 'pricing' }, do: [{ t: 'price', who: 'self', value: 1, set: 'set' }] }, { kind: 'trait', char: 'char_2' });
+  const grow = flatOf({ id: 'g', when: { t: 'prepEnd', who: 'self' }, do: [{ t: 'sellPrice', value: { n: 1, max: 3 } }] }, { kind: 'trait', char: 'char_1' });
+  const h = prepHandler({ prep: [...reach, ...round, ...fixed, ...grow] });
+  const piece = { uid: 1, id: 'c1', row: 10, col: 3 };
+  const ctx = fakeCtx({
+    board: [piece],
+    bonds: { b: { active: true, tier: 1, layers: 0 } },
+    records: { c1: { charId: 'char_1', bonds: ['b'], sellPrice: 1 }, c2: { charId: 'char_2', bonds: [] }, e1: { charId: 'char_1', bonds: ['b'], sellPrice: 2, isGolden: true } },
+  });
+  h.onPrice(ctx, { kind: 'chess', id: 'c1' });
+  assert.deepEqual(ctx.log, [], '尚未触发');
+  h.onLayers(ctx, { bondId: 'b', from: 70, to: 85 });
+  h.onLayers(ctx, { bondId: 'b', from: 85, to: 99 });
+  h.onRoundStart(ctx, {});
+  h.onRoundStart(ctx, {});
+  assert.deepEqual(ctx.log, [], '触发时只记下，不改价格');
+  h.onPrice(ctx, { kind: 'chess', id: 'c1' });
+  h.onPrice(ctx, { kind: 'chess', id: 'c2' });
+  assert.deepEqual(ctx.log, [['price', -1], ['price', -2], ['setPrice', 1], ['price', -2]], '首次达到只记一次，每回合累计；先改为再加减');
+  for (let i = 0; i < 3; i++) h.onPrepEnd(ctx, {});
+  const ev = { piece, gain: 1 };
+  h.onSold(ctx, ev);
+  assert.equal(ev.gain, 3, '1 + 1 + 1，至多为 3');
+  const elite = { uid: 7, id: 'e1' };
+  h.onMerge(ctx, { kind: 'chess', piece: elite, consumed: [1, 2] });
+  const ev2 = { piece: elite, gain: 2 };
+  h.onSold(ctx, ev2);
+  assert.equal(ev2.gain, 3, '合成后保留较高的售出价格');
+});
+
+test('价格的时机：计算购买价格时只读、其他时机读作“永久”；旧工程中接在“获得本干员时”的价格换成原来的意思', () => {
+  const pricing = normalizeRule({ when: { t: 'pricing' }, if: [{ t: 'first', per: 'round' }], do: [{ t: 'price', who: 'members', value: -1 }, { t: 'funds', value: 1 }] });
+  const { problems } = checkRule(pricing, { attach: 'bond' });
+  assert.ok(problems.some((p) => p.includes('不能接“获得1资金”')), problems.join('\n'));
+  assert.ok(problems.some((p) => p.includes('不能判断“每回合第一次”')), problems.join('\n'));
+  assert.equal(ruleText(normalizeRule({ when: { t: 'layersReach', bond: 'this', n: 80 }, do: [{ t: 'price', who: 'members', value: -1 }] }), { thisBond: '远见' }), '【远见】首次达到80层时，本盟约干员的购买价格永久-1');
+  assert.equal(ruleText(normalizeRule({ when: { t: 'pricing' }, do: [{ t: 'price', who: 'allies', value: -1 }] })), '调度中心计算购买价格时，所有干员的购买价格-1');
+  const old = normalizeRule({ when: { t: 'gain', who: 'self' }, do: [{ t: 'price', who: 'self', value: 1, set: 'set' }] });
+  assert.deepEqual(old.when, { t: 'pricing' });
+  const oldSell = normalizeRule({ when: { t: 'gain', who: 'self' }, do: [{ t: 'sellPrice', value: 3, set: 'set' }] });
+  assert.deepEqual(oldSell.when, { t: 'sold', who: 'self' });
+  const mixed = normalizeRule({ when: { t: 'gain', who: 'self' }, do: [{ t: 'price', who: 'self', value: 1 }, { t: 'funds', value: 1 }] });
+  assert.equal(mixed.when.t, 'gain', '还有其他动作的不换');
 });
 
 test('积木编辑：挪动作（同一层前后、进出“如果”块）、条件、拆块、套太深时不放', async () => {

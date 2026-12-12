@@ -5,6 +5,7 @@
 //   piece                true 时本次的棋子是事件中的那枚（获得、售出、购买、合成）；否则特质为场上该干员的每一枚棋子
 //   skip(ev)             返回 true 时不触发（例如获得的是装备）
 //   times(rule, x, k)    一次事件触发几次（按累计量、层数触发的）；不写时为 1 次
+//   own                  内核单独处理，不走通用的分发（见 runtimePrep.js）
 // 这张表的键就是通用解释器支持的备战触发：lower.js 据此决定能否交给解释器。
 
 export const PREP_TRIGGERS = {
@@ -23,6 +24,8 @@ export const PREP_TRIGGERS = {
   buy: { hook: 'onBuy', piece: true },
   refresh: { hook: 'onRefresh' },
   levelUp: { hook: 'onLevelUp' },
+  // 计算购买价格：只读，由内核的 onPrice 处理（见 runtimePrep.js）
+  pricing: { hook: 'onPrice', own: true },
   merge: { hook: 'onMerge', piece: true },
   spend: {
     hook: 'onSpend',

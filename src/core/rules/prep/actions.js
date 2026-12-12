@@ -40,14 +40,35 @@ export const PREP_ACTIONS = {
   freeRefresh(a, x, k) {
     x.ctx.grantFreeRefresh(Math.floor(k.value(a.value, x)));
   },
+  // 购买价格。内核的 onPrice 传入 x.pricing：{ live: true } 时按当时的数值，否则为之前记下的 { n }。
+  // 其他时机：从此永久生效，记下数值（加减累计，改为取最后一次），由内核在 onPrice 中读出。
   price(a, x, k) {
+    if (x.pricing) {
+      const n = x.pricing.live ? Math.floor(k.value(a.value, x)) : x.pricing.n;
+      if (a.set === 'set') x.ctx.setPrice(Math.max(0, n));
+      else x.ctx.modifyPrice(n);
+      return;
+    }
+    const key = 'price:' + x.rule.id;
     const n = Math.floor(k.value(a.value, x));
-    if (a.set === 'set') x.ctx.setPrice(Math.max(0, n));
-    else x.ctx.modifyPrice(n);
+    k.keep(x.ctx, key, a.set === 'set' ? n : (k.kept(x.ctx, key) || 0) + n);
   },
+  // 售出价格。售出时：只改这一次。其他时机：记在这枚棋子上（与原版的 meta.sellPrice 相同，“至多”为售出价格的上限，
+  // 不会因此降低），售出时由内核换上。
   sellPrice(a, x, k) {
+    const n = Math.floor(k.value(a.value, x));
     const ev = x.ev;
-    if (ev && Number.isFinite(ev.gain)) ev.gain = Math.max(0, a.set === 'set' ? Math.floor(k.value(a.value, x)) : ev.gain + Math.floor(k.value(a.value, x)));
+    if (x.rule.when.t === 'sold') {
+      if (ev && Number.isFinite(ev.gain)) ev.gain = Math.max(0, a.set === 'set' ? n : ev.gain + n);
+      return;
+    }
+    const p = x.piece;
+    if (!p || p.uid == null) return;
+    if (a.set === 'set') return k.keepSell(x.ctx, p.uid, Math.max(0, n));
+    const cur = k.sellOf(x.ctx, p);
+    let next = cur + n;
+    if (a.value && a.value.max) next = Math.min(next, a.value.max);
+    k.keepSell(x.ctx, p.uid, Math.max(cur, next));
   },
   deployCap(a, x, k) {
     x.ctx.addDeployCap(Math.floor(k.value(a.value, x)));
@@ -70,10 +91,3 @@ export const PREP_ACTIONS = {
     }
   },
 };
-
-/**
- * 只在特定钩子中运行的动作，与规则的触发无关：
- *   price      购买价格只在 onPrice 中计算（onPrice 必须为纯函数：不改计数、不随机）
- *   sellPrice  售出价格只在 onSold 中修改
- */
-export const PREP_ACTION_HOOK = { price: 'onPrice', sellPrice: 'onSold' };

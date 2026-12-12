@@ -549,6 +549,7 @@ test('备战解释器：每花费N资金、每叠加N层、首次达到N层、�
 test('备战解释器：购买价格只读不改计数，按对象和条件改价或定价', () =>
   bothPrep(({ handler }) => {
     const owner = { kind: 'bond', bond: 'yan', tier: 1 };
+    // 旧工程的写法（接在“获得本干员时”）规整后换成“调度中心计算购买价格时”
     const h = handler({
       prep: flatRules(
         owner,
@@ -564,7 +565,7 @@ test('备战解释器：购买价格只读不改计数，按对象和条件改�
     h.onPrice(ctx, { kind: 'chess', id: 'a' });
     h.onPrice(ctx, { kind: 'chess', id: 'b' });
     h.onPrice(ctx, { kind: 'item', id: 'a' });
-    assert.deepEqual(ctx.log, [['price', -1], ['setPrice', 1], ['price', -1], ['setPrice', 1]]);
+    assert.deepEqual(ctx.log, [['setPrice', 1], ['price', -1], ['setPrice', 1], ['price', -1]], '先改为再加减');
   }));
 
 test('词表与战斗处理器表一致：run 含 script 的战斗积木都有处理器，处理器都对应词表中的积木', async () => {
@@ -608,7 +609,6 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   // 备战中能当触发者的对象都能判断
   for (const [k, def] of Object.entries(WHO)) if (def.subject && prepSide({ side: def.subjectSide ?? def.side })) assert.ok(H.who[k], `对象 ${k}`);
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
-  for (const k of Object.keys(H.actHook)) assert.ok(H.act[k], `动作 ${k}`);
   for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
   for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
   for (const k of Object.keys(H.who)) assert.ok(WHO[k], `对象 ${k}`);

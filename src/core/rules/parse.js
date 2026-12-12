@@ -183,8 +183,8 @@ function sentence(s0, head, ctx) {
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;
   if (notes.bench) conds.push({ t: 'inBench' });
-  // 没有时机的：战斗中常驻（属性）或价格（视为获得时即已修改）
-  if (!when) when = steps.every((x) => x.t === 'price' || x.t === 'sellPrice') ? { t: 'gain', who: 'self' } : { t: 'always' };
+  // 没有时机的：购买价格在“调度中心计算购买价格时”，售出价格在“售出本干员时”，其他为战斗中常驻（属性）
+  if (!when) when = steps.every((x) => x.t === 'price') ? { t: 'pricing' } : steps.every((x) => x.t === 'sellPrice') ? { t: 'sold', who: 'self' } : { t: 'always' };
   const rule = normalizeRule({ id: 'r1', when, if: conds, do: steps, ...(head.tier ? { tier: head.tier } : {}), ...(limit ? { limit } : {}) });
   return rule && rule.do.length === steps.length && rule.if.length === conds.length && sidesOk(rule) ? rule : null;
 }

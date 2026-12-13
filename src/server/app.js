@@ -26,6 +26,7 @@ import { Trial } from './trial.js';
 import { draftPlan, applyPlan, todoStatus, normalizeItem, blankItem, PLAN_GOALS, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
+import { poolList } from '../core/rules/pools.js';
 import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors, changeCount } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
@@ -434,7 +435,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return { chess: t('chess'), diy: backups.diy?.operators ?? {}, units: backups.units ?? {}, pool: new Set(backups.diy?.ownedPool ?? []), items: t('items'), bonds: t('bonds') };
   }
 
-  /** 新建盟约时的可选项：商店干员、自选干员、势力、装备、官方图标。 */
+  /** 新建盟约时的可选项：商店干员、自选干员、势力、装备、官方图标；积木“从说明文字读”使用的原版随机池。 */
   function bondOptions(project) {
     const { chess, diy, units, items, pool } = bondTables(project);
     const sourceOf = shopSource(install, project.gameVersion);
@@ -473,6 +474,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         .map(([id, r]) => ({ id, name: r.name, tier: r.tier, type: r.itemType }))
         .sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0)),
       icons: Object.keys(icons).map((key) => ({ key, name: officialBonds[key]?.name ?? null, url: `/api/bond-icon?key=${encodeURIComponent(key)}` })),
+      pools: poolList(install.table(project.gameVersion, 'choices').pools, (id) => chess[id]?.charId),
       countModes: COUNT_MODES.map(({ id, label }) => ({ id, label })),
       // 特质效果中可选的盟约：官方盟约和工程中的新盟约
       bonds: [

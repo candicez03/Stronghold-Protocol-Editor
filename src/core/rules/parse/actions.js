@@ -242,12 +242,29 @@ const ACTIONS = [
     },
   },
   {
-    re: re('^(?:随机)?获得{N}[名个]([^，、“”]+(?:、[^，、“”]+)*或[^，、“”]+?)(?:，重复(\\d+)次)?$'),
+    // “获得1个野鬃或灰毫，小概率获得远牙”“获得1件“盟约之币”或“萨尔贡浓茶”，有小概率发现“黄沙罗盘””“获得一件A、B或C，重复一次”
+    // 官方数据中“重复2次”共2件，“重复一次”也是共2件。官方说明不写概率，按原版随机池的权重算（ctx.rareChance），算不出时无法识别
+    re: re('^(?:随机)?获得{N}([名个件])((?:“[^”]+”|[^，“”])+?或(?:“[^”]+”|[^，“”])+?)(?:，重复(\\d+|一)次)?(?:，有?小?概率(?:获得|发现)((?:“[^”]+”|[^，“”])+))?$'),
     side: 'prep',
     build(m, { value, ctx }) {
-      const pool = m[2].split(/、|或/).map((n) => ctx.chessByName?.(n) ?? null);
-      if (pool.some((c) => !c)) return null;
-      return [{ t: 'chess', source: 'list', pool, count: value(int(m[1]) * (m[3] ? Number(m[3]) : 1)) }];
+      const names = (s) => s.split(/、|或/).map((n) => n.replace(/^“|”$/g, ''));
+      const ids = (list, by) => list.map((n) => by?.(n) ?? null);
+      const common = names(m[3]);
+      const rare = m[5] ? names(m[5]) : [];
+      // 干员和装备同名时按量词区分：“件”只找装备
+      let kind = 'item';
+      let pool = ids(common, ctx.itemByName);
+      let alt = ids(rare, ctx.itemByName);
+      if (m[2] !== '件' && [...pool, ...alt].some((x) => !x)) {
+        kind = 'chess';
+        pool = ids(common, ctx.chessByName);
+        alt = ids(rare, ctx.chessByName);
+      }
+      if ([...pool, ...alt].some((x) => !x)) return null;
+      const count = value(int(m[1]) * (m[4] === '一' ? 2 : m[4] ? Number(m[4]) : 1));
+      if (!rare.length) return [{ t: kind, source: 'list', pool, count }];
+      const chance = ctx.rareChance?.({ kind, common: pool, rare: alt, elite: !!ctx.elite }) ?? null;
+      return chance == null ? null : [{ t: kind, source: 'odds', pool, rare: alt, chance: { n: chance }, count }];
     },
   },
   // ---- 调度中心 ----

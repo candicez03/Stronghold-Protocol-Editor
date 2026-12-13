@@ -149,7 +149,7 @@ export function fakeBattle({ players, units = [], enemies = [], rng = () => 0, c
 export const calls = (log, kind) => log.filter((x) => x[0] === kind).map((x) => x.slice(1));
 
 /**
- * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop, temp }。
+ * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop, temp, rng }。
  * temp：各盟约的临时层数 { id: n }；garrisons：各棋子的官方特质 { uid: [{ eventType, effectKey }] }。
  * shop：调度中心的格 [{ kind, id, price, sold, frozen }]。
  * 棋子：{ uid, id, row, col, golden, items }；chess：{ 棋子记录 id: { charId, bonds, tier, isGolden } }。
@@ -158,7 +158,8 @@ export function fakePrep(state = {}, chess = {}) {
   const log = [];
   const counters = {};
   const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], temp: {}, garrisons: {}, ...state };
-  const rng = () => 0;
+  // rng：可以在 state 中给出（例如按顺序返回几个数），默认总是 0
+  const rng = typeof s.rng === 'function' ? s.rng : () => 0;
   rng.pick = (list) => list[0];
   rng.shuffle = (list) => list;
   const ctx = {

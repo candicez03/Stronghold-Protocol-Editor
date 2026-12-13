@@ -25,9 +25,11 @@ export { cleanText };
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
  *   chessByName?: (name: string) => string | null,
- *   tierOf?: (count: number) => number | null, thisBond?: string | null, templateParams?: Map<number, { base: number, perStack: number }> }} ParseCtx
+ *   tierOf?: (count: number) => number | null, thisBond?: string | null, templateParams?: Map<number, { base: number, perStack: number }>,
+ *   rareChance?: (q: { kind: 'item'|'chess', common: string[], rare: string[], elite: boolean }) => number | null, elite?: boolean }} ParseCtx
  *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）；
- *   templateParams：官方盟约说明中 {i} 的数值（parse/template.js 的 templateParams）
+ *   templateParams：官方盟约说明中 {i} 的数值（parse/template.js 的 templateParams）；
+ *   rareChance：“A或B，小概率获得C”在原版随机池中的概率（pools.js 的 rareChance）；elite：正在解析精锐特质的说明
  */
 
 /**

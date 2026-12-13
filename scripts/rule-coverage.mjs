@@ -8,6 +8,7 @@ import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
 import { templateParams } from '../src/core/rules/parse/template.js';
 import { triggeredParts, officialTraitText } from '../src/core/traits.js';
+import { poolList, rareChance } from '../src/core/rules/pools.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -28,9 +29,15 @@ for (const v of inst.versions) {
   const bonds = inst.table(v.id, 'bonds');
   const items = inst.table(v.id, 'items');
   const byName = new Map(Object.entries(bonds).map(([id, r]) => [r.name, id]));
-  const itemByName = new Map(Object.entries(items).map(([id, r]) => [r.name, id]));
+  // 同名的普通和进阶装备取普通的（与编辑器的装备清单相同）
+  const itemByName = new Map(Object.entries(items).sort(([, a], [, b]) => !!b.isGolden - !!a.isGolden).map(([id, r]) => [r.name, id]));
   const chessByName = new Map(Object.values(inst.table(v.id, 'chess')).filter((r) => !r.isGolden).map((r) => [r.name, r.charId]));
-  const base = { bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null, chessByName: (n) => chessByName.get(n) ?? null };
+  const chess = inst.table(v.id, 'chess');
+  const pools = poolList(inst.table(v.id, 'choices').pools, (id) => chess[id]?.charId);
+  const base = {
+    bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null, chessByName: (n) => chessByName.get(n) ?? null,
+    rareChance: (q) => rareChance(pools, q),
+  };
   const add = (cat, line, ctx) => {
     const key = cleanText(line);
     if (!key || seen[cat].get(key)) return;
@@ -47,7 +54,8 @@ for (const v of inst.versions) {
     for (const id of ids) {
       const r = garrisons[id];
       if (!r || r.operatorTrait || parts.has(id)) continue;
-      for (const line of officialTraitText(r).split('\n')) add('特质', line, { ...base, attach: 'trait' });
+      // 精锐特质（_b）：原版的装备随机池对精锐使用另一组权重
+      for (const line of officialTraitText(r).split('\n')) add('特质', line, { ...base, attach: 'trait', elite: /_b$/.test(id) });
     }
   }
   for (const r of Object.values(bonds)) {

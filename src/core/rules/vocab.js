@@ -33,7 +33,7 @@ export function textOf(def, obj = {}) {
 }
 
 /** many 的参数最多选几个。 */
-export const MANY_MAX = Object.freeze({ bond: 4, chess: 6, status: 3 });
+export const MANY_MAX = Object.freeze({ bond: 4, chess: 6, item: 6, status: 3 });
 
 /** 参数的 when 是否满足（值可以是几个中的一个）。 */
 export const whenOk = (def, obj) => !def?.when || Object.entries(def.when).every(([k, v]) => [v].flat().includes(obj?.[k]));
@@ -390,19 +390,33 @@ export const ACTIONS = Object.freeze({
     },
   },
   item: {
-    cat: 'gain', side: 'prep', run: ['official', 'dsl', 'script'], hint: '指定的装备可以走原版 DSL；随机装备由备战解释器发放',
-    text: { by: 'source', pick: '获得{count}件{item}', random: '获得{count}件随机装备（{tier}）' },
+    cat: 'gain', side: 'prep', run: ['official', 'dsl', 'script'], hint: '指定的装备可以走原版 DSL；其他由备战解释器发放',
+    text: {
+      by: 'source', pick: '获得{count}件{item}', random: '获得{count}件随机装备（{tier}）', list: '获得{count}件装备：从{pool}中随机',
+      odds: '获得{count}件装备：从{pool}中随机，每件有{chance}的概率改为从{rare}中随机',
+    },
     params: {
-      source: { type: 'enum', options: { pick: '指定的装备', random: '随机装备' }, def: 'pick' }, item: { type: 'item', def: '', when: { source: 'pick' } }, count: { type: 'value', def: 1 },
+      source: { type: 'enum', options: { pick: '指定的装备', random: '随机装备', list: '从几件装备中随机', odds: '从几件中随机，有一定概率改为另外几件' }, def: 'pick' },
+      item: { type: 'item', def: '', when: { source: 'pick' } },
+      pool: { type: 'item', many: true, def: '', when: { source: ['list', 'odds'] }, hint: '每次从中等概率随机一件' },
+      rare: { type: 'item', many: true, def: '', when: { source: 'odds' }, hint: '改为从这几件中等概率随机' },
+      chance: { type: 'value', pct: true, def: 0.1, when: { source: 'odds' }, hint: '每件分别计算' },
+      count: { type: 'value', def: 1 },
       tier: { type: 'enum', options: { shop: '不高于调度中心等级', exact: '等于调度中心等级' }, def: 'shop', when: { source: 'random' } },
     },
   },
   chess: {
     cat: 'gain', side: 'prep', run: ['official', 'script'],
-    text: { by: 'source', pick: '获得{count}名{chess}', random: '获得{count}名{bond}干员（{tier}）', list: '获得{count}名干员：从{pool}中随机' },
+    text: {
+      by: 'source', pick: '获得{count}名{chess}', random: '获得{count}名{bond}干员（{tier}）', list: '获得{count}名干员：从{pool}中随机',
+      odds: '获得{count}名干员：从{pool}中随机，每名有{chance}的概率改为从{rare}中随机',
+    },
     params: {
-      source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员', list: '从几名干员中随机' }, def: 'pick' }, chess: { type: 'chess', def: '', when: { source: 'pick' } },
-      pool: { type: 'chess', many: true, def: '', when: { source: 'list' }, hint: '每次从中等概率随机一名' },
+      source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员', list: '从几名干员中随机', odds: '从几名中随机，有一定概率改为另外几名' }, def: 'pick' },
+      chess: { type: 'chess', def: '', when: { source: 'pick' } },
+      pool: { type: 'chess', many: true, def: '', when: { source: ['list', 'odds'] }, hint: '每次从中等概率随机一名' },
+      rare: { type: 'chess', many: true, def: '', when: { source: 'odds' }, hint: '改为从这几名中等概率随机' },
+      chance: { type: 'value', pct: true, def: 0.1, when: { source: 'odds' }, hint: '每名分别计算' },
       bond: { type: 'bond', def: '', extra: { most: '当前人数最多的盟约' }, when: { source: 'random' }, hint: '不选是任意盟约' },
       tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop', when: { source: 'random' } },
       notSelf: { type: 'enum', options: { no: '可以是本干员', yes: '不会是本干员' }, def: 'no', when: { source: 'random' } },

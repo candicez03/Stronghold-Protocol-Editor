@@ -7,6 +7,7 @@
 import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
 import { templateParams } from '../src/core/rules/parse/template.js';
+import { triggeredParts } from '../src/core/traits.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -38,9 +39,16 @@ for (const v of inst.versions) {
     if (Array.isArray(got) && !got.length) return;
     seen[cat].set(key, !!got);
   };
-  for (const r of Object.values(inst.table(v.id, 'garrisons'))) {
-    if (r.operatorTrait) continue;
-    for (const line of String(r.desc ?? '').split('\n')) add('特质', line, { ...base, attach: 'trait' });
+  // 特质：棋子上显示的官方特质（与编辑器中“官方特质”一栏相同），由另一行触发的部分不单独计
+  const garrisons = inst.table(v.id, 'garrisons');
+  for (const piece of Object.values(inst.table(v.id, 'chess'))) {
+    const ids = piece.garrisonIds ?? [];
+    const parts = triggeredParts(ids, garrisons);
+    for (const id of ids) {
+      const r = garrisons[id];
+      if (!r || r.operatorTrait || parts.has(id)) continue;
+      for (const line of String(r.desc ?? '').split('\n')) add('特质', line, { ...base, attach: 'trait' });
+    }
   }
   for (const r of Object.values(bonds)) {
     const th = r.thresholds ?? [];

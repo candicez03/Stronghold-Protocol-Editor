@@ -35,7 +35,7 @@ import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
   normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
-import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
+import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS } from '../core/summons.js';
 
@@ -804,12 +804,18 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const trait = saved ?? normalizeTrait({ charId, effects: [] });
     const names = { bondName: (id) => ctx.bonds[id]?.name ?? ctx.newBonds.get(id) ?? id, itemName: (id) => ctx.items[id]?.name ?? id };
     const formOf = (golden) => op.pieces.find((r) => !!r.isGolden === golden);
+    // parts：由另一行触发的部分（下标），显示但不单独读成积木
     const official = op.diy
       ? []
-      : [false, true].map((golden) => ({
-          which: golden ? 'elite' : 'normal',
-          lines: (formOf(golden)?.garrisonIds ?? []).map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
-        }));
+      : [false, true].map((golden) => {
+          const ids = formOf(golden)?.garrisonIds ?? [];
+          const parts = triggeredParts(ids, ctx.garrisons);
+          return {
+            which: golden ? 'elite' : 'normal',
+            lines: ids.map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
+            parts: ids.flatMap((g, i) => (parts.has(g) ? [i] : [])),
+          };
+        });
     // 积木写的效果：可以沿用官方 / 原版 DSL 的按官方写法，交给通用解释器的用积木的白话
     const parts = traitParts(trait, op);
     const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };

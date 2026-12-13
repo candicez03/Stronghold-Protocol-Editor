@@ -68,7 +68,9 @@ function paletteGroups(attach) {
       if (!keep(key, def)) continue;
       const d = defaults(kind, key);
       if (attach === 'trait' && d.who === 'members') d.who = 'self';
-      byCat.get(def.cat).push({ kind, key, side: def.side, text: text(d), hint: def.hint, cat: CATEGORIES[kind][def.cat] });
+      // 按选项换说法的积木：其他说法也能搜到
+      const alt = def.text && typeof def.text === 'object' ? Object.entries(def.text).filter(([k]) => k !== 'by').map(([, t]) => t).join(' ') : '';
+      byCat.get(def.cat).push({ kind, key, side: def.side, text: text(d), alt, hint: def.hint, cat: CATEGORIES[kind][def.cat] });
     }
     return [...byCat].filter(([, items]) => items.length)
       .map(([cat, items]) => ({ cat, label: CATEGORIES[kind][cat], items: items.sort((a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side]) }));
@@ -92,7 +94,7 @@ const SEARCH_KINDS = [['when', '当…时'], ['if', '如果…'], ['do', '做什
 
 /** 积木是否符合搜索词：每个词都要出现在积木文字、说明或类别中（含近义词）。 */
 function searchHit(item, query) {
-  const hay = `${item.text} ${item.hint ?? ''} ${item.cat ?? ''} ${SEARCH_KINDS.find(([k]) => k === item.kind)?.[1] ?? ''}`.toLowerCase();
+  const hay = `${item.text} ${item.alt ?? ''} ${item.hint ?? ''} ${item.cat ?? ''} ${SEARCH_KINDS.find(([k]) => k === item.kind)?.[1] ?? ''}`.toLowerCase();
   return query.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w) || SEARCH_ALIASES.some(([a, b]) => w.includes(a) && hay.includes(b.toLowerCase())));
 }
 

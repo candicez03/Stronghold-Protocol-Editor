@@ -1037,3 +1037,14 @@ test('备战解释器：本回合尚未购买过某盟约的干员（买过之�
     h.onPrice(ctx, { kind: 'chess', id: 'y1' });
     assert.deepEqual(ctx.log, [['setPrice', 1], ['setPrice', 1]]);
   }));
+
+test('战斗解释器：“不是精锐”指对象中没有一名是精锐', () =>
+  both(({ setup }) => {
+    const rule = (id, who) => ({ id, when: { t: 'battleStart' }, if: [{ t: 'state', who, state: 'elite', neg: 'yes' }], do: [{ t: 'dp', value: { n: id === 'all' ? 1 : 2 } }] });
+    const rules = flatRules(BAND, rule('all', 'allies'));
+    const mixed = setup(rules, { units: [op(), op({ golden: true })] });
+    mixed.emit('battleStart');
+    const normal = setup(rules, { units: [op(), op()] });
+    normal.emit('battleStart');
+    assert.deepEqual([calls(mixed.log, 'dp').length, calls(normal.log, 'dp').map((x) => x[1])], [0, [1]]);
+  }));

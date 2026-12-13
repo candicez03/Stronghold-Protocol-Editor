@@ -31,6 +31,23 @@ export function prepHandler(RULES) {
   function isElite(ctx, piece) {
     return !!(piece && (piece.golden || rec(ctx, piece).isGolden));
   }
+  /** 调度中心中未售出的干员所在的格。 */
+  function chessSlots(ctx) {
+    return ctx.shopSlots().map((s, i) => (s && s.kind === 'chess' && !s.sold ? i : -1)).filter((i) => i >= 0);
+  }
+  /** 把调度中心里其他未售出的干员（随机顺序）换成 roll() 抽到的，直到至少有 count 名 ok(id) 的。 */
+  function fillShop(ctx, ok, roll, count) {
+    const slots = ctx.shopSlots();
+    const idx = chessSlots(ctx);
+    let have = idx.filter((i) => ok(slots[i].id)).length;
+    for (const i of ctx.rng.shuffle(idx.filter((i) => !ok(slots[i].id)))) {
+      if (have >= count) break;
+      const id = roll();
+      if (!id) break;
+      ctx.setShopSlot(i, { kind: 'chess', id });
+      have++;
+    }
+  }
   function chessOnly(list) {
     return (list || []).filter((p) => p && p.kind !== 'item');
   }
@@ -232,7 +249,7 @@ export function prepHandler(RULES) {
 
   /** 处理器使用的接口 */
   const k = {
-    H, PREFIX, rec, charOf, kept, keep, keepSell, bondsOfPiece, ahead, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
+    H, PREFIX, rec, charOf, kept, keep, keepSell, chessSlots, fillShop, bondsOfPiece, ahead, isElite, chessOnly, bondInfo, activeBonds, isCore, sellOf, rollChess, chessIdOf, roundStats, bondOf, matchesWho, perCount, value, condOk,
   };
 
   /**
@@ -291,6 +308,15 @@ export function prepHandler(RULES) {
     if (T && !T.own) hooks[T.hook] = true;
   }
   for (const hook in hooks) on(hook, (ctx, ev) => dispatch(hook, ctx, ev));
+  // 积木要用到的记录和之后才生效的效果（prep/track.js），在本次触发的效果之后运行
+  const tracked = {};
+  for (const r of rules) {
+    for (const block of [...r.if, r.act]) {
+      if (!H.track || !H.track[block.t]) continue;
+      (tracked[block.t] = tracked[block.t] || []).push({ block, rule: r });
+    }
+  }
+  for (const t in tracked) on(H.track[t].hook, (ctx, ev) => H.track[t].run(ctx, ev, k, tracked[t]));
   const priceRules = rules.filter((r) => r.act.t === 'price');
   if (priceRules.length) on('onPrice', (ctx, ev) => pricing(ctx, ev, priceRules));
   return handler;

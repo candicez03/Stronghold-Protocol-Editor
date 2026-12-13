@@ -16,7 +16,7 @@ import { normalizeRule, sideOf } from './ir.js';
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO } from './vocab.js';
 import { cleanText, whoOf } from './parse/text.js';
 import { TIER_HEAD, TAGS, TIMING, GRANT_LINE } from './parse/heads.js';
-import { NOTES, BENCH_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
+import { NOTES, BENCH_TAIL, PER_ROUND_TAIL, OPENERS, REWRITES, ONCE_PER_ROUND, isBattleEvent } from './parse/clauses.js';
 import { actions } from './parse/actions.js';
 import { hasTemplate, readTemplate } from './parse/template.js';
 
@@ -52,6 +52,8 @@ export function parseLine(raw, ctx) {
   if (/^（核心盟约包含(?:【[^】]+】)+）$|效果会有所改变$/.test(s)) return [];
   // 特质说明开头的“【145】”“【23】”注明适用的期数，与效果无关
   if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');
+  // 普通特质说明中的“本干员合成为精锐状态后，上述…”是精锐特质的效果，精锐特质另有一行
+  if (ctx.attach === 'trait' && /^本干员合成为精锐状态后，上述/.test(s)) return [];
   if (!s) return null;
   // 一行里写了几个时机（“<获得时>…；<战斗中>…”）：各自按一行读
   const pieces = s.split(/；(?=<)/);
@@ -119,6 +121,7 @@ function sentence(s0, head, ctx) {
 
   // ---- 句尾的括号 ----
   const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null };
+  s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
     // “攻击力+20%（至多+50%）”：叠加的上限属于属性提升本身（parse/actions.js 的 statBody）
@@ -143,7 +146,7 @@ function sentence(s0, head, ctx) {
   }
   const { conds, per } = st;
   if (st.event?.bondNames) {
-    const { bondNames, ...event } = st.event;
+    const { bondNames, also, ...event } = st.event;
     // 没写盟约时不筛选；只写了本盟约时就是“本盟约干员”；备战中的时机改为条件“这名干员属于…”
     const whoBond = bondNames.length ? bonds(bondNames) : [];
     if (!whoBond) return null;
@@ -151,10 +154,16 @@ function sentence(s0, head, ctx) {
     if (event.who === 'allies' && whoBond.length === 1 && whoBond[0] === 'this') st.event = { ...event, who: 'members' };
     else if (whoBond.length && TRIGGERS[event.t]?.side === 'prep') conds.push({ t: 'memberOf', bond: whoBond });
     else if (whoBond.length) st.event = { ...event, whoBond };
+    if (also) conds.push(...also(whoBond));
   }
   const limit = notes.perBattle || notes.perRound ? { ...st.limit, ...(notes.perBattle ? { perBattle: notes.perBattle } : {}), ...(notes.perRound ? { perRound: notes.perRound } : {}) } : st.limit;
   let when = head.when;
   if (st.event) {
+    // “<首次到达100层>调度中心刷新时…”：到达之后每次都生效，即层数至少为 N（层数不会减少）
+    if (when?.t === 'layersReach') {
+      conds.unshift({ t: 'layers', bond: when.bond, n: when.n });
+      when = null;
+    }
     if (when && when !== 'battle') return null;
     when = st.event;
   } else if (when === 'battle') when = null; // “战斗中”+ 属性：常驻

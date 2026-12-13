@@ -4,10 +4,11 @@
 import { PREP_ACTIONS } from './actions.js';
 import { PREP_CONDITIONS, PREP_FILTERS, PREP_WHO, PREP_PER, PREP_LAYER_BONDS } from './conditions.js';
 import { PREP_TRIGGERS } from './triggers.js';
+import { PREP_TRACK } from './track.js';
 import { objectSource, pickKeys } from '../source.js';
 
 export const PREP_HANDLERS = {
-  act: PREP_ACTIONS, cond: PREP_CONDITIONS, filter: PREP_FILTERS, trig: PREP_TRIGGERS, who: PREP_WHO, per: PREP_PER, layerBonds: PREP_LAYER_BONDS,
+  act: PREP_ACTIONS, cond: PREP_CONDITIONS, filter: PREP_FILTERS, track: PREP_TRACK, trig: PREP_TRIGGERS, who: PREP_WHO, per: PREP_PER, layerBonds: PREP_LAYER_BONDS,
 };
 
 /**

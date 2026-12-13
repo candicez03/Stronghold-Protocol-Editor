@@ -41,7 +41,7 @@ test('合并的积木：旧工程里合并前的写法规整成现在的积木�
     if: [{ t: 'roundFrom', n: 3 }, { t: 'isElite', who: 'self' }],
     do: [{ t: 'randomItem', count: { n: 2 } }, { t: 'randomChess', bond: 'yan', tier: 'same' }],
   });
-  assert.deepEqual(r.if, [{ t: 'round', mode: 'from', n: 3 }, { t: 'state', who: 'self', state: 'elite' }]);
+  assert.deepEqual(r.if, [{ t: 'round', mode: 'from', n: 3 }, { t: 'state', who: 'self', state: 'elite', neg: 'no' }]);
   assert.deepEqual(r.do.map((a) => [a.t, a.source]), [['item', 'random'], ['chess', 'random']]);
   assert.equal(ruleText(r), '第3回合起，每回合开始时，本干员是精锐时，获得2件随机装备（不高于调度中心等级）；获得1名【yan】干员（同等阶）');
   const b = normalizeRule({ id: 'b', when: { t: 'attack', who: 'self' }, if: [{ t: 'onlyOne', who: 'members' }, { t: 'roundEvery', n: 2, from: 1 }, { t: 'blocking', who: 'self' }], do: [{ t: 'dp', value: 1 }] });
@@ -399,7 +399,8 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(parseLine('【不稳定要素】', band), []);
   assert.deepEqual(parseLine('在<测试盟约>部分干员缺席时体验可能不完整', band), []);
   const r3 = one('【不稳定要素】第3回合获得1件特殊装备<突变细胞>', band);
-  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'roundStart' }, [{ t: 'round', mode: 'at', n: 3 }], 'item_c']);
+  // 没写时间的“第3回合获得”与原版的 preparation_start_gain_chess_from_round 相同，在进入休整期时
+  assert.deepEqual([r3.when, r3.if, r3.do[0].item], [{ t: 'prepStart' }, [{ t: 'round', mode: 'at', n: 3 }], 'item_c']);
   const rv = one('【命结之秘】战斗中前3个被击倒的干员立刻复活！', band);
   assert.deepEqual([rv.when.t, rv.do[0].t, rv.limit], ['death', 'revive', { perBattle: 3 }]);
   // 多行：识别出的编号，无法识别的列出
@@ -990,4 +991,60 @@ test('策略的备战写法：几个回合各一句、第N回合进入休整期�
   assert.deepEqual([gang.when, gang.limit, gang.do[0].bond], [{ t: 'refresh' }, { every: 6, perRound: 2 }, 'syr']);
   // 没写等阶的随机干员不认（原版的等阶范围不明）
   assert.equal(parseLine('【人才盲盒】从第4回合开始每2回合获得1名<维多利亚>干员', band), null);
+});
+
+test('调度中心的写法：特殊刷新、刷新时改写调度中心、复制并冻结、拿走和交换、免费特殊招募、额外的晋升奖励、装备三选一、首名干员的价格', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const names = { 炎: 'yan', 萨尔贡: 'sar', 谢拉格: 'kj', 叙拉古: 'syr' };
+  const band = { attach: 'band', bondByName: (n) => names[n] ?? null };
+  const trait = { attach: 'trait', bondByName: (n) => names[n] ?? null };
+  const one = (line, ctx) => {
+    const rules = parseLine(line, ctx);
+    assert.equal(rules?.length, 1, line);
+    assert.deepEqual(checkRule(rules[0], { attach: ctx.attach }).problems, [], line);
+    return rules[0];
+  };
+  const shape = (r) => [r.when, r.if, r.do, r.limit ?? null];
+  assert.deepEqual(shape(one('<获得时>获得一次特殊刷新，下次刷新至少出现两名谢拉格干员', trait)),
+    [{ t: 'gain', who: 'self' }, [], [{ t: 'specialRefresh', on: 'next', bond: 'kj', count: 2 }], null]);
+  assert.deepEqual(shape(one('【博学多通】升级调度中心至2、4和6级后，获得1次特殊刷新：此次刷新出现的干员优先为<萨尔贡>干员', band)),
+    [{ t: 'levelUp' }, [{ t: 'shopLevel', mode: 'even' }], [{ t: 'specialRefresh', on: 'manual', bond: 'sar', count: 6 }], null]);
+  assert.deepEqual(shape(one('【广交豪杰】每回合前2次主动刷新为特殊刷新：优先刷新出1名<炎>干员', band)),
+    [{ t: 'refresh' }, [], [{ t: 'shopChess', kind: 'bond', bond: 'yan', count: 1 }], { perRound: 2 }]);
+  assert.deepEqual(one('【猎头顾问】每次主动刷新均变为特殊刷新：必定刷新2名同名干员，并冻结其中一名', band).do, [{ t: 'shopCopy' }]);
+  assert.deepEqual(shape(one('【九流之缘】偶数回合的休整期开始时，随机获得调度中心的一名干员', band)),
+    [{ t: 'prepStart' }, [{ t: 'round', mode: 'even' }], [{ t: 'takeShop', count: 1 }], null]);
+  // 只算普通干员，先判断是不是精锐再计“每回合第一次”
+  assert.deepEqual(shape(one('被动效果：每回合首次出售初始干员时，改为与调度中心中随机1名干员交换', band)),
+    [{ t: 'sold', who: 'allies' }, [{ t: 'state', who: 'self', state: 'elite', neg: 'yes' }, { t: 'first', per: 'round' }], [{ t: 'swapShop' }], null]);
+  assert.deepEqual(one('<售出时>进行一次V阶干员的免费特殊招募', trait).do, [{ t: 'recruit', tier: '5' }]);
+  assert.deepEqual(shape(one('被动效果：每回合首次晋升精锐干员时，获得1次额外的晋升奖励', band)),
+    [{ t: 'merge' }, [{ t: 'first', per: 'round' }], [{ t: 'recruit', tier: 'reward' }], null]);
+  assert.deepEqual(shape(one('被动效果：每回合首次装备合并进阶时，在调度中心出现3件装备（可能出现更高一阶的装备）免费获取其中1件', band)),
+    [{ t: 'itemMerge' }, [{ t: 'first', per: 'round' }], [{ t: 'offerItems', count: 3, tier: 'up' }], null]);
+  assert.deepEqual(shape(one('被动效果：每回合首次购买的【谢拉格】干员消耗资金为1', band)),
+    [{ t: 'pricing' }, [{ t: 'memberOf', bond: ['kj'] }, { t: 'firstBuy', bond: 'kj' }], [{ t: 'price', who: 'allies', value: { n: 1 }, set: 'set' }], null]);
+  const gang = one('被动效果：每回合内主动刷新4次调度中心后，获得1名【叙拉古】干员（等阶不高于当前调度中心），每回合至多触发1次', band);
+  assert.deepEqual([gang.when, gang.if, gang.do[0].bond, gang.limit], [{ t: 'refresh' }, [{ t: 'roundCount', what: 'refreshes', n: 4 }], 'syr', { perRound: 1 }]);
+  // 盟约“达到 / 首次到达N层”接着刷新时：层数至少为 N
+  const own = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '奇迹' };
+  assert.deepEqual(shape(one('<首次到达100层>调度中心刷新时至少出现一名等同于当前调度中心等级的干员', own)),
+    [{ t: 'refresh' }, [{ t: 'layers', bond: 'this', n: 100 }], [{ t: 'shopChess', kind: 'tier', count: 1 }], null]);
+  assert.deepEqual(shape(one('<达到20层>休整期首次主动刷新后的装备购买价格降低为1', own)),
+    [{ t: 'refresh' }, [{ t: 'first', per: 'round' }, { t: 'layers', bond: 'this', n: 20 }], [{ t: 'slotPrice', count: 1, value: { n: 1 } }], null]);
+  // 精锐特质的效果写在普通特质的说明里：不是效果（精锐特质另有一行）
+  assert.deepEqual(parseLine('本干员合成为精锐状态后，上述特殊招募变为V阶干员', trait), []);
+  // 只能接在对应的时机后面
+  assert.equal(parseLine('<获得时>改为与调度中心中随机一名干员交换', trait), null);
+  assert.equal(parseLine('<获得时>获得1次额外的晋升奖励', trait), null);
+});
+
+test('策略中没写时间的“第N回合获得”“初始获得”“每N回合获得”在进入休整期时；“第N回合开始时”在回合开始时', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const band = { attach: 'band', bondByName: () => null, itemByName: (n) => (n === '教鞭' ? 'whip' : n === '画卷' ? 'scroll' : null) };
+  const whenOf = (line) => parseLine(line, band)?.map((r) => [r.when.t, r.if]);
+  assert.deepEqual(whenOf('【幻画为真】第1回合获得1个特殊法术<画卷>'), [['prepStart', [{ t: 'round', mode: 'at', n: 1 }]]]);
+  assert.deepEqual(whenOf('【商业包装】初始获得1个<画卷>'), [['prepStart', [{ t: 'round', mode: 'at', n: 1 }]]]);
+  assert.deepEqual(whenOf('【加练！】每2个回合获得1个特殊法术<教鞭>'), [['prepStart', [{ t: 'round', mode: 'every', n: 2, from: 2 }]]]);
+  assert.deepEqual(whenOf('【测试】第8回合开始时，获得1个<教鞭>'), [['roundStart', [{ t: 'round', mode: 'at', n: 8 }]]]);
 });

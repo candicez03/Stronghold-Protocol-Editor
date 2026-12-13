@@ -40,6 +40,98 @@ export const PREP_ACTIONS = {
   freeRefresh(a, x, k) {
     x.ctx.grantFreeRefresh(Math.floor(k.value(a.value, x)));
   },
+  // 下次刷新：原版的 grantBondRefresh，下一次刷新（包括新回合开始时的刷新）至少出现 count 名该盟约的干员。
+  // 下次主动刷新：记下一次，由 prep/track.js 在主动刷新时用掉（刷新按钮随即显示特殊刷新）。
+  specialRefresh(a, x, k) {
+    const bond = k.bondOf(a.bond, x.rule);
+    if (!bond) return;
+    if (a.on !== 'manual') return void x.ctx.grantBondRefresh(bond, a.count);
+    x.ctx.incCounter(k.PREFIX + 'armed:' + bond + ':' + a.count, 1);
+    if (x.ctx.armSpecialRefresh) x.ctx.armSpecialRefresh();
+  },
+  // 把调度中心里其他未售出的干员换掉，直到至少有 count 名符合的（换上的不高于调度中心等级）
+  shopChess(a, x, k) {
+    const ctx = x.ctx;
+    const level = Math.max(1, ctx.shopLevel());
+    const bond = a.kind === 'bond' ? k.bondOf(a.bond, x.rule) : null;
+    if (a.kind === 'bond' && !bond) return;
+    const ok = (id) => (bond ? (k.rec(ctx, { id }).bonds || []).indexOf(bond) >= 0 : Number(k.rec(ctx, { id }).tier) === level);
+    k.fillShop(ctx, ok, () => ctx.rollChess(bond ? { bond, maxTier: level } : { tier: level }), a.count);
+  },
+  // 复制一名等阶最高的干员到另一格并冻结（等阶相同的随机选）
+  shopCopy(a, x, k) {
+    const ctx = x.ctx;
+    const slots = ctx.shopSlots();
+    const idx = k.chessSlots(ctx);
+    if (idx.length < 2) return;
+    const tierOf = (i) => Number(k.rec(ctx, { id: slots[i].id }).tier) || 0;
+    let best = -1;
+    for (const i of idx) best = Math.max(best, tierOf(i));
+    const src = ctx.rng.pick(idx.filter((i) => tierOf(i) === best));
+    const dst = ctx.rng.pick(idx.filter((i) => i !== src));
+    ctx.setShopSlot(dst, { kind: 'chess', id: slots[src].id, frozen: true });
+  },
+  takeShop(a, x, k) {
+    for (let n = 0; n < a.count; n++) {
+      const idx = k.chessSlots(x.ctx);
+      if (!idx.length) return;
+      const i = x.ctx.rng.pick(idx);
+      if (x.ctx.grantChess(x.ctx.shopSlots()[i].id)) x.ctx.setShopSlot(i, null);
+    }
+  },
+  // 售出时：售出的干员放进调度中心随机一格，换回那一格的干员，这次不获得资金
+  swapShop(a, x, k) {
+    const ev = x.ev;
+    const p = ev && ev.piece;
+    if (!p || p.kind === 'item' || !Number.isFinite(ev.gain)) return;
+    const idx = k.chessSlots(x.ctx);
+    if (!idx.length) return;
+    const i = x.ctx.rng.pick(idx);
+    if (!x.ctx.grantChess(x.ctx.shopSlots()[i].id)) return;
+    x.ctx.setShopSlot(i, { kind: 'chess', id: p.id });
+    ev.gain = 0;
+  },
+  // 免费特殊招募：与官方特质相同，从原版的招募池 pool_chess_shop_N_reward 抽几名不同的干员，选 1 名；晋升奖励按原版的默认等阶
+  recruit(a, x, k) {
+    const ctx = x.ctx;
+    if (a.tier === 'reward') return void ctx.offerChess(null, {});
+    const tier = Number(a.tier);
+    const pool = 'pool_chess_shop_' + tier + '_reward';
+    const has = !!(ctx.data && ctx.data.choices && ctx.data.choices.pools && ctx.data.choices.pools[pool]);
+    const count = ctx.gd && ctx.gd.rewardOffer ? Number(ctx.gd.rewardOffer().count) || 3 : 3;
+    const list = [];
+    for (let i = 0; i < count * 4 && list.length < count; i++) {
+      const id = has ? (ctx.rollPool(pool) || {}).id : ctx.rollChess({ tier });
+      if (id && list.indexOf(id) < 0) list.push(id);
+    }
+    ctx.offerChess(list.length ? list : null, { tier });
+  },
+  offerItems(a, x, k) {
+    const ctx = x.ctx;
+    const level = ctx.shopLevel();
+    const ids = [];
+    for (let i = 0; i < a.count * 6 && ids.length < a.count; i++) {
+      const opts = { exclude: ids.slice() };
+      if (a.tier !== 'any') opts.maxTier = a.tier === 'up' ? Math.min(6, level + 1) : level;
+      const id = ctx.rollItem(opts);
+      if (!id) break;
+      if (ids.indexOf(id) < 0) ids.push(id);
+    }
+    if (ids.length) ctx.offerItems(ids);
+  },
+  // 调度中心中前 count 件未售出的装备改价（原版 setShopSlot 的 price）
+  slotPrice(a, x, k) {
+    const n = Math.max(0, Math.floor(k.value(a.value, x)));
+    const slots = x.ctx.shopSlots();
+    let left = a.count;
+    for (let i = 0; i < slots.length && left > 0; i++) {
+      const s = slots[i];
+      if (s && s.kind === 'item' && !s.sold) {
+        x.ctx.setShopSlot(i, { kind: 'item', id: s.id, frozen: s.frozen, price: n });
+        left--;
+      }
+    }
+  },
   // 购买价格。内核的 onPrice 传入 x.pricing：{ live: true } 时按当时的数值，否则为之前记下的 { n }。
   // 其他时机：从此永久生效，记下数值（加减累计，改为取最后一次），由内核在 onPrice 中读出。
   price(a, x, k) {

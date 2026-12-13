@@ -48,10 +48,13 @@ export const NOTES = [
 /** 不带括号写在句尾的“，此干员在整备区也有效”。 */
 export const BENCH_TAIL = /，此干员在整备区时?也(?:有效|生效)$/;
 
+/** 不带括号写在句尾的“，每回合至多触发N次”（同括号里的写法）。 */
+export const PER_ROUND_TAIL = /，每回合至多触发(\d+)次$/;
+
 /**
  * 句首（可以连续出现几个，按顺序反复尝试）。apply(m, st) 修改 st = { conds, per, layer, event, limit }：
  *   conds 条件；per 数值的“每有…”；layer 数值的“受层数影响”{ every, bondNames }；event 战斗中或句中写出的时机；limit 次数限制
- *   event.bondNames：触发者只算这些盟约的干员，由 sentence 换成 whoBond
+ *   event.bondNames：触发者只算这些盟约的干员，由 sentence 换成 whoBond；event.also(盟约 id 列表) → 随之加上的条件
  */
 export const OPENERS = [
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
@@ -194,7 +197,71 @@ export const OPENERS = [
       if (int(m[1]) > 1) st.limit = { ...st.limit, every: int(m[1]) };
     },
   },
-  { re: /^刷新(?:调度中心|商店)时，?/, apply: (m, st) => (st.event = { t: 'refresh' }) },
+  { re: /^(?:调度中心)?刷新(?:调度中心|商店)?时，?/, apply: (m, st) => (st.event = { t: 'refresh' }) },
+  // ---- 调度中心（策略的写法） ----
+  {
+    // “每回合前2次主动刷新为特殊刷新：…”“每回合首次主动刷新为特殊刷新：…”
+    re: /^每回合(?:前(\d+)次|首次)主动刷新为特殊刷新：/,
+    apply(m, st) {
+      st.event = { t: 'refresh' };
+      if (m[1]) st.limit = { ...st.limit, perRound: Number(m[1]) };
+      else st.conds.push({ t: 'first', per: 'round' });
+    },
+  },
+  { re: /^每次主动刷新均变为特殊刷新：/, apply: (m, st) => (st.event = { t: 'refresh' }) },
+  {
+    // “休整期首次主动刷新后的装备购买价格降低为1”：只看本回合的第一次刷新（原版 roundStats().refreshes === 1），
+    // 因此“第一次”排在行首的“达到N层”之前，第一次刷新时层数不够也算用掉
+    re: /^休整期首次主动刷新后(?=的?装备购买价格)/,
+    apply(m, st) {
+      st.event = { t: 'refresh' };
+      st.conds.unshift({ t: 'first', per: 'round' });
+    },
+  },
+  {
+    // “每回合内主动刷新4次调度中心后”：本回合第 4 次刷新时（之后由“每回合至多触发1次”限制）
+    re: /^每回合内主动刷新(\d+)次(?:调度中心)?后，?/,
+    apply(m, st) {
+      st.event = { t: 'refresh' };
+      st.conds.push({ t: 'roundCount', what: 'refreshes', n: Number(m[1]) });
+    },
+  },
+  {
+    // “升级调度中心至2、4和6级后”
+    re: /^升级调度中心至(?:(2、4和6)|(\d))级后，?/,
+    apply(m, st) {
+      st.event = { t: 'levelUp' };
+      st.conds.push(m[1] ? { t: 'shopLevel', mode: 'even' } : { t: 'shopLevel', mode: 'at', n: Number(m[2]) });
+    },
+  },
+  { re: /^(?:每次)?升级调度中心时，?/, apply: (m, st) => (st.event = { t: 'levelUp' }) },
+  {
+    re: /^每回合首次(装备合并进阶|晋升精锐干员)时，?/,
+    apply(m, st) {
+      st.event = { t: m[1] === '装备合并进阶' ? 'itemMerge' : 'merge' };
+      st.conds.push({ t: 'first', per: 'round' });
+    },
+  },
+  {
+    // “每回合首次出售初始干员时”：售出的是普通干员，且是本回合第一次（先判断是不是精锐，精锐不计次数）
+    re: /^每回合首次(?:出售|售出)初始干员时，?/,
+    apply(m, st) {
+      st.event = { t: 'sold', who: 'allies' };
+      st.conds.push({ t: 'state', who: 'self', state: 'elite', neg: 'yes' }, { t: 'first', per: 'round' });
+    },
+  },
+  {
+    re: /^偶数回合的休整期开始时，?/,
+    apply(m, st) {
+      st.event = { t: 'prepStart' };
+      st.conds.push({ t: 'round', mode: 'even' });
+    },
+  },
+  {
+    // “每回合购买的首名【谢拉格】干员消耗资金为1”：计算价格时，这名干员属于该盟约，且本回合还没买过该盟约的干员
+    re: /^每回合(?:购买的首名|首次购买的)(【[^】]+】)干员(?=消耗资金为)/,
+    apply: (m, st) => (st.event = { t: 'pricing', bondNames: namesIn(m[1]), also: (ids) => [{ t: 'firstBuy', bond: ids[0] }] }),
+  },
   { re: /^(?:战场上|战斗中)?每(\d+(?:\.\d+)?)秒，?/, apply: (m, st) => (st.event = { t: 'every', sec: Number(m[1]) }) },
   {
     // “【谢拉格】干员攻击不处于寒冷或冻结状态的敌人时”（由 REWRITES 的“对…敌人额外提升至”改写而来）
@@ -235,23 +302,31 @@ export const OPENERS = [
     },
   },
   {
-    re: /^第(\d+)回合(?:开始)?时?，?/,
+    re: /^第(\d+)回合开始时，?/,
     apply(m, st) {
       st.event = { t: 'roundStart' };
+      st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
+    },
+  },
+  // 没写时间的“第3回合获得”“初始获得”“每5回合获得”：与原版的 preparation_start_* 相同，在进入休整期时
+  {
+    re: /^第(\d+)回合时?，?/,
+    apply(m, st) {
+      st.event = { t: 'prepStart' };
       st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
     },
   },
   {
     re: /^初始/,
     apply(m, st) {
-      st.event = { t: 'roundStart' };
+      st.event = { t: 'prepStart' };
       st.conds.push({ t: 'round', mode: 'at', n: 1 });
     },
   },
   {
     re: /^每(\d+)个?回合/,
     apply(m, st) {
-      st.event = { t: 'roundStart' };
+      st.event = { t: 'prepStart' };
       st.conds.push({ t: 'round', mode: 'every', n: Number(m[1]), from: Number(m[1]) });
     },
   },

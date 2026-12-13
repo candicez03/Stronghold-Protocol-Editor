@@ -27,6 +27,12 @@ export const PREP_TRIGGERS = {
   // 计算购买价格：只读，由内核的 onPrice 处理（见 runtimePrep.js）
   pricing: { hook: 'onPrice', own: true },
   merge: { hook: 'onMerge', piece: true },
+  itemMerge: {
+    hook: 'onMerge',
+    skip(ev) {
+      return !ev || ev.kind !== 'item';
+    },
+  },
   spend: {
     hook: 'onSpend',
     // 累计花费每跨过一个 N 触发一次

@@ -48,9 +48,20 @@ export const PREP_CONDITIONS = {
   },
   // 备战中只看本次的棋子（“阻挡敌人”只在战斗中成立）
   state(c, x, k) {
-    if (c.state === 'elite') return k.isElite(x.ctx, x.piece);
-    if (c.state === 'equipped') return !!(x.piece && Array.isArray(x.piece.items) && x.piece.items.length);
-    return false;
+    const on = c.state === 'elite' ? k.isElite(x.ctx, x.piece) : c.state === 'equipped' ? !!(x.piece && Array.isArray(x.piece.items) && x.piece.items.length) : false;
+    return c.neg === 'yes' ? !on : on;
+  },
+  shopLevel(c, x) {
+    const n = Number(x.ctx.shopLevel()) || 0;
+    return c.mode === 'even' ? n % 2 === 0 : c.mode === 'from' ? n >= c.n : n === c.n;
+  },
+  roundCount(c, x, k) {
+    return (Number(k.roundStats(x.ctx)[c.what]) || 0) >= c.n;
+  },
+  // 本回合买过的盟约由 prep/track.js 的 firstBuy 记下
+  firstBuy(c, x, k) {
+    const bond = k.bondOf(c.bond, x.rule);
+    return !!bond && x.ctx.counter(k.PREFIX + 'bought:' + bond) !== x.ctx.round;
   },
   onBoard(c, x, k) {
     const n = k.chessOnly(x.ctx.board()).filter((p) => k.matchesWho(c.who, p, x)).length;

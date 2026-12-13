@@ -149,13 +149,14 @@ export function fakeBattle({ players, units = [], enemies = [], rng = () => 0, c
 export const calls = (log, kind) => log.filter((x) => x[0] === kind).map((x) => x.slice(1));
 
 /**
- * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats }。
+ * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop }。
+ * shop：调度中心的格 [{ kind, id, price, sold, frozen }]。
  * 棋子：{ uid, id, row, col, golden, items }；chess：{ 棋子记录 id: { charId, bonds, tier, isGolden } }。
  */
 export function fakePrep(state = {}, chess = {}) {
   const log = [];
   const counters = {};
-  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, ...state };
+  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], ...state };
   const rng = () => 0;
   rng.pick = (list) => list[0];
   rng.shuffle = (list) => list;
@@ -192,6 +193,13 @@ export function fakePrep(state = {}, chess = {}) {
     triggerGarrisons: (uid, ev) => log.push(['trigger', uid, ev]),
     setPrice: (n) => log.push(['setPrice', n]),
     modifyPrice: (n) => log.push(['price', n]),
+    shopSlots: () => s.shop,
+    setShopSlot: (i, slot) => ((s.shop[i] = slot), log.push(['slot', i, slot])),
+    grantBondRefresh: (b, n) => log.push(['bondRefresh', b, n]),
+    armSpecialRefresh: () => log.push(['arm']),
+    markSpecialRefresh: () => log.push(['mark']),
+    offerChess: (ids, o) => log.push(['offerChess', ids, o]),
+    offerItems: (ids) => log.push(['offerItems', ids]),
   };
   return ctx;
 }

@@ -619,6 +619,11 @@ test('官方策略加积木：选了这个策略才生效（战斗里法术抗�
     // 弱点伤害：原版的 damageCalculate 钩子里按敌人的防御力和法术抗性改伤害类型
     { id: 'wk', when: { t: 'always' }, do: [{ t: 'weakness', who: 'allies', dur: 'battle' }] },
     { id: 'buy', when: { t: 'buy', who: 'allies' }, if: [{ t: 'memberOf', bond: [buyBond] }], do: [{ t: 'funds', value: { n: 5 } }], limit: { every: 2 } },
+    // 调度中心：每回合购买的首名该盟约干员价格为 1；升级时拿走一名、下次主动刷新全换成该盟约；每回合首次售出普通干员时交换
+    { id: 'first', when: { t: 'pricing' }, if: [{ t: 'memberOf', bond: [buyBond] }, { t: 'firstBuy', bond: buyBond }], do: [{ t: 'price', who: 'allies', value: { n: 1 }, set: 'set' }] },
+    { id: 'take', when: { t: 'levelUp' }, do: [{ t: 'takeShop', count: 1 }] },
+    { id: 'arm', when: { t: 'levelUp' }, do: [{ t: 'specialRefresh', on: 'manual', bond: buyBond, count: 6 }] },
+    { id: 'swap', when: { t: 'sold', who: 'allies' }, if: [{ t: 'state', who: 'self', state: 'elite', neg: 'yes' }, { t: 'first', per: 'round' }], do: [{ t: 'swapShop' }] },
   ] });
   const built = buildPlugin(p, inst);
   assert.deepEqual(built.problems, []);
@@ -670,6 +675,8 @@ test('策略的备战效果', run, async () => {
     }
     assert.equal(gain[BAND] - gain.none, 7, '选了策略才 +7 层：' + JSON.stringify(gain));
     ps.bandId = BAND;
+    const price = (id) => ps.priceOf({ kind: 'chess', id, basePrice: 3 });
+    assert.deepEqual([price(${JSON.stringify(member.chessId)}), price(${JSON.stringify(outsider.chessId)})], [1, 3], '本回合第一名该盟约干员的价格为 1');
     const f0 = ps.funds;
     ps.hand.fill(null);
     for (const id of [${JSON.stringify(member.chessId)}, ${JSON.stringify(outsider.chessId)}, ${JSON.stringify(member.chessId)}]) {
@@ -677,6 +684,28 @@ test('策略的备战效果', run, async () => {
       h.m.dispatch(ps, 'onBuy', { piece, price: 0, kind: 'chess' });
     }
     assert.equal(ps.funds - f0, 5, '第 2 名该盟约的干员时 +5 资金，中间的不算');
+    assert.equal(price(${JSON.stringify(member.chessId)}), 3, '买过之后照常');
+    // 升级：拿走调度中心的一名干员（那一格空出），记下一次特殊刷新
+    const inHand = () => ps.hand.filter(Boolean).length;
+    const h0 = inHand();
+    h.m.dispatch(ps, 'onLevelUp', { level: 2 });
+    assert.equal(inHand() - h0, 1, '拿走一名');
+    assert.ok(ps.shop.specialRefreshCharges >= 1, '刷新按钮显示特殊刷新');
+    ps.funds = 99;
+    ps.refresh();
+    const bondsOf = (id) => ps.gd.chess(id)?.bonds ?? [];
+    const shown = ps.shop.slots.filter((s) => s && s.kind === 'chess' && !s.sold);
+    assert.ok(shown.length && shown.every((s) => bondsOf(s.id).includes(${JSON.stringify(buyBond)})), JSON.stringify(shown));
+    assert.equal(ps.shop.specialRefresh, true);
+    // 售出普通干员：与调度中心随机一名交换，不获得资金；同一回合第二次照常
+    const sold = give(h.m, ps, ${JSON.stringify(member.chessId)}, 'hand');
+    const ev = { piece: sold, gain: 1 };
+    h.m.dispatch(ps, 'onSold', ev);
+    assert.equal(ev.gain, 0);
+    assert.ok(ps.shop.slots.some((s) => s && s.id === ${JSON.stringify(member.chessId)} && !s.sold), '售出的干员进了调度中心');
+    const ev2 = { piece: give(h.m, ps, ${JSON.stringify(member.chessId)}, 'hand'), gain: 1 };
+    h.m.dispatch(ps, 'onSold', ev2);
+    assert.equal(ev2.gain, 1);
   } finally { h.m.dispose(); }
 });
 `,

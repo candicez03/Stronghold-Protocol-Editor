@@ -120,7 +120,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null };
   s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
@@ -184,6 +184,7 @@ function sentence(s0, head, ctx) {
   const value = (n) => {
     const v = per ? { n: 0, per: { add: n, what: per.what, ...(per.every > 1 ? { every: per.every } : {}), ...(perBond ? { bond: perBond } : {}) } }
       : layerIds ? { n: 0, layer: { add: n, every: st.layer.every, bond: layerIds.length > 1 ? layerIds : layerIds[0] } } : { n };
+    if (notes.grow) v.grow = { add: 1, every: notes.grow };
     if (notes.max) v.max = notes.max;
     return v;
   };
@@ -191,7 +192,12 @@ function sentence(s0, head, ctx) {
   if (!steps) return null;
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;
-  if (notes.bench) conds.push({ t: 'inBench' });
+  if (notes.bench === true) conds.push({ t: 'inBench' });
+  else if (notes.bench) {
+    const ids = bonds(notes.bench);
+    if (!ids) return null;
+    conds.push({ t: 'inBench', need: 'active', bond: ids });
+  }
   // 没有时机的：购买价格在“调度中心计算购买价格时”，售出价格在“售出本干员时”，其他为战斗中常驻（属性）
   if (!when) when = steps.every((x) => x.t === 'price') ? { t: 'pricing' } : steps.every((x) => x.t === 'sellPrice') ? { t: 'sold', who: 'self' } : { t: 'always' };
   const rule = normalizeRule({ id: 'r1', when, if: conds, do: steps, ...(head.tier ? { tier: head.tier } : {}), ...(limit ? { limit } : {}) });

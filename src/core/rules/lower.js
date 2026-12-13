@@ -146,7 +146,7 @@ function traitDsl(rule) {
   if (rule.if.length !== active.length + tier.length || active.length > 1 || tier.length > 1 || (tier.length && !active.length)) return null;
   const cond = active.length ? { bond: active[0].bond, tier: tier[0]?.n ?? 1 } : null;
   const a = rule.do[0];
-  const num = (v) => (v && !v.layer && !v.per && !v.max ? { n: v.n, elite: v.elite ?? v.n } : null);
+  const num = (v) => (v && !v.layer && !v.per && !v.grow && !v.max ? { n: v.n, elite: v.elite ?? v.n } : null);
   if (a.t === 'funds') {
     const v = num(a.value);
     return v ? { kind: `${when}.funds`, normal: { amount: v.n }, elite: { amount: v.elite }, bonds: [], item: '', dir: 'front', cond } : null;

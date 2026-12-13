@@ -35,6 +35,8 @@ export function normalizeValue(v, def = 0) {
     if (v.per.eliteAdd != null && Number(v.per.eliteAdd) !== out.per.add) out.per.eliteAdd = num(v.per.eliteAdd, out.per.add);
     if (Number(v.per.eliteEvery) > 0 && Math.trunc(Number(v.per.eliteEvery)) !== (out.per.every ?? 1)) out.per.eliteEvery = Math.trunc(Number(v.per.eliteEvery));
   }
+  // 每次触发后升级（备战）：已触发的次数每满 every 次再加 add
+  if (v.grow && Number(v.grow.add)) out.grow = { add: num(v.grow.add, 0), every: Math.max(1, Math.trunc(num(v.grow.every, 1))) };
   if (Number(v.max)) out.max = num(v.max, 0);
   // 精锐与普通相同时不写（同一个数只有一种写法，照搬官方特质时才能识别）
   if (v.elite != null && Number.isFinite(Number(v.elite)) && Number(v.elite) !== out.n) out.elite = Number(v.elite);
@@ -42,7 +44,7 @@ export function normalizeValue(v, def = 0) {
 }
 
 /** 数值只是一个数（没有层数、上限等）时返回该数。 */
-export const plainValue = (v) => (v && !v.layer && !v.per && !v.max && v.elite == null ? v.n : null);
+export const plainValue = (v) => (v && !v.layer && !v.per && !v.grow && !v.max && v.elite == null ? v.n : null);
 
 /** 规整一个参数（按词表中的定义）。 */
 function param(def, v) {
@@ -274,6 +276,7 @@ export function valueText(v, { pct = false, signed = false, names = defaultNames
     parts.push(s);
   }
   let out = parts.join('，');
+  if (val.grow) out += `（每${val.grow.every > 1 ? `触发${val.grow.every}次` : '次触发'}后升级${sign(val.grow.add)}${f(val.grow.add)}）`;
   if (val.max) out += `（至多${f(val.max)}）`;
   return out;
 }
@@ -409,7 +412,7 @@ export function ruleText(rule, names = defaultNames) {
     head = `第${r3.n}回合起，每回合开始时`;
     list = list.filter((c) => c !== r3);
   }
-  const bench = list.some((c) => c.t === 'inBench');
+  const bench = list.find((c) => c.t === 'inBench');
   list = list.filter((c) => c.t !== 'inBench');
   const conds = list.map((c) => condText(c, N)).filter(Boolean);
   const steps = [];
@@ -429,7 +432,7 @@ export function ruleText(rule, names = defaultNames) {
   ].filter(Boolean);
   const cond = conds.length ? `${conds.join('且')}时，` : '';
   const body = steps.join('；') || '（尚无动作）';
-  if (bench) lim.push('在整备区里也有效');
+  if (bench) lim.push(condText(bench, N));
   const text = `${head && head !== '一直' ? `${head}，` : ''}${cond}${body}${lim.length ? `（${lim.join('，')}）` : ''}`;
   return rule.grant ? `${grantText(rule.grant, N)}“${text}”` : text;
 }
@@ -468,6 +471,7 @@ export function checkRule(rule, ctx) {
     if (tdef.pure && (c.t === 'first' || c.t === 'chance')) problems.push(`“${triggerText(rule.when)}”不能判断“${condText(c)}”：计算价格时不能计次数，也不能随机。`);
     if (def.side !== 'both' && def.side !== side) problems.push(`条件“${condText(c)}”用在${side === 'battle' ? '战斗' : '备战'}的效果里不成立。`);
     if (c.t === 'tier' && ctx.attach !== 'bond' && ctx.attach !== 'addon') problems.push('“本盟约达到第几档”只能写在盟约里。');
+    if (c.t === 'inBench' && c.need === 'active' && !(c.bond ?? []).length) problems.push('“已激活某盟约时在整备区里也有效”尚未选择盟约。');
     optionSides(def, c, side, problems);
   }
   // 触发者、条件的对象和授予特质的对象按盟约筛选
@@ -483,6 +487,7 @@ export function checkRule(rule, ctx) {
     }
     if ((def.run.length === 1 && def.run[0] === 'official') || (a.t === 'buff' && STATS[a.stat]?.official)) problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
     optionSides(def, a, side, problems);
+    if (side === 'battle' && Object.values(a).some((v) => v && typeof v === 'object' && v.grow)) problems.push(`“${actionText(a)}”的“每次触发后升级”只能用在备战阶段。`);
     if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {
       if (!a.token) problems.push('尚未选择召唤物。');

@@ -173,6 +173,8 @@ export function prepHandler(RULES) {
       const add = elite && v.per.eliteAdd != null ? v.per.eliteAdd : v.per.add;
       n += add * Math.floor(perCount(v.per, x) / every);
     }
+    // 每次触发后升级：这条效果已触发的次数（内核在每次运行后计数）
+    if (v.grow) n += v.grow.add * Math.floor((Number(ctx.counter(PREFIX + 'grow:' + rule.id)) || 0) / (v.grow.every || 1));
     if (v.max) n = Math.min(n, v.max);
     return n;
   }
@@ -199,8 +201,10 @@ export function prepHandler(RULES) {
       return matchesWho(rule.when.who || (o.kind === 'trait' ? 'self' : 'members'), piece, { rule, ctx, piece, ev }) ? [piece] : [];
     }
     if (o.kind !== 'trait') return [null];
-    const inBench = rule.if.some((c) => c.t === 'inBench');
-    const pool = chessOnly(ctx.board()).concat(inBench ? chessOnly(ctx.hand()) : []);
+    // 整备区也有效；“已激活某盟约时”：其中任意一个已激活时才算上整备区（与官方相同）
+    const bench = rule.if.find((c) => c.t === 'inBench');
+    const benchOk = !!bench && (bench.need !== 'active' || (bench.bond || []).some((b) => bondInfo(ctx, bondOf(b, rule)).active));
+    const pool = chessOnly(ctx.board()).concat(benchOk ? chessOnly(ctx.hand()) : []);
     return pool.filter((p) => charOf(ctx, p) === o.char);
   }
   /** 每回合的次数限制：达到时返回 true，否则计一次。 */
@@ -235,7 +239,15 @@ export function prepHandler(RULES) {
       if (limited(rule, ctx)) continue;
       const f = H.act[rule.act.t];
       if (f) f(rule.act, x, k);
+      if (grows(rule.act)) ctx.incCounter(PREFIX + 'grow:' + rule.id, 1);
     }
+  }
+  /** 动作中有“每次触发后升级”的数值。 */
+  function grows(o) {
+    if (!o || typeof o !== 'object') return false;
+    if (o.grow) return true;
+    for (const key in o) if (grows(o[key])) return true;
+    return false;
   }
   function dispatch(hook, ctx, ev) {
     for (const rule of rules) {

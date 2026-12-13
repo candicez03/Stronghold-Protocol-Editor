@@ -12,7 +12,7 @@ const V = (n) => ({ n });
 /** 数值表达式只有基础值时返回基础值；有层数时返回 { base, perLayer }。 */
 function layerValue(v, bond = 'this') {
   const val = normalizeValue(v);
-  if (val.per || val.max || val.elite != null) return null;
+  if (val.per || val.grow || val.max || val.elite != null) return null;
   if (!val.layer) return { base: val.n, perLayer: 0 };
   if (val.layer.every !== 1 || val.layer.bond !== bond) return null;
   return { base: val.n, perLayer: val.layer.add };
@@ -122,7 +122,7 @@ const TRAIT_SHAPES = {
     act: (v, e) => ({ t: 'layers', which: 'pick', bond: e.bonds, value: { n: 0, per: { add: v.layer.n, what: 'roundSpend', every: v.count.n, eliteAdd: v.layer.elite, eliteEvery: v.count.elite } }, needActive: 'yes' }),
   },
   'prepEnd.neighbor': { when: 'prepEnd', act: (v, e) => ({ t: 'layers', which: 'neighbors', dir: e.dir, value: v.count, needActive: 'yes' }) },
-  'prepEnd.nextFunds': { when: 'prepEnd', act: (v) => ({ t: 'nextFunds', value: v.count }), cond: (e) => [{ t: 'active', bond: e.bonds[0] ?? '' }, { t: 'inBench' }] },
+  'prepEnd.nextFunds': { when: 'prepEnd', act: (v) => ({ t: 'nextFunds', value: v.count }), cond: (e) => [{ t: 'inBench', need: 'active', bond: e.bonds }] },
   'sold.nextFunds': { when: 'sold', act: (v) => ({ t: 'nextFunds', value: v.count }) },
   'sold.refresh': { when: 'sold', act: (v) => ({ t: 'freeRefresh', value: v.count }) },
 };
@@ -187,12 +187,13 @@ function guessTraitEffect(kind, spec, act, rule) {
     normal.layer = val.per.add;
     elite.layer = val.per.eliteAdd ?? val.per.add;
   } else {
-    if (val.layer || val.per || val.max) return null;
+    if (val.layer || val.per || val.grow || val.max) return null;
     normal[keys[0]] = val.n;
     elite[keys[0]] = val.elite ?? val.n;
   }
   const fromCond = rule.if.find((c) => c.t === 'active')?.bond;
-  const bonds = Array.isArray(act.bond) ? act.bond : fromCond ? [fromCond] : [];
+  const benchBonds = rule.if.find((c) => c.t === 'inBench' && c.need === 'active')?.bond ?? [];
+  const bonds = Array.isArray(act.bond) ? act.bond : benchBonds.length ? benchBonds : fromCond ? [fromCond] : [];
   return { kind, normal, elite, bonds, item: act.item ?? '', dir: act.dir ?? 'front', cond: null };
 }
 

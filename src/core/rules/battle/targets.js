@@ -233,18 +233,17 @@ export const BATTLE_PER = {
   elite(ctx, k) {
     return k.ownOps(ctx.ps).filter(k.isElite).length;
   },
-  members(ctx, k) {
-    return k.ownOps(ctx.ps).filter((u) => k.isMember(u, ctx.owner, ctx.ps)).length;
+  // 选了盟约时只数这个盟约的干员，不选时为本盟约
+  members(ctx, k, per) {
+    if (!per || !per.bond) return k.ownOps(ctx.ps).filter((u) => k.isMember(u, ctx.owner, ctx.ps)).length;
+    const bond = per.bond === 'top' ? k.H.layerBonds.top(null, ctx, k)[0] : k.bondOf(per.bond, ctx);
+    return bond ? k.ownOps(ctx.ps).filter((u) => k.bondsOf(u).indexOf(bond) >= 0).length : 0;
   },
   activeBonds(ctx, k) {
     return Object.keys(ctx.ps.bonds || {}).filter((b) => k.tierOf(ctx.ps, b) > 0).length;
   },
   tiers(ctx, k, per) {
-    let bond = per && per.bond ? k.bondOf(per.bond, ctx) : null;
-    if (per && per.bond === 'top') {
-      bond = null;
-      for (const b of Object.keys(ctx.ps.bonds || {})) if (k.tierOf(ctx.ps, b) > 0 && (!bond || k.layersOf(ctx.ps, b) > k.layersOf(ctx.ps, bond))) bond = b;
-    }
+    const bond = per && per.bond ? (per.bond === 'top' ? k.H.layerBonds.top(null, ctx, k)[0] : k.bondOf(per.bond, ctx)) : null;
     if (per && per.bond && !bond) return 0;
     const seen = {};
     for (const u of k.ownOps(ctx.ps)) if (!bond || k.bondsOf(u).indexOf(bond) >= 0) seen[k.defOf(u).tier || 0] = 1;

@@ -251,7 +251,13 @@ export const CONDITIONS = Object.freeze({
     params: { cmp: { type: 'enum', options: { least: '至少有', only: '只有' }, def: 'least' }, n: { type: 'int', min: 1, max: 12, def: 2 }, who: { type: 'who', def: 'elite' } },
   },
   sameRow: { cat: 'board', text: '同一行至少有{n}名干员', params: { n: { type: 'int', min: 1, max: 9, def: 3 } }, side: 'both', run: ['official', 'script'], hint: '备战中看棋盘上的这一行，战斗中看触发者所在的这一行（都包括自己）' },
-  inBench: { cat: 'board', text: '在整备区里也有效', side: 'prep', run: ['official', 'script'] },
+  inBench: {
+    cat: 'board', side: 'prep', run: ['official', 'script'], text: { by: 'need', always: '在整备区里也有效', active: '已激活{bond}时在整备区里也有效' },
+    params: {
+      need: { type: 'enum', options: { always: '总是', active: '已激活某盟约时' }, def: 'always' },
+      bond: { type: 'bond', def: '', many: true, when: { need: 'active' }, hint: '选几个时，其中任意一个已激活就有效' },
+    },
+  },
 });
 
 // ---- 动作（做什么） ---------------------------------------------------------------------------------------------
@@ -441,6 +447,11 @@ export const ACTIONS = Object.freeze({
     params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } },
   },
   deployCap: { cat: 'other', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
+  convertTemp: {
+    cat: 'layers', side: 'prep', text: '{bond}临时层数转为固定层数：{value}层', run: ['script'],
+    hint: '临时层数不够时有多少转多少；转出的层数不要求盟约已激活',
+    params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 2 } },
+  },
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
   triggerTrait: {
@@ -466,7 +477,7 @@ export const ACTIONS = Object.freeze({
 /** same：数值恰好等于这个数量（基础为 0、每 1 个 +1）时的读法。 */
 export const VALUE_PER = Object.freeze({
   elite: { label: '场上的精锐干员', text: (k) => `场上每有${k}名精锐干员` },
-  members: { label: '场上的本盟约干员', text: (k) => `场上每有${k}名本盟约干员` },
+  members: { label: '场上的盟约干员', bond: true, anyLabel: '本盟约', text: (k, b = '') => `场上每有${k}名${b || '本盟约'}干员` },
   activeBonds: { label: '已激活的盟约', text: (k) => `每有${k}种已激活的盟约` },
   tiers: { label: '场上不同等阶的干员', bond: true, text: (k, b = '') => `场上每有${k}名不同阶的${b}干员` },
   equipped: { label: '携带装备的干员', text: (k) => `每有${k}名携带装备的干员` },

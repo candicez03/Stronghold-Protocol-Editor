@@ -549,6 +549,7 @@ test('备战解释器：每花费N资金、每叠加N层、首次达到N层、�
 test('备战解释器：购买价格只读不改计数，按对象和条件改价或定价', () =>
   bothPrep(({ handler }) => {
     const owner = { kind: 'bond', bond: 'yan', tier: 1 };
+    // 旧工程的写法（接在“获得本干员时”）规整后换成“调度中心计算购买价格时”
     const h = handler({
       prep: flatRules(
         owner,
@@ -564,7 +565,7 @@ test('备战解释器：购买价格只读不改计数，按对象和条件改�
     h.onPrice(ctx, { kind: 'chess', id: 'a' });
     h.onPrice(ctx, { kind: 'chess', id: 'b' });
     h.onPrice(ctx, { kind: 'item', id: 'a' });
-    assert.deepEqual(ctx.log, [['price', -1], ['setPrice', 1], ['price', -1], ['setPrice', 1]]);
+    assert.deepEqual(ctx.log, [['setPrice', 1], ['price', -1], ['setPrice', 1], ['price', -1]], '先改为再加减');
   }));
 
 test('词表与战斗处理器表一致：run 含 script 的战斗积木都有处理器，处理器都对应词表中的积木', async () => {
@@ -608,7 +609,6 @@ test('词表与备战处理器表一致：run 含 script 的备战积木都有�
   // 备战中能当触发者的对象都能判断
   for (const [k, def] of Object.entries(WHO)) if (def.subject && prepSide({ side: def.subjectSide ?? def.side })) assert.ok(H.who[k], `对象 ${k}`);
   for (const k of Object.keys(H.act)) assert.ok(ACTIONS[k], `动作 ${k}`);
-  for (const k of Object.keys(H.actHook)) assert.ok(H.act[k], `动作 ${k}`);
   for (const k of Object.keys(H.trig)) assert.ok(TRIGGERS[k], `触发 ${k}`);
   for (const k of Object.keys(H.cond)) assert.ok(CONDITIONS[k], `条件 ${k}`);
   for (const k of Object.keys(H.who)) assert.ok(WHO[k], `对象 ${k}`);
@@ -983,4 +983,57 @@ test('备战解释器：已激活的盟约至少 / 只有几种', () =>
     const two = fakePrep(prepPlayer({ bonds: { yan: { active: true, tier: 1, layers: 3 }, kj: { active: true, tier: 1, layers: 1 } } }));
     h.onRoundStart(two, {});
     assert.deepEqual([one.log, two.log], [[['funds', 1], ['funds', 4]], [['funds', 2], ['funds', 4]]]);
+  }));
+
+test('备战解释器：调度中心的积木（改写调度中心、复制并冻结、拿走、交换、特殊刷新、免费特殊招募、晋升奖励、装备三选一、装备价格）', () =>
+  bothPrep(({ handler }) => {
+    const chess = { k1: { bonds: ['kj'], tier: 2 }, k2: { bonds: ['kj'], tier: 3 }, y1: { bonds: ['yan'], tier: 1 } };
+    const shop = () => [{ kind: 'chess', id: 'k1' }, { kind: 'chess', id: 'k2' }, { kind: 'item', id: 'i1' }];
+    const run = (rule, fire) => {
+      const h = handler({ prep: flatRules(BAND, rule) });
+      const ctx = fakePrep(prepPlayer({ shop: shop() }), chess);
+      fire(h, ctx);
+      return ctx.log;
+    };
+    // 至少出现 1 名【炎】：换掉第一格；已有等同于调度中心等级（3）的干员时不换
+    assert.deepEqual(run({ when: { t: 'refresh' }, do: [{ t: 'shopChess', kind: 'bond', bond: 'yan', count: 1 }] }, (h, c) => h.onRefresh(c, {})), [['slot', 0, { kind: 'chess', id: 'chess:yan:3:' }]]);
+    assert.deepEqual(run({ when: { t: 'refresh' }, do: [{ t: 'shopChess', kind: 'tier', count: 1 }] }, (h, c) => h.onRefresh(c, {})), []);
+    // 复制等阶最高的 k2 到另一格并冻结
+    assert.deepEqual(run({ when: { t: 'refresh' }, do: [{ t: 'shopCopy' }] }, (h, c) => h.onRefresh(c, {})), [['slot', 0, { kind: 'chess', id: 'k2', frozen: true }]]);
+    assert.deepEqual(run({ when: { t: 'prepStart' }, do: [{ t: 'takeShop', count: 1 }] }, (h, c) => h.onPrepStart(c, {})), [['chess', 'k1'], ['slot', 0, null]]);
+    // 交换：换回调度中心的干员，售出的放进那一格，这次不获得资金
+    const ev = { piece: { uid: 5, id: 'y1', kind: 'chess' }, gain: 2 };
+    assert.deepEqual(run({ when: { t: 'sold', who: 'allies' }, do: [{ t: 'swapShop' }] }, (h, c) => h.onSold(c, ev)), [['chess', 'k1'], ['slot', 0, { kind: 'chess', id: 'y1' }]]);
+    assert.equal(ev.gain, 0);
+    assert.deepEqual(run({ when: { t: 'levelUp' }, do: [{ t: 'specialRefresh', on: 'next', bond: 'yan', count: 2 }] }, (h, c) => h.onLevelUp(c, {})), [['bondRefresh', 'yan', 2]]);
+    // 下次主动刷新：升级时记下，刷新时用掉一次，之后的刷新不再改写
+    const manual = run({ when: { t: 'levelUp' }, do: [{ t: 'specialRefresh', on: 'manual', bond: 'yan', count: 6 }] }, (h, c) => {
+      h.onLevelUp(c, {});
+      h.onRefresh(c, {});
+      h.onRefresh(c, {});
+    });
+    assert.deepEqual(manual, [['arm'], ['mark'], ['slot', 0, { kind: 'chess', id: 'chess:yan:3:' }], ['slot', 1, { kind: 'chess', id: 'chess:yan:3:' }]]);
+    assert.deepEqual(run({ when: { t: 'sold', who: 'self' }, do: [{ t: 'recruit', tier: '5' }] }, (h, c) => h.onSold(c, { piece: { uid: 1, id: 'k1' }, gain: 1 })), [['offerChess', ['chess:::5'], { tier: 5 }]]);
+    assert.deepEqual(run({ when: { t: 'merge' }, do: [{ t: 'recruit', tier: 'reward' }] }, (h, c) => h.onMerge(c, { kind: 'chess', piece: { uid: 1, id: 'k1' }, consumed: [] })), [['offerChess', null, {}]]);
+    // 装备合并进阶时：合成精锐干员不算；可能高一阶即不高于调度中心等级 + 1
+    const items = run({ when: { t: 'itemMerge' }, do: [{ t: 'offerItems', count: 3, tier: 'up' }] }, (h, c) => {
+      h.onMerge(c, { kind: 'chess', piece: { uid: 1, id: 'k1' }, consumed: [] });
+      h.onMerge(c, { kind: 'item', piece: { uid: 2, id: 'i1' }, consumed: [] });
+    });
+    assert.deepEqual(items, [['offerItems', ['item@4']]]);
+    assert.deepEqual(run({ when: { t: 'refresh' }, do: [{ t: 'slotPrice', count: 1, value: 1 }] }, (h, c) => h.onRefresh(c, {})), [['slot', 2, { kind: 'item', id: 'i1', frozen: undefined, price: 1 }]]);
+  }));
+
+test('备战解释器：本回合尚未购买过某盟约的干员（买过之后的价格照常，下回合重新计算）', () =>
+  bothPrep(({ handler }) => {
+    const chess = { y1: { bonds: ['yan'] }, o1: { bonds: ['kj'] } };
+    const h = handler({ prep: flatRules(BAND, { when: { t: 'pricing' }, if: [{ t: 'memberOf', bond: ['yan'] }, { t: 'firstBuy', bond: 'yan' }], do: [{ t: 'price', who: 'allies', value: 1, set: 'set' }] }) });
+    const ctx = fakePrep(prepPlayer(), chess);
+    h.onPrice(ctx, { kind: 'chess', id: 'y1' });
+    h.onPrice(ctx, { kind: 'chess', id: 'o1' });
+    h.onBuy(ctx, { kind: 'chess', slot: { id: 'y1' }, price: 1 });
+    h.onPrice(ctx, { kind: 'chess', id: 'y1' });
+    ctx.round = 2;
+    h.onPrice(ctx, { kind: 'chess', id: 'y1' });
+    assert.deepEqual(ctx.log, [['setPrice', 1], ['setPrice', 1]]);
   }));

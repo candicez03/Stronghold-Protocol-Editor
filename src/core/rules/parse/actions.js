@@ -138,6 +138,19 @@ const ACTIONS = [
   },
   { re: /^/, build: (m, env, s) => statBody(s, 'self') ?? undefined },
   { re: /^购买价格为(\d+)$/, build: (m) => [{ t: 'price', who: 'self', value: { n: Number(m[1]) }, set: 'set' }] },
+  {
+    // 盟约“首次到达N层”的：“所有【远见】干员购买价格永久-1资金”“调度中心内所有干员的购买价格永久减少1资金”（“额外”是相对上一行说的）
+    re: re(`^(?:调度中心内)?所有${BONDS}?干员的?购买价格(?:额外)?永久(?:-|减少){N}资金$`),
+    side: 'prep',
+    build(m, { bonds, when, value }) {
+      const ids = m[1] ? bonds(namesIn(m[1])) : [];
+      // 永久：要有触发的时机；对象只能是本盟约干员或所有干员
+      if (!when || !ids || ids.length > 1 || (ids.length === 1 && ids[0] !== 'this')) return null;
+      return [{ t: 'price', who: ids.length ? 'members' : 'allies', value: value(-int(m[2])), set: 'add' }];
+    },
+  },
+  // “每回合购买的首名【谢拉格】干员消耗资金为1”（句首读出时机和条件）
+  { re: re('^消耗资金为{N}$'), side: 'prep', build: (m, { when, value }) => (when?.t === 'pricing' ? [{ t: 'price', who: 'allies', value: value(int(m[1])), set: 'set' }] : null) },
   { re: /^售出价格为(\d+)$/, build: (m) => [{ t: 'sellPrice', value: { n: Number(m[1]) }, set: 'set' }] },
   { re: /^自身售出价格\+(\d+)$/, build: (m, { value }) => [{ t: 'sellPrice', value: value(Number(m[1])), set: 'add' }] },
   { re: re('^(?:使|进入)?(?:下个休整期|下回合)额外获得{N}资金$'), build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },
@@ -224,12 +237,57 @@ const ACTIONS = [
       return [{ t: 'chess', source: 'list', pool, count: value(int(m[1]) * (m[3] ? Number(m[3]) : 1)) }];
     },
   },
+  // ---- 调度中心 ----
   {
-    re: /^获得一次特殊刷新，下次刷新至少出现一名(.+?)干员$/,
+    // “获得一次特殊刷新，下次刷新至少出现两名谢拉格干员”（官方特质：新回合开始时的刷新也算）
+    re: re('^获得一次特殊刷新[，：]下次刷新至少出现{N}名【?([^【】]+?)】?干员$'),
+    side: 'prep',
+    build(m, { bond }) {
+      const b = bond(m[2]);
+      return b ? [{ t: 'specialRefresh', on: 'next', bond: b, count: int(m[1]) }] : null;
+    },
+  },
+  {
+    // 策略“博学多通”：留到下次主动刷新，出现的干员全部换成这个盟约的（原版 up_shop_next_refresh_must_present_bond_char）
+    re: /^获得1次特殊刷新：此次刷新出现的干员优先为【([^】]+)】干员$/,
+    side: 'prep',
     build(m, { bond }) {
       const b = bond(m[1]);
-      return b ? [{ t: 'specialRefresh', bond: b }] : null;
+      return b ? [{ t: 'specialRefresh', on: 'manual', bond: b, count: 6 }] : null;
     },
+  },
+  {
+    // 在刷新时改写调度中心：“优先刷新出1名【炎】干员”“至少出现一名等同于当前调度中心等级的干员”
+    re: re('^(?:优先刷新出|至少出现){N}名(?:【([^】]+)】|(等同于当前调度中心等级的))干员$'),
+    side: 'prep',
+    build(m, { bond, when }) {
+      if (when?.t !== 'refresh') return null;
+      if (m[3]) return [{ t: 'shopChess', kind: 'tier', count: int(m[1]) }];
+      const b = bond(m[2]);
+      return b ? [{ t: 'shopChess', kind: 'bond', bond: b, count: int(m[1]) }] : null;
+    },
+  },
+  { re: /^必定刷新2名同名干员，并冻结其中一名$/, side: 'prep', build: (m, { when }) => (when?.t === 'refresh' ? [{ t: 'shopCopy' }] : null) },
+  { re: re('^随机获得(?:当前)?调度中心(?:中|内)?的{N}名干员$'), side: 'prep', build: (m) => [{ t: 'takeShop', count: int(m[1]) }] },
+  { re: /^改为与调度中心中随机(?:一|1)名干员交换$/, side: 'prep', build: (m, { when }) => (when?.t === 'sold' ? [{ t: 'swapShop' }] : null) },
+  {
+    // “休整期首次主动刷新后的装备购买价格降低为1”：调度中心中的装备（官方只改第一件）
+    re: re('^(?:的)?装备购买价格降低为{N}$'),
+    side: 'prep',
+    build: (m, { value }) => [{ t: 'slotPrice', count: 1, value: value(int(m[1])) }],
+  },
+  // ---- 招募和三选一 ----
+  {
+    re: /^进行一次(I|II|III|IV|V|VI)阶干员的免费特殊招募$/,
+    side: 'prep',
+    build: (m) => [{ t: 'recruit', tier: String(['I', 'II', 'III', 'IV', 'V', 'VI'].indexOf(m[1]) + 1) }],
+  },
+  { re: /^获得1次额外的晋升奖励$/, side: 'prep', build: (m, { when }) => (when?.t === 'merge' ? [{ t: 'recruit', tier: 'reward' }] : null) },
+  {
+    // “在调度中心出现3件装备（可能出现更高一阶的装备）免费获取其中1件”
+    re: re('^在调度中心出现{N}件装备(（可能出现更高一阶的装备）)?，?免费获取其中1件$'),
+    side: 'prep',
+    build: (m) => [{ t: 'offerItems', count: int(m[1]), tier: m[2] ? 'up' : 'shop' }],
   },
   {
     re: /^(?:当前)?已激活且层数最多的盟约每有(\d+)名不同阶干员在场，层数\+(\d+)$/,

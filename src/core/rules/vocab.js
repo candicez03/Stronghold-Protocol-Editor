@@ -20,7 +20,7 @@
 //   pct：value 类型的数值按百分数显示（“提升至150%”）
 //
 // 积木的句子（text）通常是一个字符串，{参数} 处填参数；同一块积木按某个参数换说法时写成
-//   { by: '参数', 值1: '句子1', 值2: '句子2' }，用 textOf() 取出当前的句子。
+//   { by: '参数', 值1: '句子1', 值2: '句子2', '*': 其他值的句子 }，用 textOf() 取出当前的句子。
 //
 // 合并积木：意思相近的积木合成一块，用参数区分（例如“第几回合 / 从第几回合起 / 每几个回合”），积木盒里不必一块块找。
 // 旧工程中合并前的写法由 ir.js 的 LEGACY 换成现在的写法。
@@ -29,7 +29,7 @@
 export function textOf(def, obj = {}) {
   const t = def?.text;
   if (!t || typeof t === 'string') return t ?? '';
-  return t[obj[t.by]] ?? t[def.params?.[t.by]?.def] ?? '';
+  return t[obj[t.by]] ?? (obj[t.by] != null ? t['*'] : undefined) ?? t[def.params?.[t.by]?.def] ?? t['*'] ?? '';
 }
 
 /** many 的参数最多选几个。 */
@@ -56,8 +56,8 @@ export const ATTACH = Object.freeze({
  */
 export const CATEGORIES = Object.freeze({
   when: { flow: '战斗流程', act: '干员行动', hurt: '受伤和击倒', enemy: '敌人和异常状态', round: '回合', ops: '获得和售出干员', shop: '调度中心和资金', layers: '盟约层数' },
-  if: { bond: '盟约', round: '回合', unit: '单位的状态', board: '场上和整备区', limit: '概率和次数' },
-  do: { stat: '属性', fight: '伤害和状态', support: '回复和支援', summon: '弹药和召唤物', layers: '盟约层数', funds: '资金', gain: '获得干员和装备', shop: '调度中心和价格', ops: '晋升和触发特质', other: '其他' },
+  if: { bond: '盟约', round: '回合', shop: '调度中心和购买', unit: '单位的状态', board: '场上和整备区', limit: '概率和次数' },
+  do: { stat: '属性', fight: '伤害和状态', support: '回复和支援', summon: '弹药和召唤物', layers: '盟约层数', funds: '资金', gain: '获得干员和装备', shop: '调度中心', price: '价格', ops: '晋升和触发特质', other: '其他' },
 });
 
 // ---- 对象（谁） ----------------------------------------------------------------------------------------------
@@ -121,6 +121,7 @@ export const ENEMY_KINDS = Object.freeze({ seamonster: '海怪', drone: '无人�
  * who：需要选择触发者（默认值）。subjects：能选哪些触发者，对应 WHO 的 subject：'ally'（默认）、'enemy'、'both'
  *   或其中几个（数组）；'any' 为所有能当触发者的对象。run：见文件开头。
  * every：效果的次数限制设为“每 N 次生效一次”（limit.every）时的读法，{every} 为 N；没有时在说明后面注明“每N次生效1次”。
+ * acts：后面只能接这几种动作（检查时报问题）。pure：运行时不能改计数、不能随机（原版 onPrice），条件“第一次”“概率”不能用。
  */
 export const TRIGGERS = Object.freeze({
   // 战斗
@@ -163,7 +164,12 @@ export const TRIGGERS = Object.freeze({
   place: { cat: 'ops', side: 'prep', text: '把{who}放上场时', who: 'self', run: ['dsl'], hint: '休整期里从手里放到棋盘上' },
   refresh: { cat: 'shop', side: 'prep', text: '刷新调度中心时', every: '每刷新{every}次调度中心时', run: ['dsl', 'script'] },
   levelUp: { cat: 'shop', side: 'prep', text: '调度中心升级时', run: ['dsl', 'script'] },
+  pricing: {
+    cat: 'shop', side: 'prep', text: '调度中心计算购买价格时', run: ['script'], acts: ['price'], pure: true,
+    hint: '每次显示和购买时都会重新计算，条件按当时的情况判断。只能接“购买价格”；不能用“第一次”和“概率”',
+  },
   merge: { cat: 'ops', side: 'prep', text: '合成精锐时', every: '每合成{every}次精锐时', run: ['dsl', 'script'] },
+  itemMerge: { cat: 'ops', side: 'prep', text: '装备合并进阶时', every: '每合并进阶{every}次装备时', run: ['script'] },
   spend: { cat: 'shop', side: 'prep', text: '每花费{n}资金时', params: { n: { type: 'int', min: 1, max: 999, def: 20 } }, run: ['script'] },
   battleEnd: { cat: 'round', side: 'prep', text: '战斗结束时', run: ['dsl', 'script'] },
   layersEvery: { cat: 'layers', side: 'prep', text: '{bond}每叠加{n}层时', params: { bond: { type: 'bond', def: 'this' }, n: { type: 'int', min: 1, max: 999, def: 10 } }, run: ['script'] },
@@ -190,7 +196,7 @@ export const CONDITIONS = Object.freeze({
   active: { cat: 'bond', text: '{bond}已激活', params: { bond: { type: 'bond', def: 'this' } }, side: 'both', run: ['dsl', 'script'] },
   memberOf: {
     cat: 'bond', text: '这名干员属于{bond}', side: 'prep', run: ['script'], params: { bond: { type: 'bond', def: 'this', many: true } },
-    hint: '购买、获得、售出、合成的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
+    hint: '购买、获得、售出、合成或计算价格的这名干员属于其中任意一个盟约就算（已激活的【调和】干员算核心盟约）；战斗中在对象上选“只算某几个盟约”',
   },
   activeBonds: {
     cat: 'bond', text: '已激活的盟约{cmp}{n}种', side: 'both', run: ['script'],
@@ -203,6 +209,20 @@ export const CONDITIONS = Object.freeze({
       mode: { type: 'enum', options: { at: '只在这一回合', from: '从这一回合起', every: '每隔几个回合', odd: '奇数回合', even: '偶数回合' }, def: 'at' },
       n: { type: 'int', min: 1, max: 99, def: 1, when: { mode: ['at', 'from', 'every'] } }, from: { type: 'int', min: 1, max: 99, def: 2, when: { mode: 'every' } },
     },
+  },
+  shopLevel: {
+    cat: 'shop', side: 'prep', run: ['script'],
+    text: { by: 'mode', at: '调度中心等级为{n}', from: '调度中心等级至少为{n}', even: '调度中心等级为偶数' },
+    params: { mode: { type: 'enum', options: { at: '为', from: '至少为', even: '为偶数' }, def: 'at' }, n: { type: 'int', min: 1, max: 6, def: 2, when: { mode: ['at', 'from'] } } },
+  },
+  roundCount: {
+    cat: 'shop', side: 'prep', run: ['script'], hint: '包括触发这次效果的这一次',
+    text: { by: 'what', refreshes: '本回合刷新调度中心至少{n}次', buys: '本回合购买至少{n}次', gainedChess: '本回合获得干员至少{n}名', spent: '本回合花费至少{n}资金' },
+    params: { what: { type: 'enum', options: { refreshes: '刷新调度中心', buys: '购买', gainedChess: '获得干员', spent: '花费资金' }, def: 'refreshes' }, n: { type: 'int', min: 1, max: 999, def: 1 } },
+  },
+  firstBuy: {
+    cat: 'shop', side: 'prep', text: '本回合尚未购买过{bond}干员', run: ['script'], params: { bond: { type: 'bond', def: 'this' } },
+    hint: '用在“调度中心计算购买价格时”：每回合购买的第一名某盟约干员（“每回合购买的首名【谢拉格】干员消耗资金为1”）',
   },
   chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'value', pct: true, def: 0.5, hint: '可以随层数变化' } }, side: 'both', run: ['dsl', 'script'] },
   hpBelow: { cat: 'unit', text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
@@ -218,8 +238,11 @@ export const CONDITIONS = Object.freeze({
     params: { who: { type: 'who', def: 'target' }, kind: { type: 'enum', options: ENEMY_KINDS, def: 'seamonster' } },
   },
   state: {
-    cat: 'unit', text: '{who}{state}', side: 'both', run: ['script'],
-    params: { who: { type: 'who', def: 'self' }, state: { type: 'enum', options: { elite: '是精锐', equipped: '携带装备', blocking: { label: '正在阻挡敌人', side: 'battle' } }, def: 'elite' } },
+    cat: 'unit', text: { by: 'neg', no: '{who}{state}', yes: '{who}不{state}' }, side: 'both', run: ['script'],
+    params: {
+      who: { type: 'who', def: 'self' }, state: { type: 'enum', options: { elite: '是精锐', equipped: '携带装备', blocking: { label: '正在阻挡敌人', side: 'battle' } }, def: 'elite' },
+      neg: { type: 'enum', options: { no: '是', yes: '不是' }, def: 'no' },
+    },
   },
   first: { cat: 'limit', text: '{per}第一次', params: { per: { type: 'enum', options: { battle: '每场战斗', round: '每回合', match: '整局' }, def: 'battle' } }, side: 'both', run: ['script'] },
   firstOnTarget: { cat: 'limit', text: '对这名目标是第一次', side: 'battle', run: ['script'], hint: '每名触发者对每名目标敌人每场战斗只生效一次（“对每名敌人首次造成伤害时”）；没有目标的触发不会生效' },
@@ -381,10 +404,43 @@ export const ACTIONS = Object.freeze({
     },
   },
   freeRefresh: { cat: 'shop', side: 'prep', text: '获得{value}次免费刷新', run: ['official', 'script'], params: { value: { type: 'value', def: 1 } } },
-  specialRefresh: { cat: 'shop', side: 'prep', text: '下次刷新优先出现{bond}干员', run: ['official'], params: { bond: { type: 'bond', def: '' } } },
-  price: { cat: 'shop', side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'], params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
-  sellPrice: { cat: 'shop', side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'], params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } } },
-  deployCap: { cat: 'shop', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
+  specialRefresh: {
+    cat: 'shop', side: 'prep', text: '获得1次特殊刷新：{on}至少出现{count}名{bond}干员', run: ['official', 'script'],
+    hint: '下次刷新：与官方特质相同，新回合开始时的刷新也算。下次主动刷新：留到玩家点击刷新时。6 名即全部',
+    params: { on: { type: 'enum', options: { next: '下次刷新', manual: '下次主动刷新' }, def: 'next' }, bond: { type: 'bond', def: '' }, count: { type: 'int', min: 1, max: 6, def: 1 } },
+  },
+  shopChess: {
+    cat: 'shop', side: 'prep', run: ['script'], hint: '把调度中心里其他未售出的干员换掉，直到达到这个数量；换上的干员不高于调度中心等级',
+    text: { by: 'kind', bond: '使调度中心至少出现{count}名{bond}干员', tier: '使调度中心至少出现{count}名等同于调度中心等级的干员' },
+    params: { kind: { type: 'enum', options: { bond: '某盟约的', tier: '等同于调度中心等级的' }, def: 'bond' }, bond: { type: 'bond', def: '', when: { kind: 'bond' } }, count: { type: 'int', min: 1, max: 6, def: 1 } },
+  },
+  shopCopy: { cat: 'shop', side: 'prep', text: '在调度中心复制一名等阶最高的干员，并冻结复制出的这名', run: ['script'], hint: '“必定刷新2名同名干员，并冻结其中一名”' },
+  takeShop: { cat: 'shop', side: 'prep', text: '随机获得调度中心中的{count}名干员', run: ['script'], params: { count: { type: 'int', min: 1, max: 6, def: 1 } } },
+  swapShop: {
+    cat: 'shop', side: 'prep', text: '这名干员改为与调度中心中随机一名干员交换（不获得资金）', run: ['script'], only: { after: 'sold', name: '与调度中心交换' },
+    hint: '只在“售出…时”有效：售出的干员放进调度中心，换回那一格的干员',
+  },
+  recruit: {
+    cat: 'gain', side: 'prep', run: ['script'], text: { by: 'tier', reward: '获得1次额外的晋升奖励', '*': '进行一次{tier}干员的免费特殊招募' },
+    hint: '从几名干员中免费选择1名（与官方相同，按原版的招募池）；晋升奖励与合成精锐时的相同',
+    params: { tier: { type: 'enum', options: { 1: 'I阶', 2: 'II阶', 3: 'III阶', 4: 'IV阶', 5: 'V阶', 6: 'VI阶', reward: '晋升奖励' }, def: '1' } },
+  },
+  offerItems: {
+    cat: 'gain', side: 'prep', text: '调度中心出现{count}件随机装备（{tier}），免费选择其中1件', run: ['script'],
+    params: { count: { type: 'int', min: 1, max: 6, def: 3 }, tier: { type: 'enum', options: { shop: '不高于调度中心等级', up: '可能高一阶', any: '任意等阶' }, def: 'shop' } },
+  },
+  slotPrice: { cat: 'price', side: 'prep', text: '调度中心中{count}件装备的价格改为{value}', run: ['script'], params: { count: { type: 'int', min: 1, max: 6, def: 1 }, value: { type: 'value', def: 1 } } },
+  price: {
+    cat: 'price', side: 'prep', text: '{who}的购买价格{value}', run: ['official', 'script'],
+    hint: '接在“调度中心计算购买价格时”后面：条件成立时有效。接在其他时机后面：从那时起永久生效，每触发一次再加减一次',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', def: -1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } },
+  },
+  sellPrice: {
+    cat: 'price', side: 'prep', text: '自身售出价格{value}', run: ['official', 'script'],
+    hint: '接在“售出时”后面：只改这一次。接在其他时机后面：记在这枚棋子上，“至多”为售出价格的上限；合成精锐时保留其中最高的价格',
+    params: { value: { type: 'value', def: 1 }, set: { type: 'enum', options: { add: '加减', set: '改为' }, def: 'add' } },
+  },
+  deployCap: { cat: 'other', side: 'prep', text: '可部署人数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } } },
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
   triggerTrait: {

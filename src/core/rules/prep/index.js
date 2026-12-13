@@ -1,13 +1,14 @@
 // 备战解释器的处理器表。内核（runtimePrep.js 的 prepHandler）只通过这张表找到每块积木的运行逻辑；
 // 新增一块备战积木时，在对应的表中加一项，并在 vocab.js 中写明 run 含 script（test/runtime.test.mjs 检查两者一致）。
 
-import { PREP_ACTIONS, PREP_ACTION_HOOK } from './actions.js';
+import { PREP_ACTIONS } from './actions.js';
 import { PREP_CONDITIONS, PREP_FILTERS, PREP_WHO, PREP_PER, PREP_LAYER_BONDS } from './conditions.js';
 import { PREP_TRIGGERS } from './triggers.js';
+import { PREP_TRACK } from './track.js';
 import { objectSource, pickKeys } from '../source.js';
 
 export const PREP_HANDLERS = {
-  act: PREP_ACTIONS, actHook: PREP_ACTION_HOOK, cond: PREP_CONDITIONS, filter: PREP_FILTERS, trig: PREP_TRIGGERS, who: PREP_WHO, per: PREP_PER, layerBonds: PREP_LAYER_BONDS,
+  act: PREP_ACTIONS, cond: PREP_CONDITIONS, filter: PREP_FILTERS, track: PREP_TRACK, trig: PREP_TRIGGERS, who: PREP_WHO, per: PREP_PER, layerBonds: PREP_LAYER_BONDS,
 };
 
 /**

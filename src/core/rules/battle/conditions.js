@@ -32,7 +32,7 @@ export const BATTLE_CONDITIONS = {
   },
   state(c, ctx, k) {
     const test = c.state === 'elite' ? k.isElite : c.state === 'equipped' ? k.isEquipped : (u) => Array.isArray(u.blocking) && u.blocking.length > 0;
-    return k.targetsOf(c, ctx).some(test);
+    return k.targetsOf(c, ctx).some((u) => (c.neg === 'yes' ? !test(u) : !!test(u)));
   },
   onBoard(c, ctx, k) {
     const n = k.targetsOf(c, ctx).length;

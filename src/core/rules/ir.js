@@ -487,6 +487,7 @@ export function checkRule(rule, ctx) {
     }
     if ((def.run.length === 1 && def.run[0] === 'official') || (a.t === 'buff' && STATS[a.stat]?.official)) problems.push(`“${actionText(a)}”只能照搬官方效果，不能新加。`);
     optionSides(def, a, side, problems);
+    if (a.t === 'triggerTrait' && a.as === 'self' && ctx.attach !== 'trait') problems.push('“当作本干员的特质触发”只能用在干员特质里。');
     if (side === 'battle' && Object.values(a).some((v) => v && typeof v === 'object' && v.grow)) problems.push(`“${actionText(a)}”的“每次触发后升级”只能用在备战阶段。`);
     if (a.who && WHO[a.who] && WHO[a.who].side !== 'both' && WHO[a.who].side !== side) problems.push(`“${WHO[a.who].label}”在${side === 'battle' ? '战斗里' : '备战阶段'}找不到。`);
     if (a.t === 'summon' || (a.who === 'summons' && a.token !== undefined)) {

@@ -182,12 +182,35 @@ export const PREP_ACTIONS = {
     if (p && !k.isElite(x.ctx, p) && p.uid != null) x.ctx.promote(p.uid);
   },
   // 原版的 ctx.triggerGarrisons：按这种时机再运行一次那名干员的特质
+  // 场上一名：有这种特质的其他干员，按官方的顺序选第一名（瑰盐：靠上再靠右；策略“御守之力”：靠右再靠下）。
+  // 当作本干员的特质：身前一格干员的这种特质以本干员运行（triggerGarrisons 的 asUid）；身前那名也是
+  // “与其相同”的写法时接着看它身前的，至多 8 格（与官方 garrisons/meta.js 的 copyFront 相同）
   triggerTrait(a, x, k) {
-    const EVENT = { gain: 'SERVER_GAIN', prepEnd: 'SERVER_PREP_FIN', prepStart: 'SERVER_PREP_START' };
-    const STEPS = { front: [1], behind: [-1], front2: [1, 2] };
-    for (const n of STEPS[a.dir] || []) {
-      const other = k.ahead(x.ctx, x.piece, n);
-      if (other) x.ctx.triggerGarrisons(other.uid, EVENT[a.kind]);
+    const ctx = x.ctx;
+    const event = { gain: 'SERVER_GAIN', prepEnd: 'SERVER_PREP_FIN', prepStart: 'SERVER_PREP_START' }[a.kind];
+    const self = x.piece;
+    const own = (p) => (ctx.garrisonsOf(p.uid) || []).filter((g) => g.eventType === event);
+    if (a.dir === 'topRight' || a.dir === 'rightBottom') {
+      const list = k.chessOnly(ctx.board()).filter((p) => (!self || p.uid !== self.uid) && own(p).length);
+      list.sort(a.dir === 'topRight' ? (p, q) => q.row - p.row || q.col - p.col : (p, q) => q.col - p.col || p.row - q.row);
+      if (list.length) ctx.triggerGarrisons(list[0].uid, event);
+      return;
+    }
+    if (a.as === 'self') {
+      const copier = { SERVER_PREP_FIN: 'SERVER_FRONT_SAME_EFFECT_PREP_FIN', SERVER_PREP_START: 'SERVER_FRONT_SAME_EFFECT_PREP_START' }[event];
+      let t = k.ahead(ctx, self, 1);
+      for (let i = 0; i < 8 && t; i++) {
+        const gs = own(t);
+        if (!gs.length) return;
+        if (!gs.every((g) => g.effectKey === copier)) break;
+        t = k.ahead(ctx, t, 1);
+      }
+      if (t && self && t.uid !== self.uid) ctx.triggerGarrisons(t.uid, event, { asUid: self.uid });
+      return;
+    }
+    for (const n of { front: [1], behind: [-1], front2: [1, 2] }[a.dir] || []) {
+      const other = k.ahead(ctx, self, n);
+      if (other) ctx.triggerGarrisons(other.uid, event);
     }
   },
 };

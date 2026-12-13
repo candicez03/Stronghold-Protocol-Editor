@@ -455,8 +455,15 @@ export const ACTIONS = Object.freeze({
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },
   triggerTrait: {
-    cat: 'ops', side: 'prep', text: '触发{dir}干员的“{kind}”特质', run: ['script'], hint: '按这种时机再运行一次那名干员的特质（原版的 triggerGarrisons）',
-    params: { dir: { type: 'enum', options: { front: '身前一格', behind: '身后一格', front2: '身前两格' }, def: 'front' }, kind: { type: 'enum', options: { gain: '获得时', prepEnd: '休整期结束时', prepStart: '进入休整期时' }, def: 'gain' } },
+    cat: 'ops', side: 'prep', run: ['script'],
+    text: { by: 'as', other: '触发{dir}干员的“{kind}”特质', self: '把{dir}干员的“{kind}”特质当作本干员的特质触发' },
+    hint: '按这种时机再运行一次那名干员的官方特质（原版的 triggerGarrisons）。“场上一名”只在有这种特质的其他干员中选。'
+      + '“当作本干员的特质”：效果中的“自身”“身前一格”等都指本干员；身前也是同样写法的干员时，接着看它身前的（官方“本干员的特质与其相同”）',
+    params: {
+      dir: { type: 'enum', options: { front: '身前一格', behind: '身后一格', front2: '身前两格', topRight: '场上一名（优先靠上、靠右）', rightBottom: '场上一名（优先靠右、靠下）' }, def: 'front' },
+      kind: { type: 'enum', options: { gain: '获得时', prepEnd: '休整期结束时', prepStart: '进入休整期时' }, def: 'gain' },
+      as: { type: 'enum', options: { other: '那名干员的特质', self: '当作本干员的特质' }, def: 'other', when: { dir: 'front' } },
+    },
   },
   // 只有照搬官方才能运行（编辑器能识别、能改数字，不能移到别处）
   official: { cat: 'other', side: 'both', text: '官方效果：{text}', run: ['official'], params: { text: { type: 'text', def: '' } }, hint: '编辑器能识别这条官方效果，但没有拆成积木，只能修改其中的数字' },

@@ -150,14 +150,14 @@ export const calls = (log, kind) => log.filter((x) => x[0] === kind).map((x) => 
 
 /**
  * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop, temp }。
- * temp：各盟约的临时层数 { id: n }。
+ * temp：各盟约的临时层数 { id: n }；garrisons：各棋子的官方特质 { uid: [{ eventType, effectKey }] }。
  * shop：调度中心的格 [{ kind, id, price, sold, frozen }]。
  * 棋子：{ uid, id, row, col, golden, items }；chess：{ 棋子记录 id: { charId, bonds, tier, isGolden } }。
  */
 export function fakePrep(state = {}, chess = {}) {
   const log = [];
   const counters = {};
-  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], temp: {}, ...state };
+  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], temp: {}, garrisons: {}, ...state };
   const rng = () => 0;
   rng.pick = (list) => list[0];
   rng.shuffle = (list) => list;
@@ -197,7 +197,8 @@ export function fakePrep(state = {}, chess = {}) {
     addDeployCap: (n) => log.push(['deployCap', n]),
     setBondCountBonus: (b, n) => log.push(['extraCount', b, n]),
     promote: (uid) => log.push(['promote', uid]),
-    triggerGarrisons: (uid, ev) => log.push(['trigger', uid, ev]),
+    garrisonsOf: (uid) => s.garrisons[uid] ?? [],
+    triggerGarrisons: (uid, ev, o) => log.push(o ? ['trigger', uid, ev, o] : ['trigger', uid, ev]),
     setPrice: (n) => log.push(['setPrice', n]),
     modifyPrice: (n) => log.push(['price', n]),
     shopSlots: () => s.shop,

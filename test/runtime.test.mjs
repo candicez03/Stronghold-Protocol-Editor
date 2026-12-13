@@ -1024,6 +1024,35 @@ test('备战解释器：临时层数转为固定层数（按某盟约的干员�
     assert.deepEqual(off.log, [['nextFunds', 1]]);
   }));
 
+test('备战解释器：触发场上一名有这种特质的干员（两种顺序）、把身前一格干员的特质当作本干员的特质触发（同样写法的接着往前找）', () =>
+  bothPrep(({ handler }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const chess = { a: { charId: 'c1' }, b: { charId: 'c2' } };
+    const FIN = [{ eventType: 'SERVER_PREP_FIN', effectKey: 'SERVER_ADD_BOND' }];
+    const COPY = [{ eventType: 'SERVER_PREP_FIN', effectKey: 'SERVER_FRONT_SAME_EFFECT_PREP_FIN' }];
+    // 本干员在 (0,0)；(1,0)、(1,2)、(0,3) 有“休整期结束时”特质，(2,0) 没有
+    const board = [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 1, col: 0 }, { uid: 3, id: 'b', row: 1, col: 2 }, { uid: 4, id: 'b', row: 0, col: 3 }, { uid: 5, id: 'b', row: 2, col: 0 }];
+    const garrisons = { 1: FIN, 2: FIN, 3: FIN, 4: FIN };
+    const sold = (dir) => handler({ prep: flatRules(trait, { when: { t: 'sold', who: 'self' }, do: [{ t: 'triggerTrait', dir, kind: 'prepEnd' }] }) });
+    const top = fakePrep(prepPlayer({ board, garrisons }), chess);
+    sold('topRight').onSold(top, { piece: board[0], gain: 1 });
+    assert.deepEqual(top.log, [['trigger', 3, 'SERVER_PREP_FIN']], '靠上再靠右；没有这种特质的和本干员不算');
+    const right = fakePrep(prepPlayer({ board, garrisons }), chess);
+    sold('rightBottom').onSold(right, { piece: board[0], gain: 1 });
+    assert.deepEqual(right.log, [['trigger', 4, 'SERVER_PREP_FIN']], '靠右再靠下');
+
+    // 当作本干员的特质：身前一格 (0,1) 也是同样写法 → 接着看 (0,2)；(0,2) 的特质以本干员运行
+    const copy = handler({ prep: flatRules(trait, { when: { t: 'prepEnd' }, do: [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd', as: 'self' }] }) });
+    const row = [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 6, id: 'b', row: 0, col: 1 }, { uid: 7, id: 'b', row: 0, col: 2 }];
+    const chain = fakePrep(prepPlayer({ board: row, garrisons: { 6: COPY, 7: FIN } }), chess);
+    copy.onPrepEnd(chain, {});
+    assert.deepEqual(chain.log, [['trigger', 7, 'SERVER_PREP_FIN', { asUid: 1 }]]);
+    // 身前一格没有这种特质：什么也不做
+    const none = fakePrep(prepPlayer({ board: row, garrisons: { 6: [] } }), chess);
+    copy.onPrepEnd(none, {});
+    assert.deepEqual(none.log, []);
+  }));
+
 test('备战解释器：调度中心的积木（改写调度中心、复制并冻结、拿走、交换、特殊刷新、免费特殊招募、晋升奖励、装备三选一、装备价格）', () =>
   bothPrep(({ handler }) => {
     const chess = { k1: { bonds: ['kj'], tier: 2 }, k2: { bonds: ['kj'], tier: 3 }, y1: { bonds: ['yan'], tier: 1 } };

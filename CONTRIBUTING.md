@@ -109,6 +109,15 @@ PR 标题就是 squash 后 `dev` 上的提交信息，格式遵循 [Conventional
 ## 发版流程
 
 1. 在 `dev` 上测试开发版安装包（Actions → Build → 最新一次运行 → Artifacts），确认可以发布。
+
+   > [!NOTE]
+   > 开发版安装包没有签名，Chrome 下载 Artifacts 时可能提示“有危险”并阻止。可以在 `chrome://downloads` 中保留文件，或者用 GitHub CLI 下载，不经过浏览器：
+   >
+   > ```sh
+   > gh run download <运行编号> -R candicez03/Stronghold-Protocol-Editor
+   > ```
+   >
+   > 运行编号是该次运行网址中 `runs/` 后面的数字。安装和放行方法见[使用指南](docs/GUIDE.md#安装)。
 2. 从 `dev` 切出 `chore/release-X.Y.Z`，运行：
 
    ```sh

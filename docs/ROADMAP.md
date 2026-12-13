@@ -148,6 +148,7 @@
 - [x] 有明确的维护者和支持范围：README、SECURITY.md（私下报告漏洞）、CODEOWNERS；插件的 README 写作者和反馈方式
 - [ ] Windows 安装包真机测试
 - [ ] 不在同一个网络的朋友真的联机玩一局（Cloudflare 隧道）
+- [ ] 决定是否给安装包签名（Apple 公证、Windows 代码签名，都需要付费证书）。不签名时，按安装说明放行浏览器和系统的拦截
 - [ ] 用真实的 AI 跑一次新盟约（网页 AI 的任务包流程，或 DeepSeek / Ollama 接口）
 
 ## 以后再说

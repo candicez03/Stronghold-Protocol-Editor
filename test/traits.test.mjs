@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createEditor } from '../src/server/app.js';
 import {
   TRAIT_KINDS, kindsFor, newTraitEffect, normalizeTrait, traitEffectText, officialSample, borrowedSample, checkTrait, checkJoin, buildTraits,
-  setTrait, removeTrait, setJoin, traitGarrisonId, triggeredParts,
+  setTrait, removeTrait, setJoin, traitGarrisonId, triggeredParts, officialTraitText,
 } from '../src/core/traits.js';
 import { newProject } from '../src/core/project.js';
 import { addBond, updateBond, buildBonds, bondRecordId } from '../src/core/bonds.js';
@@ -266,6 +266,16 @@ test('官方特质中由另一行触发的部分：同一枚棋子上被触发�
   // 被触发的条目不在这枚棋子上、指向自己、没有父条目：都不算
   assert.deepEqual([...triggeredParts(['g_other', 'g_self', 'g_part'], garrisons)], []);
   assert.deepEqual([...triggeredParts([], garrisons)], []);
+});
+
+test('官方特质的说明：“每次触发后升级”的当前数值换成初始的数值，其他写当前计数的不换', () => {
+  const up = { desc: '<获得时>【谢拉格】层数+{showtag_value_1}（每次触发后升级，至多叠加12层）', effectKey: 'SERVER_ADD_BOND_UPGRADE_LAYER', bb: { count: 1, delta_count: 1, max_count: 11 } };
+  assert.equal(officialTraitText(up), '<获得时>【谢拉格】层数+1（每次触发后升级，至多叠加12层）');
+  const refresh = { desc: '<获得时>获得{showtag_value_1}次免费刷新（触发2次后升级，至多获得3次免费刷新）', effectKey: 'SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT', bb: { count: 1, n: 2 } };
+  assert.equal(officialTraitText(refresh), '<获得时>获得1次免费刷新（触发2次后升级，至多获得3次免费刷新）');
+  const count = { desc: '本回合每获得过一名干员(已获得{showtag_value_1}名)', effectKey: 'SERVER_ADD_BOND_METHOD', bb: { count: 2 } };
+  assert.equal(officialTraitText(count), count.desc);
+  assert.equal(officialTraitText(null), '');
 });
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));

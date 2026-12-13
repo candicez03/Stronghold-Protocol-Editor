@@ -35,7 +35,7 @@ import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
   normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
-import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
+import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, officialTraitText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
 import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS } from '../core/summons.js';
 
@@ -812,7 +812,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
           const parts = triggeredParts(ids, ctx.garrisons);
           return {
             which: golden ? 'elite' : 'normal',
-            lines: ids.map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? g))),
+            lines: ids.map((g) => stripRich(ctx.garrisons[g] ? officialTraitText(ctx.garrisons[g]) : g)),
             parts: ids.flatMap((g, i) => (parts.has(g) ? [i] : [])),
           };
         });

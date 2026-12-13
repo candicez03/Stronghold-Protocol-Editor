@@ -172,6 +172,18 @@ const ACTIONS = [
     side: 'prep',
     build: (m) => [{ t: 'triggerTrait', dir: { 身前一格: 'front', 身后一格: 'behind', 身前两格: 'front2' }[m[1]], kind: { 获得时: 'gain', 休整期结束时: 'prepEnd', 进入休整期时: 'prepStart' }[m[2]] }],
   },
+  // 场上一名有这种特质的干员（顺序写在句尾的括号里，没写时整句读不出）
+  {
+    re: /^触发场上一名拥有“(获得时|休整期结束时|进入休整期时)”的干员的特质$/,
+    side: 'prep',
+    build: (m, { notes }) => (notes.order === 'topRight' ? [{ t: 'triggerTrait', dir: 'topRight', kind: { 获得时: 'gain', 休整期结束时: 'prepEnd', 进入休整期时: 'prepStart' }[m[1]] }] : null),
+  },
+  {
+    re: /^触发战场上一名干员的(获得时|休整期结束时|进入休整期时)效果一次$/,
+    side: 'prep',
+    build: (m, { notes }) => (notes.order === 'rightBottom' ? [{ t: 'triggerTrait', dir: 'rightBottom', kind: { 获得时: 'gain', 休整期结束时: 'prepEnd', 进入休整期时: 'prepStart' }[m[1]] }] : null),
+  },
+  { re: /^本干员的特质与其相同$/, side: 'prep', build: (m, { when }) => (when?.t === 'prepStart' || when?.t === 'prepEnd' ? [{ t: 'triggerTrait', dir: 'front', kind: when.t, as: 'self' }] : null) },
   { re: /^使下次刷新不消耗资金$/, side: 'prep', build: () => [{ t: 'freeRefresh', value: { n: 1 } }] },
   { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
   // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）

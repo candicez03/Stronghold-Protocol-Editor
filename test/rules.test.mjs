@@ -974,7 +974,7 @@ test('触发其他干员的特质：“触发身前一格 / 两格的其他干�
   assert.deepEqual([two.when, two.do], [{ t: 'prepStart' }, [{ t: 'triggerTrait', dir: 'front2', kind: 'gain' }]]);
   assert.equal(ruleText(two), '进入休整期时，触发身前两格干员的“获得时”特质');
   const [fin] = parseLine('<进入休整期时>触发身前一格的其他干员的“休整期结束时”类效果', ctx);
-  assert.deepEqual(fin.do, [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd' }]);
+  assert.deepEqual(fin.do, [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd', as: 'other' }]);
 });
 
 test('策略的备战写法：几个回合各一句、第N回合进入休整期时、从第N回合开始每M回合、每使用N资金、主动刷新N次后、等于调度中心等级的随机装备、写明等阶的随机干员', async () => {
@@ -1079,4 +1079,28 @@ test('特质的层数和资金写法：转化临时层数、每次触发后升�
   // 选了“已激活某盟约时”却没有选盟约
   const empty = { id: 'r1', when: { t: 'prepEnd' }, if: [{ t: 'inBench', need: 'active', bond: [] }], do: [{ t: 'nextFunds', value: { n: 1 } }] };
   assert.match(checkRule(empty, { attach: 'trait' }).problems.join(), /尚未选择盟约/);
+});
+
+test('触发其他干员特质的写法：场上一名有这种特质的干员（两种顺序）、本干员的特质与身前一格相同、每个回合开始时', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const trait = { attach: 'trait', bondByName: () => null };
+  const band = { attach: 'band', bondByName: () => null };
+  const one = (line, ctx) => {
+    const rules = parseLine(line, ctx);
+    assert.equal(rules?.length, 1, line);
+    assert.deepEqual(checkRule(rules[0], { attach: ctx.attach }).problems, [], line);
+    return rules[0];
+  };
+  const shape = (r) => [r.when, r.if, r.do];
+  assert.deepEqual(shape(one('<售出时>触发场上一名拥有“休整期结束时”的干员的特质（优先触发部署位置更靠上的和更靠右的）', trait)),
+    [{ t: 'sold', who: 'self' }, [], [{ t: 'triggerTrait', dir: 'topRight', kind: 'prepEnd' }]]);
+  assert.deepEqual(shape(one('身前一格干员若为“进入休整期时”特质，本干员的特质与其相同', trait)),
+    [{ t: 'prepStart' }, [], [{ t: 'triggerTrait', dir: 'front', kind: 'prepStart', as: 'self' }]]);
+  assert.deepEqual(one('身前一格干员若为“休整期结束时”特质，本干员的特质与其相同', trait).do[0].kind, 'prepEnd');
+  assert.deepEqual(shape(one('【御守之力】每个回合开始时，触发战场上一名干员的获得时效果一次（优先选择最靠右和最靠下）', band)),
+    [{ t: 'roundStart' }, [], [{ t: 'triggerTrait', dir: 'rightBottom', kind: 'gain' }]]);
+  // 没写顺序时读不出；“与其相同”只能用在特质里
+  assert.equal(parseLine('<售出时>触发场上一名拥有“休整期结束时”的干员的特质', trait), null);
+  const copy = { id: 'r1', when: { t: 'prepEnd' }, if: [], do: [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd', as: 'self' }] };
+  assert.match(checkRule(copy, { attach: 'band' }).problems.join(), /只能用在干员特质里/);
 });

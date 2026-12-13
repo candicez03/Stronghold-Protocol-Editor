@@ -120,7 +120,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null };
   s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));

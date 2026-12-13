@@ -29,7 +29,7 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow }
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow, order }
  *   bench 为 true，或盟约名字的列表（其中任意一个已激活时才在整备区也有效）；grow 为每触发几次数值再+1
  *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
  * 没有匹配的括号时整句无法识别。
@@ -44,6 +44,9 @@ export const NOTES = [
   { re: /^(?:等阶)?不高于当前调度中心(?:等级)?$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
   { re: /^此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = true) },
+  // 触发“场上一名”干员的特质时的顺序（parse/actions.js 的 triggerTrait）
+  { re: /^优先触发部署位置更靠上的和更靠右的$/, apply: (m, n) => (n.order = 'topRight') },
+  { re: /^优先选择最靠右和最靠下$/, apply: (m, n) => (n.order = 'rightBottom') },
   // “若已激活【炎】/【投资人】此特质在整备区也有效”：其中任意一个已激活时才算上整备区
   { re: /^若已激活((?:【[^】]+】\/?)+)此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = [...m[1].matchAll(/【([^】]+)】/g)].map((x) => x[1])) },
   // “每次触发后升级，至多叠加12层”“触发2次后升级，至多获得3次免费刷新”：每触发几次数值再+1
@@ -62,6 +65,8 @@ export const PER_ROUND_TAIL = /，每回合至多触发(\d+)次$/;
  *   event.bondNames：触发者只算这些盟约的干员，由 sentence 换成 whoBond；event.also(盟约 id 列表) → 随之加上的条件
  */
 export const OPENERS = [
+  // “身前一格干员若为“进入休整期时”特质，本干员的特质与其相同”：时机即这种特质的时机（parse/actions.js 读后半句）
+  { re: /^身前一格干员若为“(进入休整期时|休整期结束时)”特质，(?=本干员的特质与其相同$)/, apply: (m, st) => (st.event = { t: m[1] === '进入休整期时' ? 'prepStart' : 'prepEnd' }) },
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
   { re: re('^若同一行(?:有至少|至少有|有){N}名干员，'), apply: (m, st) => st.conds.push({ t: 'sameRow', n: int(m[1]) }) },
   { re: re('^若已激活的盟约(只有|至少){N}种，'), apply: (m, st) => st.conds.push({ t: 'activeBonds', cmp: m[1] === '只有' ? 'only' : 'least', n: int(m[2]) }) },
@@ -307,6 +312,7 @@ export const OPENERS = [
       st.limit = { ...st.limit, every: Number(m[1]) };
     },
   },
+  { re: /^每个?回合开始时，/, apply: (m, st) => (st.event = { t: 'roundStart' }) },
   {
     re: /^第(\d+)回合开始时，?/,
     apply(m, st) {

@@ -11,6 +11,7 @@ import htm from 'htm';
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX, GRANT } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
+import { rareChance } from './core/rules/pools.js';
 import * as E from './core/rules/edit.js';
 
 const html = htm.bind(h);
@@ -329,7 +330,11 @@ function Field({ def, k, obj, ctx, onPatch }) {
       if (!def.many) return html`<${Select} value=${v} label="盟约" options=${options} onChange=${set} />`;
       return html`<${ChipList} value=${v} options=${options} max=${MANY_MAX.bond} noun="盟约" onChange=${set} />`;
     }
-    case 'item': return html`<${Select} value=${v} label="装备" options=${(ctx.items ?? []).map((i) => [i.id, `${i.tier ?? '?'}阶 · ${i.name}`])} onChange=${set} />`;
+    case 'item': {
+      const options = (ctx.items ?? []).map((i) => [i.id, `${i.tier ?? '?'}阶 · ${i.name}`]);
+      if (!def.many) return html`<${Select} value=${v} label="装备" options=${options} onChange=${set} />`;
+      return html`<${ChipList} value=${v} options=${options} max=${MANY_MAX.item} noun="装备" onChange=${set} />`;
+    }
     case 'chess': {
       const options = (ctx.chess ?? []).map((c) => [c.id, c.name]);
       if (!def.many) return html`<${Select} value=${v} label="干员" options=${options} onChange=${set} />`;
@@ -756,6 +761,7 @@ export function BlockEditor(props) {
   };
   const parseCtx = {
     attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items), chessByName: byName(props.chess),
+    rareChance: (q) => rareChance(props.pools, q),
     tierOf: (n) => (thresholds.indexOf(n) >= 0 ? thresholds.indexOf(n) + 1 : null),
   };
   const aiInput = {

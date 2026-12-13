@@ -25,14 +25,20 @@ export const PREP_ACTIONS = {
         // 原版的随机装备池：不高于（maxTier）或等于（tier）调度中心等级
         const id = x.ctx.rollItem(a.tier === 'exact' ? { tier: x.ctx.shopLevel() } : { maxTier: x.ctx.shopLevel() });
         if (id) x.ctx.grantItem(id);
+      } else if (a.source === 'list' || a.source === 'odds') {
+        // 与原版的 SERVER_POOL_EQUIP 相同：每件分别随机，从补给池中取
+        const from = a.source === 'odds' && a.rare && a.rare.length && x.ctx.rng() < k.value(a.chance, x) ? a.rare : a.pool;
+        if (from && from.length) x.ctx.grantItem(x.ctx.rng.pick(from));
       } else x.ctx.grantItem(a.item, { requirePool: false });
     }
   },
   chess(a, x, k) {
     const n = Math.min(10, Math.floor(k.value(a.count == null ? 1 : a.count, x)));
     for (let i = 0; i < n; i++) {
-      if (a.source === 'list') {
-        if (a.pool && a.pool.length) x.ctx.grantChess(k.chessIdOf(x.ctx, x.ctx.rng.pick(a.pool)));
+      if (a.source === 'list' || a.source === 'odds') {
+        // 与原版的 SERVER_POOL_CHAR 相同：每名分别随机
+        const from = a.source === 'odds' && a.rare && a.rare.length && x.ctx.rng() < k.value(a.chance, x) ? a.rare : a.pool;
+        if (from && from.length) x.ctx.grantChess(k.chessIdOf(x.ctx, x.ctx.rng.pick(from)));
       } else if (a.source === 'random') k.rollChess(a, x);
       else x.ctx.grantChess(k.chessIdOf(x.ctx, a.chess), { requirePool: false });
     }

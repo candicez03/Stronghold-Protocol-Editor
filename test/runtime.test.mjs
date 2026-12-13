@@ -517,6 +517,29 @@ test('备战解释器：获得干员（指定的按普通版发放、从几名�
     ], '指定的干员发普通版；人数最多的是【谢拉格】（4 名）；本干员是【谢拉格】干员时“不会是本干员”的那条没有发放');
   }));
 
+test('备战解释器：从几件装备中随机；从几件（几名）中随机、有一定概率改为另外几件（几名），每件分别计算', () =>
+  bothPrep(({ handler }) => {
+    const chess = { c1_a: { charId: 'c1' }, c2n: { charId: 'c2' }, x3: { charId: 'c3' } };
+    const on = (id, a) => ({ id, when: { t: 'gain', who: 'self' }, do: [a] });
+    const h = handler({
+      prep: flatRules(
+        { kind: 'trait', char: 'c1' },
+        on('list', { t: 'item', source: 'list', pool: ['i1', 'i2'], count: { n: 2 } }),
+        on('odds', { t: 'item', source: 'odds', pool: ['i1', 'i2'], rare: ['r1'], chance: { n: 0.1 }, count: { n: 3 } }),
+        on('op', { t: 'chess', source: 'odds', pool: ['c2'], rare: ['c3'], chance: { n: 0.25 }, count: { n: 2 } }),
+      ),
+    });
+    const rolls = [0.5, 0.05, 0.1, 0.3, 0.2];
+    const ctx = fakePrep(prepPlayer({ rng: () => rolls.shift() }), chess);
+    h.onGain(ctx, { piece: { uid: 1, id: 'c1_a' } });
+    assert.deepEqual(ctx.log, [
+      ['item', 'i1'], ['item', 'i1'],
+      ['item', 'i1'], ['item', 'r1'], ['item', 'i1'],
+      ['chess', 'c2n'], ['chess', 'x3'],
+    ], '0.05 小于 10%，改为“r1”；0.1 不小于 10%；0.2 小于 25%，改为 c3');
+    assert.equal(rolls.length, 0, '“从几件中随机”不掷概率，其余每件掷一次');
+  }));
+
 test('备战解释器：每花费N资金、每叠加N层、首次达到N层、每回合次数、特质在整备区也有效', () =>
   bothPrep(({ handler }) => {
     const h = handler({

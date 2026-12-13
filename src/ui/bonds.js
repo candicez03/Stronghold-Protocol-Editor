@@ -374,7 +374,7 @@ export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBon
   const all = useMemo(() => [...(rules ?? []), ...(loose ?? [])], [rules, loose]);
   const save = (list) => setRules(list.filter((r) => !isLoose(r)), list.filter(isLoose));
   return html`<${BlockEditor} attach=${attach} rules=${all} setRules=${save} thresholds=${thresholds}
-    names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess}
+    names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess} pools=${options?.pools ?? []}
     summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} seed=${seed} />`;
 }
 

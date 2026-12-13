@@ -26,7 +26,7 @@ function readBoth(normal, elite, ctx) {
   const rest = [];
   nl.forEach((line, i) => {
     const n = parseText(line, ctx);
-    const e = parseText(el[i], ctx);
+    const e = parseText(el[i], { ...ctx, elite: true });
     if (n.rest.length) return rest.push(...n.rest);
     n.rules.forEach((rule, j) => {
       const m = e.rules.length === n.rules.length ? mergeElite(rule, e.rules[j]) : null;

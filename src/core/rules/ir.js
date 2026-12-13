@@ -61,12 +61,12 @@ function param(def, v) {
     }
     case 'dmg': return DAMAGE[v] ? v : def.def;
     case 'enum': return def.options[v] ? v : def.def;
-    case 'bond': case 'chess': {
+    case 'bond': case 'chess': case 'item': {
       if (!def.many) return String(v ?? def.def ?? '').slice(0, 200);
       const list = Array.isArray(v) ? v : v ? [v] : def.def ? [def.def] : [];
       return [...new Set(list.map(String).filter(Boolean))].slice(0, MANY_MAX[def.type]);
     }
-    case 'item': case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
+    case 'token': case 'text': return String(v ?? def.def ?? '').slice(0, 200);
     default: return v;
   }
 }
@@ -330,6 +330,13 @@ function durText(a, N) {
   return a.dur === 'skill' ? '，直到这名干员的技能结束' : a.dur === 'death' ? '，直到这名干员被击倒' : '';
 }
 
+/** “从A、B中随机，每件有10%的概率改为从C中随机”（获得装备 / 干员的 list、odds）。 */
+function poolText(a, name, unit, none, N) {
+  const names = (list) => (list ?? []).map(name).join('、') || none;
+  const base = `从${names(a.pool)}中随机`;
+  return a.source === 'odds' ? `${base}，每${unit}有${valueText(a.chance, { names: N, pct: true })}的概率改为从${names(a.rare)}中随机` : base;
+}
+
 /** 一个动作的白话。when 为所在效果的触发（有的动作按触发换说法，例如其他时机下的购买价格为“永久”）。 */
 export function actionText(a, names = defaultNames, when = null) {
   const N = { ...defaultNames, ...names };
@@ -374,12 +381,15 @@ export function actionText(a, names = defaultNames, when = null) {
       return `${who}的购买价格${keep}${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
     }
     case 'sellPrice': return `自身售出价格${a.set === 'set' ? '改为' + valueText(a.value, { names: N }) : valueText(a.value, { signed: true, names: N })}`;
-    case 'item': return a.source === 'random'
-      ? `获得${valueText(a.count, { names: N })}件随机装备（${ACTIONS.item.params.tier.options[a.tier] ?? ACTIONS.item.params.tier.options.shop}）`
-      : `获得${valueText(a.count, { names: N })}件“${N.item(a.item) || '（未选择装备）'}”`;
+    case 'item': {
+      const n = valueText(a.count, { names: N });
+      if (a.source === 'random') return `获得${n}件随机装备（${ACTIONS.item.params.tier.options[a.tier] ?? ACTIONS.item.params.tier.options.shop}）`;
+      if (a.source === 'list' || a.source === 'odds') return `获得${n}件装备：${poolText(a, (i) => `“${N.item(i) || i}”`, '件', '（未选择装备）', N)}`;
+      return `获得${n}件“${N.item(a.item) || '（未选择装备）'}”`;
+    }
     case 'chess': {
       const n = valueText(a.count ?? 1, { names: N });
-      if (a.source === 'list') return `获得${n}名干员：从${(a.pool ?? []).map((c) => N.chess(c) || c).join('、') || '（未选择干员）'}中随机`;
+      if (a.source === 'list' || a.source === 'odds') return `获得${n}名干员：${poolText(a, (c) => N.chess(c) || c, '名', '（未选择干员）', N)}`;
       if (a.source !== 'random') return `获得${n}名${N.chess(a.chess) || '（未选择干员）'}`;
       const p = ACTIONS.chess.params;
       const bond = a.bond === 'most' ? '当前人数最多盟约的' : a.bond ? bondName(a.bond, N) : '';
@@ -496,9 +506,12 @@ export function checkRule(rule, ctx) {
     }
     if (a.t === 'item' && a.source === 'pick' && (!a.item || (ctx.items && !ctx.items[a.item]))) problems.push(a.item ? `这一期没有装备“${a.item}”。` : '尚未选择装备。');
     if (a.t === 'chess' && a.source === 'pick' && (!a.chess || (ctx.chess && !ctx.chess(a.chess)))) problems.push(a.chess ? `这一期没有干员“${a.chess}”。` : '尚未选择干员。');
-    if (a.t === 'chess' && a.source === 'list') {
-      if (!a.pool?.length) problems.push('尚未选择干员。');
-      for (const c of a.pool ?? []) if (ctx.chess && !ctx.chess(c)) problems.push(`这一期没有干员“${c}”。`);
+    if ((a.t === 'chess' || a.t === 'item') && (a.source === 'list' || a.source === 'odds')) {
+      const [noun, known] = a.t === 'chess' ? ['干员', (c) => !ctx.chess || ctx.chess(c)] : ['装备', (i) => !ctx.items || !!ctx.items[i]];
+      if (!a.pool?.length) problems.push(`尚未选择${noun}。`);
+      if (a.source === 'odds' && !a.rare?.length) problems.push(`尚未选择改为的${noun}。`);
+      for (const c of [...(a.pool ?? []), ...(a.source === 'odds' ? a.rare ?? [] : [])]) if (!known(c)) problems.push(`这一期没有${noun}“${c}”。`);
+      if (a.source === 'odds' && [a.chance?.n, a.chance?.elite].some((p) => p != null && (p < 0 || p > 1))) problems.push(`改为另外几${a.t === 'chess' ? '名' : '件'}${noun}的概率要在 0% 到 100% 之间。`);
     }
     for (const b of [a.bond, a.whoBond, a.value?.layer?.bond, a.value?.per?.bond === 'top' ? null : a.value?.per?.bond].flat()) {
       if (b && def.params?.bond?.extra?.[b]) continue;

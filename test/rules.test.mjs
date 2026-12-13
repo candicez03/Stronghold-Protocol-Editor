@@ -806,6 +806,57 @@ test('获得：随机装备、几枚指定的装备、从几名干员中随机�
   assert.equal(parseLine('<进入休整期时>获得1个斯卡蒂、没有或深巡', ctx), null);
 });
 
+test('随机获得几件中的一件、小概率改为另一件：概率按原版随机池的权重算（精锐的装备池可以另有一组权重），算不出时不识别；“重复一次”共两件', async () => {
+  const { parseLine, mergeElite } = await import('../src/core/rules/parse.js');
+  const { poolList, rareChance } = await import('../src/core/rules/pools.js');
+  const pools = poolList({
+    coins: { kind: 'equip', weighted: [['coin', 45], ['tea', 45], ['compass', 10]], goldenWeights: [40, 40, 20] },
+    wolves: { kind: 'chess', weighted: [['w1_a', 10], ['w2_a', 10], ['w3_a', 3]], goldenWeights: [1, 1, 1] },
+    odd: { kind: 'chess', weighted: [['w1_a', 10], ['w2_a', 5], ['w3_a', 3]] },
+    short: { kind: 'equip', weighted: [['coin', 1], ['tea', 1]], goldenWeights: [1] },
+  }, (id) => ({ w1_a: 'w1', w2_a: 'w2', w3_a: 'w3' })[id]);
+  assert.equal(pools.find((p) => p.kind === 'chess').golden, null, '干员池不区分精锐（与原版 SERVER_POOL_CHAR 相同）');
+  assert.equal(pools.at(-1).golden, null, 'goldenWeights 与 weighted 不一样长时不用（与原版相同）');
+  assert.equal(rareChance(pools, { kind: 'item', common: ['coin', 'tea'], rare: ['compass'] }), 0.1);
+  assert.equal(rareChance(pools, { kind: 'item', common: ['coin', 'tea'], rare: ['compass'], elite: true }), 0.2);
+  assert.equal(rareChance(pools, { kind: 'chess', common: ['w1', 'w2'], rare: ['w3'] }), 0.1304, '3 / 23，保留 4 位小数');
+  assert.equal(rareChance(pools, { kind: 'chess', common: ['w1', 'w3'], rare: ['w2'] }), null, '权重不相同的分不成两组');
+  assert.equal(rareChance(pools, { kind: 'item', common: ['coin'], rare: ['compass'] }), null, '没有恰好由这些装备组成的池');
+  assert.equal(rareChance(pools, { kind: 'item', common: ['coin'], rare: ['tea'] }), 0.5);
+
+  const items = { 盟约之币: 'coin', 萨尔贡浓茶: 'tea', 黄沙罗盘: 'compass', 手套: 'g', 狙击镜: 's', 身份牌: 'id' };
+  const chess = { 野鬃: 'w1', 灰毫: 'w2', 远牙: 'w3' };
+  const ctx = {
+    attach: 'trait', bondByName: () => null, itemByName: (n) => items[n] ?? null, chessByName: (n) => chess[n] ?? null,
+    rareChance: (q) => rareChance(pools, q),
+  };
+  const names = { item: (id) => Object.keys(items).find((k) => items[k] === id) ?? id, chess: (id) => Object.keys(chess).find((k) => chess[k] === id) ?? id };
+  const one = (line, c = ctx) => {
+    const r = parseLine(line, c);
+    assert.ok(r, line);
+    return r[0];
+  };
+  const coin = one('<进入休整期时>获得1件“盟约之币”或“萨尔贡浓茶”，有小概率发现“黄沙罗盘”');
+  assert.deepEqual(coin.do, [{ t: 'item', source: 'odds', pool: ['coin', 'tea'], rare: ['compass'], chance: { n: 0.1 }, count: { n: 1 } }]);
+  assert.equal(ruleText(coin, names), '进入休整期时，获得1件装备：从“盟约之币”、“萨尔贡浓茶”中随机，每件有10%的概率改为从“黄沙罗盘”中随机');
+  const elite = one('<进入休整期时>获得2件“盟约之币”或“萨尔贡浓茶”，有概率发现“黄沙罗盘”', { ...ctx, elite: true });
+  assert.deepEqual(mergeElite(coin, elite).do[0], { t: 'item', source: 'odds', pool: ['coin', 'tea'], rare: ['compass'], chance: { n: 0.1, elite: 0.2 }, count: { n: 1, elite: 2 } });
+  assert.deepEqual(one('<进入休整期时>获得1件盟约之币或萨尔贡浓茶，重复2次，有概率发现黄沙罗盘').do[0].count, { n: 2 });
+  const wolf = one('<获得时>获得1个野鬃或灰毫，小概率获得远牙');
+  assert.equal(ruleText(wolf, names), '获得本干员时，获得1名干员：从野鬃、灰毫中随机，每名有13.04%的概率改为从远牙中随机');
+  const gloves = one('<获得时>获得一件手套、狙击镜或身份牌，重复一次');
+  assert.deepEqual(gloves.do, [{ t: 'item', source: 'list', pool: ['g', 's', 'id'], count: { n: 2 } }], '官方数据中“重复一次”共两件');
+  // 原版没有对应的池、没有提供随机池时：整句不识别
+  assert.equal(parseLine('<获得时>获得1个野鬃或远牙，小概率获得灰毫', ctx), null);
+  assert.equal(parseLine('<获得时>获得1个野鬃或灰毫，小概率获得远牙', { ...ctx, rareChance: undefined }), null);
+
+  // 检查：没选改为的装备、概率超出 0–100%、这一期没有的装备
+  const odds = (a) => checkRule(normalizeRule({ id: 'x', when: { t: 'gain', who: 'self' }, do: [{ t: 'item', source: 'odds', pool: ['coin'], rare: [], chance: { n: 0.1 }, count: { n: 1 }, ...a }] }), { attach: 'trait', items: { coin: {}, tea: {} } }).problems;
+  assert.deepEqual(odds({}), ['尚未选择改为的装备。']);
+  assert.deepEqual(odds({ rare: ['tea'], chance: { n: 1.5 } }), ['改为另外几件装备的概率要在 0% 到 100% 之间。']);
+  assert.deepEqual(odds({ rare: ['nope'] }), ['这一期没有装备“nope”。']);
+});
+
 test('加层数：战斗中加给层数最多的盟约和这些干员各自的盟约；核心盟约的层数；自身及周围四格的干员', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const ids = { 阿戈尔: 'agl', 炎: 'yan' };

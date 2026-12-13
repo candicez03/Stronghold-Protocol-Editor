@@ -241,6 +241,41 @@ test('积木盒按分类分组：点分类只看这一类，再点一次回到�
   }
 });
 
+test('积木盒顶部的颜色标签：点“战斗里”或“备战阶段”只看这个阶段的积木，通用的积木总是显示，再点一次回到全部；搜索也按阶段筛选', { skip }, async () => {
+  const t = await open('palette-sides');
+  const { page } = t;
+  try {
+    await newProject(page, '积木阶段');
+    await page.getByRole('button', { name: '盟约', exact: true }).click();
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    const palette = page.locator('section[data-section="effects"] .bk-palette');
+    const sides = palette.getByRole('group', { name: '阶段' });
+    const cats = palette.getByRole('group', { name: '分类' });
+    const battle = sides.getByRole('button', { name: '战斗里' });
+    await palette.locator('.bk-tabs button', { hasText: '做什么' }).click();
+    // 先选“资金”，再只看战斗里：“资金”收起，分类回到全部
+    await cats.getByRole('button', { name: '资金', exact: true }).click();
+    await battle.click();
+    assert.equal(await battle.getAttribute('aria-pressed'), 'true');
+    assert.equal(await cats.getByRole('button', { name: '全部' }).getAttribute('aria-pressed'), 'true');
+    await palette.getByRole('group', { name: '属性' }).waitFor();
+    assert.equal(await cats.getByRole('button', { name: '资金', exact: true }).count(), 0);
+    assert.equal(await palette.locator('.bk-palette-list .blk-act.prep').count(), 0);
+    // 两个阶段通用的积木仍然显示
+    await palette.getByRole('group', { name: '盟约层数' }).waitFor();
+    // 再点一次：回到全部
+    await battle.click();
+    await palette.getByRole('group', { name: '资金' }).waitFor();
+    // 只看备战阶段时，搜索不列出战斗里的积木
+    await sides.getByRole('button', { name: '备战阶段' }).click();
+    await palette.getByLabel('搜索积木').fill('开局');
+    await palette.getByText('没有找到符合“开局”的积木（只看备战阶段）').waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('改数值：输入、校验、改动清单、恢复官方值', { skip }, async () => {
   const t = await open('numbers');
   const { page } = t;

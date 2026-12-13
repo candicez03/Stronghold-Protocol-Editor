@@ -1387,7 +1387,11 @@ body.pd-dragging * {
 .bk-cats { display: flex; flex-wrap: wrap; gap: 4px; margin: -6px -6px 8px; padding: 6px; position: sticky; top: -6px; z-index: 1; background: var(--surface); border-bottom: 1px solid var(--border); }
 .bk-cats button { border: 1px solid var(--border); border-radius: 10px; background: transparent; padding: 1px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .bk-cats button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bk-legend { display: flex; gap: 10px; margin-top: 4px; }
+.bk-sides { display: flex; gap: 4px; padding: 6px 6px 0; }
+.bk-sides button { border: 1px solid var(--border); border-radius: 10px; background: transparent; padding: 1px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.bk-sides button.on { color: var(--text); font-weight: 600; }
+.bk-sides button.battle.on { background: var(--bk-battle-soft); border-color: var(--bk-battle); }
+.bk-sides button.prep.on { background: var(--bk-prep-soft); border-color: var(--bk-prep); }
 .bk-dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
 .bk-dot.battle { background: var(--bk-battle); }
 .bk-dot.prep { background: var(--bk-prep); }

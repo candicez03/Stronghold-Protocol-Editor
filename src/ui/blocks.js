@@ -56,6 +56,9 @@ const sampleNames = { token: () => '召唤物', item: () => '装备', chess: () 
 
 const SIDE_ORDER = { battle: 0, prep: 1, both: 2 };
 
+/** 积木是否在所选阶段可用：空为全部；两个阶段通用的积木总是可用。 */
+const sideFits = (side) => (item) => !side || item.side === side || item.side === 'both';
+
 /**
  * 积木盒的内容：每类（当…时 / 如果… / 做什么）按词表的分类分组，组内战斗在前、备战在后。
  * @returns {Record<string, { cat: string, label: string, items: any[] }[]>}
@@ -101,6 +104,7 @@ function searchHit(item, query) {
 function Palette({ attach, onPick, onTrash }) {
   const [tab, setTab] = useState('when');
   const [cat, setCat] = useState(''); // 只看这一类；空为全部
+  const [side, setSide] = useState(''); // 只看战斗里或备战阶段；空为全部
   const [hot, setHot] = useState(false);
   const [query, setQuery] = useState('');
   const groups = paletteGroups(attach);
@@ -116,15 +120,23 @@ function Palette({ attach, onPick, onTrash }) {
     : html`<div class=${`blk ${blockClass(item.kind, item.side)}`} draggable="true" title=${item.hint ?? ''}
         onDragStart=${start(item)} onDragEnd=${dragEnd} onClick=${() => onPick(item)}>${item.text}</div>`);
   const pickTab = (k) => { setTab(k); setCat(''); };
+  // 只看某个阶段：没有剩下积木的分类收起；选中的分类收起时回到全部
+  const inSide = (s, k) => groups[k].map((g) => ({ ...g, items: g.items.filter(sideFits(s)) })).filter((g) => g.items.length);
+  const tabGroups = inSide(side, tab);
+  const pickSide = (s) => {
+    const next = side === s ? '' : s;
+    setSide(next);
+    if (cat && !inSide(next, tab).some((g) => g.cat === cat)) setCat('');
+  };
   // 搜索：跨三类列出符合的积木
   const found = query.trim()
     ? SEARCH_KINDS.map(([k, label]) => ({
         k,
         label,
-        items: [...(k === 'do' ? [IF_BLOCK] : []), ...groups[k].flatMap((g) => g.items)].filter((x) => searchHit(x, query)),
+        items: [...(k === 'do' ? [IF_BLOCK] : []), ...groups[k].flatMap((g) => g.items)].filter((x) => sideFits(side)(x) && searchHit(x, query)),
       })).filter((g) => g.items.length)
     : null;
-  const shownGroups = groups[tab].filter((g) => !cat || g.cat === cat);
+  const shownGroups = tabGroups.filter((g) => !cat || g.cat === cat);
   return html`<div class=${`bk-palette${hot ? ' trash' : ''}`}
       onDragOver=${(ev) => { if (drag?.src === 'canvas') { ev.preventDefault(); setHot(true); } }}
       onDragLeave=${() => setHot(false)}
@@ -133,9 +145,13 @@ function Palette({ attach, onPick, onTrash }) {
       <input type="search" placeholder="搜索积木，例如：资金、召唤物、开启技能" aria-label="搜索积木" value=${query} onInput=${(e) => setQuery(e.currentTarget.value)}
         onKeyDown=${(e) => { if (e.key === 'Escape') setQuery(''); }} />
     </div>
+    <div class="bk-sides" role="group" aria-label="阶段">
+      ${Object.entries(SIDE_LABEL).map(([k, label]) => html`<button class=${side === k ? `${k} on` : k} aria-pressed=${side === k}
+        title=${side === k ? '再点一次显示全部积木' : `只看${label}能用的积木（积木的颜色表示阶段）`} onClick=${() => pickSide(k)}><span class=${`bk-dot ${k}`}></span>${label}</button>`)}
+    </div>
     ${found
       ? html`<div class="bk-palette-list" role="region" aria-label="搜索结果">
-          ${found.length === 0 && html`<p class="muted small">没有找到符合“${query.trim()}”的积木。换一个词试试，或者清空搜索后按类别浏览。</p>`}
+          ${found.length === 0 && html`<p class="muted small">没有找到符合“${query.trim()}”的积木${side ? `（只看${SIDE_LABEL[side]}）` : ''}。换一个词试试，或者清空搜索后按类别浏览。</p>`}
           ${found.map((g) => html`<div class="bk-group">
             <div class="bk-group-title">${g.label}</div>
             ${g.items.map(blockItem)}
@@ -147,14 +163,13 @@ function Palette({ attach, onPick, onTrash }) {
     <div class="bk-palette-list">
       <div class="bk-cats" role="group" aria-label="分类">
         <button class=${cat ? '' : 'on'} aria-pressed=${!cat} onClick=${() => setCat('')}>全部</button>
-        ${groups[tab].map((g) => html`<button class=${cat === g.cat ? 'on' : ''} aria-pressed=${cat === g.cat} onClick=${() => setCat(cat === g.cat ? '' : g.cat)}>${g.label}</button>`)}
+        ${tabGroups.map((g) => html`<button class=${cat === g.cat ? 'on' : ''} aria-pressed=${cat === g.cat} onClick=${() => setCat(cat === g.cat ? '' : g.cat)}>${g.label}</button>`)}
       </div>
       ${tab === 'do' && !cat && html`<div class="bk-group">${blockItem(IF_BLOCK)}</div>`}
       ${shownGroups.map((g) => html`<div class="bk-group" role="group" aria-label=${g.label}>
         <div class="bk-group-title">${g.label}</div>
         ${g.items.map(blockItem)}
       </div>`)}
-      ${tab !== 'if' && html`<div class="bk-legend muted small">${Object.entries(SIDE_LABEL).map(([k, label]) => html`<span><span class=${`bk-dot ${k}`}></span>${label}</span>`)}</div>`}
     </div>`}
     <div class="bk-trash-tip muted small">${hot ? '松开即删除' : '把画布上的积木拖到这里即可删除'}</div>
   </div>`;

@@ -32,7 +32,9 @@ export const BATTLE_CONDITIONS = {
   },
   state(c, ctx, k) {
     const test = c.state === 'elite' ? k.isElite : c.state === 'equipped' ? k.isEquipped : (u) => Array.isArray(u.blocking) && u.blocking.length > 0;
-    return k.targetsOf(c, ctx).some((u) => (c.neg === 'yes' ? !test(u) : !!test(u)));
+    // “不是”：对象中没有一名符合（与“不处于某种状态”相同）
+    const on = k.targetsOf(c, ctx).some((u) => !!test(u));
+    return c.neg === 'yes' ? !on : on;
   },
   onBoard(c, ctx, k) {
     const n = k.targetsOf(c, ctx).length;

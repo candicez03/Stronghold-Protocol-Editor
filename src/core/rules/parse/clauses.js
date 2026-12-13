@@ -29,7 +29,8 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound }
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow }
+ *   bench 为 true，或盟约名字的列表（其中任意一个已激活时才在整备区也有效）；grow 为每触发几次数值再+1
  *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
  * 没有匹配的括号时整句无法识别。
  */
@@ -43,6 +44,10 @@ export const NOTES = [
   { re: /^(?:等阶)?不高于当前调度中心(?:等级)?$/, apply: (m, n) => (n.shopCap = true) },
   { re: /^(?:不高于当前调度中心等级；)?(?:无法获得自身|自身除外)$/, apply: (m, n) => ((n.notSelf = true), (n.shopCap = n.shopCap || m[0].startsWith('不高于'))) },
   { re: /^此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = true) },
+  // “若已激活【炎】/【投资人】此特质在整备区也有效”：其中任意一个已激活时才算上整备区
+  { re: /^若已激活((?:【[^】]+】\/?)+)此(?:干员|特质)在整备区(?:也生效|时?也有效)$/, apply: (m, n) => (n.bench = [...m[1].matchAll(/【([^】]+)】/g)].map((x) => x[1])) },
+  // “每次触发后升级，至多叠加12层”“触发2次后升级，至多获得3次免费刷新”：每触发几次数值再+1
+  { re: /^(?:每次触发|触发(\d+)次)后升级，至多(?:叠加(\d+)层|获得(\d+)次免费刷新)$/, apply: (m, n) => ((n.grow = Number(m[1] ?? 1)), (n.max = Number(m[2] ?? m[3]))) },
 ];
 
 /** 不带括号写在句尾的“，此干员在整备区也有效”。 */
@@ -68,6 +73,7 @@ export const OPENERS = [
   { re: re('^同一行每有{N}名干员，?'), apply: (m, st) => (st.per = { what: 'row', every: int(m[1]) }) },
   // bondName 由 sentence 换成盟约 id（找不到时整句无法识别）
   { re: re('^场上每有{N}名不同阶的【([^】]+)】干员，?'), apply: (m, st) => (st.per = { what: 'tiers', every: int(m[1]), bondName: m[2] }) },
+  { re: re('^场上每有{N}名【([^】]+)】干员，'), apply: (m, st) => (st.per = { what: 'members', every: int(m[1]), bondName: m[2] }) },
   { re: re('^(?:本回合|当前休整期)每获得过{N}名干员，'), apply: (m, st) => (st.per = { what: 'roundGain', every: int(m[1]) }) },
   { re: /^每有一名存活的我方干员，/, apply: (m, st) => (st.per = { what: 'alive' }) },
   {

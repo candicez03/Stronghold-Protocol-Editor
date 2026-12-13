@@ -154,6 +154,7 @@ const ACTIONS = [
   { re: /^售出价格为(\d+)$/, build: (m) => [{ t: 'sellPrice', value: { n: Number(m[1]) }, set: 'set' }] },
   { re: /^自身售出价格\+(\d+)$/, build: (m, { value }) => [{ t: 'sellPrice', value: value(Number(m[1])), set: 'add' }] },
   { re: re('^(?:使|进入)?(?:下个休整期|下回合)额外获得{N}资金$'), build: (m, { value }) => [{ t: 'nextFunds', value: value(int(m[1])) }] },
+  { re: /^转化(\d+)层【([^】]+)】临时层数为固定层数$/, side: 'prep', build: (m, { bond, value }) => (bond(m[2]) ? [{ t: 'convertTemp', bond: bond(m[2]), value: value(int(m[1])) }] : null) },
   { re: re('^获得{N}次免费刷新$'), build: (m, { value }) => [{ t: 'freeRefresh', value: value(int(m[1])) }] },
   { re: re('^获得(?:一次)?{N}资金$'), build: (m, { value }) => [{ t: 'funds', value: value(int(m[1])) }] },
   { re: /^立刻(?:复活|重新部署)$/, side: 'battle', build: () => [{ t: 'revive', who: 'self' }] },
@@ -320,7 +321,7 @@ const ACTIONS = [
 const LAYERS = [
   {
     re: re(`^(?:已激活的?)?${BONDS}(?:盟约)?(临时)?层数\\+(\\d+)$`),
-    build(m, { side, bonds, value, notes }, s) {
+    build(m, { side, bonds, value, notes, ctx }, s) {
       const already = /^已激活/.test(s);
       if (!(side === 'battle' || already || !m[2])) return undefined;
       const ids = bonds(namesIn(m[1]));
@@ -330,7 +331,9 @@ const LAYERS = [
         return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), temp: m[2] ? 'yes' : 'no', cap: notes.battleCap ?? 0 };
       }
       if (m[2]) return null;
-      return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), needActive: already || !notes.noActive ? 'yes' : 'no' };
+      // 特质与原版相同：写了“已激活”才要求盟约已激活（原版 garrisons/meta.js 的 requireActiveOf）
+      const need = ctx.attach === 'trait' ? already : already || !notes.noActive;
+      return { t: 'layers', which: 'pick', bond: ids, value: value(Number(m[3])), needActive: need ? 'yes' : 'no' };
     },
   },
   {

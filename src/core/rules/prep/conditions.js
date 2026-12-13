@@ -107,9 +107,11 @@ export const PREP_PER = {
   elite(x, k) {
     return k.chessOnly(x.ctx.board()).filter((p) => k.isElite(x.ctx, p)).length;
   },
-  members(x, k) {
+  // 不选盟约时为本盟约（只有盟约的效果有本盟约）
+  members(x, k, per) {
     const o = x.rule.owner;
-    return o.kind === 'bond' ? k.chessOnly(x.ctx.board()).filter((p) => k.bondsOfPiece(x.ctx, p).indexOf(o.bond) >= 0).length : 0;
+    const bond = per && per.bond ? (per.bond === 'top' ? k.H.layerBonds.top(null, x, k)[0] : k.bondOf(per.bond, x.rule)) : o.kind === 'bond' ? o.bond : null;
+    return bond ? k.chessOnly(x.ctx.board()).filter((p) => k.bondsOfPiece(x.ctx, p).indexOf(bond) >= 0).length : 0;
   },
   activeBonds(x, k) {
     return k.activeBonds(x.ctx).length;

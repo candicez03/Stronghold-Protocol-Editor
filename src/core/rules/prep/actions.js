@@ -37,6 +37,14 @@ export const PREP_ACTIONS = {
       else x.ctx.grantChess(k.chessIdOf(x.ctx, a.chess), { requirePool: false });
     }
   },
+  // 原版的 convertTempLayers：从临时层数中取出至多 n 层，再加为固定层数（不要求盟约已激活，与官方相同）
+  convertTemp(a, x, k) {
+    const bond = k.bondOf(a.bond, x.rule);
+    const n = Math.floor(k.value(a.value, x));
+    if (!bond || n <= 0 || !x.ctx.convertTempLayers) return;
+    const take = x.ctx.convertTempLayers(bond, n);
+    if (take > 0) x.ctx.addLayers(bond, take, { requireActive: false });
+  },
   freeRefresh(a, x, k) {
     x.ctx.grantFreeRefresh(Math.floor(k.value(a.value, x)));
   },

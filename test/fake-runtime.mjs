@@ -149,14 +149,15 @@ export function fakeBattle({ players, units = [], enemies = [], rng = () => 0, c
 export const calls = (log, kind) => log.filter((x) => x[0] === kind).map((x) => x.slice(1));
 
 /**
- * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop }。
+ * 假备战上下文（原版 META §2.1 的 ctx）。state：{ round, funds, bonds: { id: { active, tier, layers } }, board, hand, bandId, shopLevel, roundStats, shop, temp }。
+ * temp：各盟约的临时层数 { id: n }。
  * shop：调度中心的格 [{ kind, id, price, sold, frozen }]。
  * 棋子：{ uid, id, row, col, golden, items }；chess：{ 棋子记录 id: { charId, bonds, tier, isGolden } }。
  */
 export function fakePrep(state = {}, chess = {}) {
   const log = [];
   const counters = {};
-  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], ...state };
+  const s = { round: 1, bonds: {}, board: [], hand: [], bandId: null, shopLevel: 3, roundStats: {}, core: [], sell: {}, shop: [], temp: {}, ...state };
   const rng = () => 0;
   rng.pick = (list) => list[0];
   rng.shuffle = (list) => list;
@@ -182,6 +183,12 @@ export function fakePrep(state = {}, chess = {}) {
     addFunds: (n) => log.push(['funds', n]),
     addPendingFunds: (n) => log.push(['nextFunds', n]),
     addLayers: (b, n, o) => log.push(['layers', b, n, o.requireActive]),
+    convertTempLayers: (b, n) => {
+      const take = Math.min(s.temp[b] ?? 0, n);
+      s.temp[b] = (s.temp[b] ?? 0) - take;
+      log.push(['convert', b, n, take]);
+      return take;
+    },
     grantItem: (id) => log.push(['item', id]),
     rollItem: (o) => (o.tier != null ? `item=${o.tier}` : `item@${o.maxTier}`),
     grantChess: (id) => log.push(['chess', id]),

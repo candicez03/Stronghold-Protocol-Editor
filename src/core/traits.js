@@ -384,6 +384,21 @@ export function triggeredParts(ids, garrisons) {
   return out;
 }
 
+/** 说明中写当前数值（{showtag_value_1}）的“每次触发后升级”特质。 */
+const UPGRADE_KEYS = new Set(['SERVER_ADD_BOND_UPGRADE_LAYER', 'SERVER_GAIN_FREE_REFRESH_UPGRADE_COUNT']);
+
+/**
+ * 官方特质的说明文字。“每次触发后升级”的特质在游戏中显示当前的数值（{showtag_value_1}），
+ * 编辑器中换成初始的数值（bb.count），以便阅读和读成积木。其他写 {showtag_value_1} 的特质（本回合的计数）不换。
+ * @param {any} g 特质表中的记录
+ * @returns {string}
+ */
+export function officialTraitText(g) {
+  const desc = String(g?.desc ?? '');
+  const n = g?.bb?.count;
+  return UPGRADE_KEYS.has(g?.effectKey) && Number.isFinite(n) ? desc.replaceAll('{showtag_value_1}', String(n)) : desc;
+}
+
 /** 插件中该特质的记录 id（普通 _a，精锐 _b，与官方 garrison_N_a / _b 一致）。 */
 export function traitGarrisonId(pluginId, charId, effectId, which) {
   return `garrison_x_${String(pluginId).replace(/-/g, '_')}_${shortHash(charId)}_${effectId}_${which === 'elite' ? 'b' : 'a'}`;

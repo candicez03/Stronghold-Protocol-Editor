@@ -368,12 +368,12 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.deepEqual(one('<获得时>【测试盟约】【另一个】层数+5（无需激活盟约）').do[0], { t: 'layers', which: 'pick', bond: ['testShip', 'otherShip'], value: { n: 5 }, needActive: 'no' });
   assert.deepEqual(one('<获得时>【测试盟约】层数+6、【另一个】层数+3（无需激活盟约）').do.map((s) => [s.bond, s.value.n]), [[['testShip'], 6], [['otherShip'], 3]]);
   const top = one('<休整期结束时>当前激活且层数最多的盟约层数+2，此干员在整备区时也有效');
-  assert.deepEqual(top.if, [{ t: 'inBench' }]);
+  assert.deepEqual(top.if, [{ t: 'inBench', need: 'always' }]);
   assert.deepEqual(one('<休整期结束时>本回合每花费3资金，使已激活的【测试盟约】层数+2').do[0].value, { n: 0, per: { add: 2, what: 'roundSpend', every: 3 } });
   assert.deepEqual(one('<休整期结束时>本回合每获得过1名干员(已获得{showtag_value_1}名)，使已激活的【测试盟约】层数+1（每回合至多叠加12层）').do[0].value, { n: 0, per: { add: 1, what: 'roundGain' }, max: 12 });
   assert.equal(one('<售出时>进入下个休整期额外获得2资金').do[0].t, 'nextFunds');
   assert.deepEqual(one('<获得时>获得1件“短剑”').do[0], { t: 'item', source: 'pick', item: 'item_x', count: { n: 1 } });
-  assert.deepEqual(one('<刷新时>若为本回合首次主动刷新，使已激活的【测试盟约】层数+4（此干员在整备区也生效）').if, [{ t: 'first', per: 'round' }, { t: 'inBench' }]);
+  assert.deepEqual(one('<刷新时>若为本回合首次主动刷新，使已激活的【测试盟约】层数+4（此干员在整备区也生效）').if, [{ t: 'first', per: 'round' }, { t: 'inBench', need: 'always' }]);
   // 战斗：随层数变化的属性（多个盟约合计）、开启技能时加层（每场上限）、首次、常驻属性
   const attr = one('【测试盟约】【另一个】每叠加3层，本干员攻击力+1%');
   assert.deepEqual(attr.when, { t: 'always' });
@@ -388,7 +388,9 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
   assert.equal(parseLine('<战斗中>每当范围内1名敌人进入冻结时，回复数次1.5%最大生命值', ctx), null);
-  assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）', ctx), null);
+  assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【没有这个】此特质在整备区也有效）', ctx), null);
+  // “若已激活【A】/【B】此特质在整备区也有效”：其中任意一个已激活时才算上整备区
+  assert.deepEqual(one('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）').if, [{ t: 'inBench', need: 'active', bond: ['otherShip'] }]);
   // 盟约：在场N名 → 档位；每叠加 / 达到N层
   const bctx = { attach: 'addon', bondByName: (n) => names[n] ?? null, thisBond: '测试盟约', tierOf: (n) => [3, 6].indexOf(n) + 1 || null };
   assert.equal(one('<在场6名不同【测试盟约】干员>所有干员攻击速度+50', bctx).tier, 2);
@@ -918,7 +920,7 @@ test('特质的几种写法：售出时下回合额外获得资金、此特质�
   const [sold] = parseLine('<售出时>下回合额外获得2资金', ctx);
   assert.deepEqual([sold.when.t, sold.do], ['sold', [{ t: 'nextFunds', value: { n: 2 } }]]);
   const [bench] = parseLine('<休整期结束时>使下个休整期额外获得1资金（此特质在整备区也生效）', ctx);
-  assert.deepEqual(bench.if, [{ t: 'inBench' }]);
+  assert.deepEqual(bench.if, [{ t: 'inBench', need: 'always' }]);
   const [row] = parseLine('<休整期结束时>若同一行有至少3名干员，使已激活的【坚守】层数+6', ctx);
   assert.deepEqual(row.if, [{ t: 'sameRow', n: 3 }]);
   const [sleep] = parseLine('<战斗中>每当范围内有敌人或干员进入睡眠或晕眩时，使已激活的【萨尔贡】【精准】层数+2（每场战斗至多48层）', ctx);
@@ -1047,4 +1049,34 @@ test('策略中没写时间的“第N回合获得”“初始获得”“每N回
   assert.deepEqual(whenOf('【商业包装】初始获得1个<画卷>'), [['prepStart', [{ t: 'round', mode: 'at', n: 1 }]]]);
   assert.deepEqual(whenOf('【加练！】每2个回合获得1个特殊法术<教鞭>'), [['prepStart', [{ t: 'round', mode: 'every', n: 2, from: 2 }]]]);
   assert.deepEqual(whenOf('【测试】第8回合开始时，获得1个<教鞭>'), [['roundStart', [{ t: 'round', mode: 'at', n: 8 }]]]);
+});
+
+test('特质的层数和资金写法：转化临时层数、每次触发后升级、若已激活某盟约此特质在整备区也有效、获得时的层数与原版一样不要求已激活', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const names = { 炎: 'yan', 投资人: 'inv', 乌萨斯: 'ursus', 谢拉格: 'kj' };
+  const trait = { attach: 'trait', bondByName: (n) => names[n] ?? null };
+  const one = (line) => {
+    const rules = parseLine(line, trait);
+    assert.equal(rules?.length, 1, line);
+    assert.deepEqual(checkRule(rules[0], { attach: 'trait' }).problems, [], line);
+    return rules[0];
+  };
+  const shape = (r) => [r.when, r.if, r.do];
+  assert.deepEqual(shape(one('<进入休整期时>转化2层【乌萨斯】临时层数为固定层数')), [{ t: 'prepStart' }, [], [{ t: 'convertTemp', bond: 'ursus', value: { n: 2 } }]]);
+  assert.deepEqual(one('<进入休整期时>场上每有一名【乌萨斯】干员，转化1层【乌萨斯】临时层数为固定层数').do[0].value, { n: 0, per: { add: 1, what: 'members', bond: 'ursus' } });
+  assert.deepEqual(shape(one('<休整期结束时>使下个休整期额外获得1资金（若已激活【炎】/【投资人】此特质在整备区也有效）')),
+    [{ t: 'prepEnd' }, [{ t: 'inBench', need: 'active', bond: ['yan', 'inv'] }], [{ t: 'nextFunds', value: { n: 1 } }]]);
+  // 官方显示当前的数值，编辑器中为初始的数值
+  assert.deepEqual(one('<获得时>【谢拉格】层数+1（每次触发后升级，至多叠加12层）').do,
+    [{ t: 'layers', which: 'pick', bond: ['kj'], needActive: 'no', value: { n: 1, grow: { add: 1, every: 1 }, max: 12 } }]);
+  assert.deepEqual(one('<获得时>获得1次免费刷新（触发2次后升级，至多获得3次免费刷新）').do, [{ t: 'freeRefresh', value: { n: 1, grow: { add: 1, every: 2 }, max: 3 } }]);
+  // 原版的特质写了“已激活”才要求盟约已激活
+  assert.equal(one('<获得时>【炎】层数+2').do[0].needActive, 'no');
+  assert.equal(one('<休整期结束时>使已激活的【炎】层数+2').do[0].needActive, 'yes');
+  // 战斗中不能“每次触发后升级”
+  const battle = { id: 'r1', when: { t: 'battleStart' }, if: [], do: [{ t: 'layers', which: 'pick', bond: ['yan'], value: { n: 1, grow: { add: 1, every: 1 } } }] };
+  assert.match(checkRule(battle, { attach: 'trait' }).problems.join(), /只能用在备战阶段/);
+  // 选了“已激活某盟约时”却没有选盟约
+  const empty = { id: 'r1', when: { t: 'prepEnd' }, if: [{ t: 'inBench', need: 'active', bond: [] }], do: [{ t: 'nextFunds', value: { n: 1 } }] };
+  assert.match(checkRule(empty, { attach: 'trait' }).problems.join(), /尚未选择盟约/);
 });

@@ -213,7 +213,7 @@ function Select({ value, options, onChange, label }) {
 function ValueField({ value, pct, ctx, onChange, label }) {
   const v = normalizeValue(value);
   const [open, setOpen] = useState(false);
-  const fancy = !!(v.layer || v.per || v.max || v.elite != null);
+  const fancy = !!(v.layer || v.per || v.grow || v.max || v.elite != null);
   const set = (patch) => {
     const next = { ...v, ...patch };
     for (const k of Object.keys(patch)) if (patch[k] == null) delete next[k];
@@ -222,7 +222,7 @@ function ValueField({ value, pct, ctx, onChange, label }) {
   const bondOpts = bondOptions(ctx);
   return html`<span class="bk-value">
     <${NumberField} value=${v.n} pct=${pct} label=${label} onChange=${(n) => set({ n })} />
-    <button class=${`bk-more${fancy ? ' on' : ''}`} title="受层数影响、按数量、上限" aria-expanded=${open} onClick=${() => setOpen(!open)}>${fancy ? '＋…' : '⋯'}</button>
+    <button class=${`bk-more${fancy ? ' on' : ''}`} title="受层数影响、按数量、每次触发后升级、上限" aria-expanded=${open} onClick=${() => setOpen(!open)}>${fancy ? '＋…' : '⋯'}</button>
     ${open && html`<span class="bk-pop" onPointerDown=${(ev) => ev.stopPropagation()}>
       <label class="bk-pop-row"><input type="checkbox" checked=${!!v.layer} onChange=${(ev) => set({ layer: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1, bond: bondOpts[0]?.[0] ?? 'this' } : null })} />受层数影响</label>
       ${v.layer && html`<span class="bk-pop-row sub">
@@ -234,9 +234,14 @@ function ValueField({ value, pct, ctx, onChange, label }) {
       ${v.per && html`<span class="bk-pop-row sub">
         <${Select} value=${v.per.what} options=${Object.entries(VALUE_PER).map(([k, x]) => [k, x.label])} label="数什么" onChange=${(what) => set({ per: { ...v.per, what, bond: VALUE_PER[what].bond ? v.per.bond : undefined } })} />
         ${VALUE_PER[v.per.what]?.bond && html`<${Select} value=${v.per.bond ?? ''} label="只数哪个盟约的干员"
-          options=${[['', '所有干员'], ...bondOptions(ctx), ['top', '层数最多的已激活盟约']]} onChange=${(bond) => set({ per: { ...v.per, bond: bond || undefined } })} />`}
+          options=${[['', VALUE_PER[v.per.what].anyLabel ?? '所有干员'], ...bondOptions(ctx), ['top', '层数最多的已激活盟约']]} onChange=${(bond) => set({ per: { ...v.per, bond: bond || undefined } })} />`}
         每 <${NumberField} value=${v.per.every ?? 1} min=${1} step=${1} label="每几个" onChange=${(every) => set({ per: { ...v.per, every: Math.max(1, Math.trunc(every)) } })} /> 个再
         <${NumberField} value=${v.per.add} pct=${pct} label="每次加多少" onChange=${(add) => set({ per: { ...v.per, add } })} />
+      </span>`}
+      <label class="bk-pop-row" title="只用于备战阶段：这条效果每触发几次，数值再加多少（官方“每次触发后升级”）"><input type="checkbox" checked=${!!v.grow} onChange=${(ev) => set({ grow: ev.currentTarget.checked ? { add: pct ? 0.01 : 1, every: 1 } : null })} />每次触发后升级</label>
+      ${v.grow && html`<span class="bk-pop-row sub">
+        每触发 <${NumberField} value=${v.grow.every} min=${1} step=${1} label="每触发几次" onChange=${(every) => set({ grow: { ...v.grow, every: Math.max(1, Math.trunc(every)) } })} /> 次再
+        <${NumberField} value=${v.grow.add} pct=${pct} label="每次升级加多少" onChange=${(add) => set({ grow: { ...v.grow, add } })} />
       </span>`}
       <span class="bk-pop-row">至多 <${NumberField} value=${v.max ?? 0} pct=${pct} min=${0} label="上限" onChange=${(max) => set({ max: max || null })} /><span class="muted small">0 表示不限</span></span>
       ${ctx.attach === 'trait' && html`<label class="bk-pop-row"><input type="checkbox" checked=${v.elite != null} onChange=${(ev) => set({ elite: ev.currentTarget.checked ? v.n : null })} />精锐时改为</label>`}

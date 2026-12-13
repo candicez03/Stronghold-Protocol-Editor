@@ -7,7 +7,7 @@
 import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
 import { templateParams } from '../src/core/rules/parse/template.js';
-import { triggeredParts } from '../src/core/traits.js';
+import { triggeredParts, officialTraitText } from '../src/core/traits.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -47,7 +47,7 @@ for (const v of inst.versions) {
     for (const id of ids) {
       const r = garrisons[id];
       if (!r || r.operatorTrait || parts.has(id)) continue;
-      for (const line of String(r.desc ?? '').split('\n')) add('特质', line, { ...base, attach: 'trait' });
+      for (const line of officialTraitText(r).split('\n')) add('特质', line, { ...base, attach: 'trait' });
     }
   }
   for (const r of Object.values(bonds)) {

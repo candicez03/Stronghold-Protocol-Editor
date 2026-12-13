@@ -985,6 +985,45 @@ test('备战解释器：已激活的盟约至少 / 只有几种', () =>
     assert.deepEqual([one.log, two.log], [[['funds', 1], ['funds', 4]], [['funds', 2], ['funds', 4]]]);
   }));
 
+test('备战解释器：临时层数转为固定层数（按某盟约的干员人数）、每次触发后升级、已激活某盟约时整备区也有效', () =>
+  bothPrep(({ handler }) => {
+    const trait = { kind: 'trait', char: 'c1' };
+    const chess = { a: { charId: 'c1', bonds: ['ursus'] }, b: { charId: 'c2', bonds: ['ursus'] }, c: { charId: 'c3', bonds: ['yan'] } };
+    const board = [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }, { uid: 3, id: 'c', row: 1, col: 0 }];
+    // 场上每有一名【乌萨斯】干员转化1层（2名，要2层）；临时层数只有1层时转1层，转出的层数不要求已激活；没有了就不再加
+    const conv = handler({ prep: flatRules(trait, { when: { t: 'prepStart' }, do: [{ t: 'convertTemp', bond: 'ursus', value: { n: 0, per: { add: 1, what: 'members', bond: 'ursus' } } }] }) });
+    const pc = fakePrep(prepPlayer({ temp: { ursus: 1 }, board }), chess);
+    conv.onPrepStart(pc, {});
+    conv.onPrepStart(pc, {});
+    assert.deepEqual(pc.log, [['convert', 'ursus', 2, 1], ['layers', 'ursus', 1, false], ['convert', 'ursus', 2, 0]]);
+
+    // 每次触发后升级：+1、+2、+3、+3（至多3）；每触发2次再升级：1、1、2、2、3
+    const grow = handler({
+      prep: flatRules(
+        trait,
+        { id: 'g1', when: { t: 'gain', who: 'self' }, do: [{ t: 'layers', which: 'pick', bond: ['kj'], needActive: 'no', value: { n: 1, grow: { add: 1, every: 1 }, max: 3 } }] },
+        { id: 'g2', when: { t: 'gain', who: 'self' }, do: [{ t: 'freeRefresh', value: { n: 1, grow: { add: 1, every: 2 }, max: 3 } }] },
+      ),
+    });
+    const gc = fakePrep(prepPlayer(), chess);
+    for (let i = 0; i < 5; i++) grow.onGain(gc, { piece: { uid: 9, id: 'a' } });
+    assert.deepEqual(gc.log.filter((x) => x[0] === 'layers').map((x) => x[2]), [1, 2, 3, 3, 3]);
+    assert.deepEqual(gc.log.filter((x) => x[0] === 'freeRefresh').map((x) => x[1]), [1, 1, 2, 2, 3]);
+    // 其他干员获得时不触发，也不计次数
+    grow.onGain(gc, { piece: { uid: 8, id: 'b' } });
+    assert.equal(gc.log.length, 10);
+
+    // 已激活【炎】或【乌萨斯】时整备区的也算：yan 已激活 → 整备区的也算；都没激活 → 只算场上的
+    const bench = handler({ prep: flatRules(trait, { when: { t: 'prepEnd' }, if: [{ t: 'inBench', need: 'active', bond: ['yan', 'kj'] }], do: [{ t: 'nextFunds', value: { n: 1 } }] }) });
+    const hand = [{ uid: 5, id: 'a' }];
+    const on = fakePrep(prepPlayer({ board: [board[0]], hand }), chess);
+    bench.onPrepEnd(on, {});
+    assert.deepEqual(on.log, [['nextFunds', 1], ['nextFunds', 1]]);
+    const off = fakePrep(prepPlayer({ board: [board[0]], hand, bonds: { yan: { active: false, tier: 0, layers: 0 } } }), chess);
+    bench.onPrepEnd(off, {});
+    assert.deepEqual(off.log, [['nextFunds', 1]]);
+  }));
+
 test('备战解释器：调度中心的积木（改写调度中心、复制并冻结、拿走、交换、特殊刷新、免费特殊招募、晋升奖励、装备三选一、装备价格）', () =>
   bothPrep(({ handler }) => {
     const chess = { k1: { bonds: ['kj'], tier: 2 }, k2: { bonds: ['kj'], tier: 3 }, y1: { bonds: ['yan'], tier: 1 } };

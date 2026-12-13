@@ -24,7 +24,7 @@ function paramDoc(name, d) {
 /** 积木的句子：按参数换说法的积木列出每种说法。 */
 const sentences = (d) => (typeof d.text === 'string'
   ? `“${d.text}”`
-  : Object.entries(d.text).filter(([k]) => k !== 'by').map(([v, t]) => `${d.text.by}=${v} 时“${t}”`).join('，'));
+  : Object.entries(d.text).filter(([k]) => k !== 'by').map(([v, t]) => `${v === '*' ? `${d.text.by}为其他值` : `${d.text.by}=${v}`} 时“${t}”`).join('，'));
 
 function blockLines(table, { skip = () => false } = {}) {
   return Object.entries(table)

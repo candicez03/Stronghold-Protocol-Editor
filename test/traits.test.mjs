@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createEditor } from '../src/server/app.js';
 import {
   TRAIT_KINDS, kindsFor, newTraitEffect, normalizeTrait, traitEffectText, officialSample, borrowedSample, checkTrait, checkJoin, buildTraits,
-  setTrait, removeTrait, setJoin, traitGarrisonId,
+  setTrait, removeTrait, setJoin, traitGarrisonId, triggeredParts,
 } from '../src/core/traits.js';
 import { newProject } from '../src/core/project.js';
 import { addBond, updateBond, buildBonds, bondRecordId } from '../src/core/bonds.js';
@@ -253,6 +253,19 @@ test('工程里的特质：整理、更新、删除', () => {
   assert.equal(p.traits[0].effects.length, 1);
   assert.deepEqual(removeTrait(p, 'char_c').traits, []);
   assert.equal(checkJoin({ bond: 'yanShip', members: [], diyMembers: [] }, ctx()).problems.length, 0);
+});
+
+test('官方特质中由另一行触发的部分：同一枚棋子上被触发的那一行单独标出，读成积木时跳过', () => {
+  const garrisons = {
+    g_parent: { desc: '<战斗中>自身被击倒时使周围八格的【阿戈尔】干员回复5点技力', bbStr: { garrison_trigger_buff_garrison_key: 'g_part' } },
+    g_part: { desc: '使周围八格的【阿戈尔】干员回复5点技力', bbStr: {} },
+    g_other: { desc: '<获得时>获得2资金', bbStr: { garrison_trigger_buff_garrison_key: 'g_elsewhere' } },
+    g_self: { desc: '自己指向自己', bbStr: { garrison_trigger_buff_garrison_key: 'g_self' } },
+  };
+  assert.deepEqual([...triggeredParts(['g_parent', 'g_part', 'g_other'], garrisons)], ['g_part']);
+  // 被触发的条目不在这枚棋子上、指向自己、没有父条目：都不算
+  assert.deepEqual([...triggeredParts(['g_other', 'g_self', 'g_part'], garrisons)], []);
+  assert.deepEqual([...triggeredParts([], garrisons)], []);
 });
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));

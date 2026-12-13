@@ -68,7 +68,11 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
   };
   // 照着官方特质改：普通、精锐两段说明交给积木编辑器的“从说明文字读”，放上画布时同时去掉官方特质（否则会重复计算）
   const copyOfficial = () => {
-    const lines = (which) => view.official.find((f) => f.which === which)?.lines.join('\n') ?? '';
+    // 由另一行触发的部分已写在那一行里，不单独读
+    const lines = (which) => {
+      const f = view.official.find((x) => x.which === which);
+      return f ? f.lines.filter((_, i) => !f.parts?.includes(i)).join('\n') : '';
+    };
     setSeed({
       key: Date.now(), normal: lines('normal'), elite: lines('elite'),
       adopt: '放上画布时会改为“去掉官方特质，只用下面的效果”，避免重复计算。',
@@ -143,7 +147,11 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
           : html`
               ${view.official.map((f) => html`<div class="member-group">
                 <div class="muted small">${f.which === 'elite' ? '精锐' : '普通'}</div>
-                ${f.lines.length ? f.lines.map((l) => html`<div>${l}</div>`) : html`<div class="muted small">无</div>`}
+                ${f.lines.length
+                  ? f.lines.map((l, i) => (f.parts?.includes(i)
+                    ? html`<div class="muted" title="这一行由上面的特质触发，效果已写在那一行里，读成积木时不单独读">↳ ${l}</div>`
+                    : html`<div>${l}</div>`))
+                  : html`<div class="muted small">无</div>`}
               </div>`)}
               ${view.official.some((f) => f.lines.length) && html`<div class="actions">
                 <button class="small" onClick=${copyOfficial}>照着官方特质改</button>

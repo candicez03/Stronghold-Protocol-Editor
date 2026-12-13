@@ -367,6 +367,23 @@ function shortHash(s) {
   return h.toString(16).padStart(8, '0');
 }
 
+/**
+ * 一枚棋子的官方特质中，由另一条特质触发的部分（bbStr.garrison_trigger_buff_garrison_key 指向的条目，
+ * 例如“使周围八格的【阿戈尔】干员回复5点技力”由“自身被击倒时…”触发）。触发它的那一行已写出完整的效果，
+ * 读成积木时跳过这一行，以免重复。
+ * @param {string[]} ids 棋子的 garrisonIds
+ * @param {Record<string, any>} garrisons 特质表
+ * @returns {Set<string>}
+ */
+export function triggeredParts(ids, garrisons) {
+  const out = new Set();
+  for (const id of ids) {
+    const part = garrisons[id]?.bbStr?.garrison_trigger_buff_garrison_key;
+    if (part && part !== id && ids.includes(part)) out.add(part);
+  }
+  return out;
+}
+
 /** 插件中该特质的记录 id（普通 _a，精锐 _b，与官方 garrison_N_a / _b 一致）。 */
 export function traitGarrisonId(pluginId, charId, effectId, which) {
   return `garrison_x_${String(pluginId).replace(/-/g, '_')}_${shortHash(charId)}_${effectId}_${which === 'elite' ? 'b' : 'a'}`;

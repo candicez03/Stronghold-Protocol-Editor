@@ -4,7 +4,29 @@
 
 ## 安装
 
-前往 [Releases](https://github.com/candicez03/Stronghold-Protocol-Editor/releases) 下载安装包：macOS 为 `.dmg`，Windows 为 `.exe`。安装包没有购买开发者证书签名，首次打开时系统会拦截。
+前往 [Releases](https://github.com/candicez03/Stronghold-Protocol-Editor/releases) 下载安装包：macOS 为 `.dmg`，Windows 为 `.exe`。安装包没有购买开发者证书签名，下载时浏览器可能阻止，首次打开时系统会拦截。按下面的方法放行即可。
+
+### 浏览器阻止下载
+
+Chrome 和 Edge 对没有签名、下载的人又不多的安装包，会提示文件“有危险”或“通常不会被下载”，并阻止下载。这是浏览器按签名和下载量作出的判断，不表示文件有问题。确认链接是本仓库的 Releases 页面后，按下面的方法保留文件：
+
+- Chrome：打开 `chrome://downloads`，在被阻止的这一项上点击 **保留**；没有这个按钮时，在这一项的 **⋮** 菜单中选择下载该文件。
+- Edge：在下载列表中这一项的 **…** 菜单中点击 **保留**。出现 Microsoft Defender SmartScreen 的提示时，点击 **显示更多**，然后点击 **仍然保留**。
+- 已安装 [GitHub CLI](https://cli.github.com/) 时，可以不经过浏览器下载：
+
+  ```sh
+  gh release download -R candicez03/Stronghold-Protocol-Editor --pattern "*-mac-universal.dmg"
+  gh release download -R candicez03/Stronghold-Protocol-Editor --pattern "*-win-x64.exe"
+  ```
+
+下载后可以核对 SHA-256，与 Releases 页面中该文件旁显示的值一致即可：
+
+```sh
+# macOS
+shasum -a 256 Stronghold-Protocol-Editor-*.dmg
+# Windows（PowerShell）
+Get-FileHash .\Stronghold-Protocol-Editor-*.exe -Algorithm SHA256
+```
 
 ### macOS
 

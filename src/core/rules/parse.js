@@ -24,12 +24,14 @@ export { cleanText };
 
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
- *   chessByName?: (name: string) => string | null,
+ *   chessByName?: (name: string) => string | null, itemsEndingWith?: (suffix: string) => string[],
  *   tierOf?: (count: number) => number | null, thisBond?: string | null, templateParams?: Map<number, { base: number, perStack: number }>,
- *   rareChance?: (q: { kind: 'item'|'chess', common: string[], rare: string[], elite: boolean }) => number | null, elite?: boolean }} ParseCtx
+ *   poolOdds?: (q: { kind: 'item'|'chess', common: (string|string[])[], rare: (string|string[])[], elite: boolean }) => { common: string[], rare: string[], chance: number } | null,
+ *   elite?: boolean }} ParseCtx
  *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）；
  *   templateParams：官方盟约说明中 {i} 的数值（parse/template.js 的 templateParams）；
- *   rareChance：“A或B，小概率获得C”在原版随机池中的概率（pools.js 的 rareChance）；elite：正在解析精锐特质的说明
+ *   poolOdds：“A或B，小概率获得C”在原版随机池中的概率和具体的 id（pools.js 的 poolOdds）；elite：正在解析精锐特质的说明；
+ *   itemsEndingWith：名字以 suffix 结尾的其他普通装备（“特殊维式重锤”指名字以“维式重锤”结尾的几件）
  */
 
 /**
@@ -60,6 +62,8 @@ export function parseLine(raw, ctx) {
   if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');
   // 普通特质说明中的“本干员合成为精锐状态后，上述…”是精锐特质的效果，精锐特质另有一行
   if (ctx.attach === 'trait' && /^本干员合成为精锐状态后，上述/.test(s)) return [];
+  // “烛煌同时为【炎】【维多利亚】盟约形态”：说明干员数据中的盟约，不是效果
+  if (ctx.attach === 'trait' && /^[^，【】]+同时为(?:【[^】]+】)+盟约形态$/.test(s)) return [];
   if (!s) return null;
   // 一行里写了几个时机（“<获得时>…；<战斗中>…”）：各自按一行读
   const pieces = s.split(/；(?=<)/);
@@ -126,7 +130,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null, uncapped: false, unitCap: null };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null, uncapped: false, unitCap: null, proto: false };
   s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
@@ -202,6 +206,7 @@ function sentence(s0, head, ctx) {
   if (notes.most != null && !steps.every((x) => x.t === 'shield')) return null;
   if (notes.uncapped && !steps.every((x) => x.t === 'layerBonus')) return null;
   if (notes.unitCap && !steps.every((x) => x.t === 'benchSummon')) return null;
+  if (notes.proto && !steps.every((x) => x.t === 'chess' && x.fromPool === 'yes')) return null;
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;
   if (notes.bench === true) conds.push({ t: 'inBench' });

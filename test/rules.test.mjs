@@ -387,7 +387,7 @@ test('官方说明解析成积木：整行认出来或者整行留下；认出�
   assert.equal(parseLine('攻击力和生命值+20%；【测试盟约】每叠加3层，本干员攻击力+1%', ctx).length, 2);
   // 无法识别的整行保留：找不到的盟约、只能识别半句的行
   assert.equal(parseLine('<休整期结束时>使已激活的【没有这个】层数+4', ctx), null);
-  assert.equal(parseLine('<战斗中>每当范围内1名敌人进入冻结时，回复数次1.5%最大生命值', ctx), null);
+  assert.equal(parseLine('只需2个相同的本干员即可合成精锐', ctx), null);
   assert.equal(parseLine('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【没有这个】此特质在整备区也有效）', ctx), null);
   // “若已激活【A】/【B】此特质在整备区也有效”：其中任意一个已激活时才算上整备区
   assert.deepEqual(one('<休整期结束时>使已激活的【测试盟约】层数+4（若已激活【另一个】此特质在整备区也有效）').if, [{ t: 'inBench', need: 'active', bond: ['otherShip'] }]);
@@ -808,7 +808,7 @@ test('获得：随机装备、几枚指定的装备、从几名干员中随机�
 
 test('随机获得几件中的一件、小概率改为另一件：概率按原版随机池的权重算（精锐的装备池可以另有一组权重），算不出时不识别；“重复一次”共两件', async () => {
   const { parseLine, mergeElite } = await import('../src/core/rules/parse.js');
-  const { poolList, rareChance } = await import('../src/core/rules/pools.js');
+  const { poolList, rareChance, poolOdds } = await import('../src/core/rules/pools.js');
   const pools = poolList({
     coins: { kind: 'equip', weighted: [['coin', 45], ['tea', 45], ['compass', 10]], goldenWeights: [40, 40, 20] },
     wolves: { kind: 'chess', weighted: [['w1_a', 10], ['w2_a', 10], ['w3_a', 3]], goldenWeights: [1, 1, 1] },
@@ -828,7 +828,7 @@ test('随机获得几件中的一件、小概率改为另一件：概率按原�
   const chess = { 野鬃: 'w1', 灰毫: 'w2', 远牙: 'w3' };
   const ctx = {
     attach: 'trait', bondByName: () => null, itemByName: (n) => items[n] ?? null, chessByName: (n) => chess[n] ?? null,
-    rareChance: (q) => rareChance(pools, q),
+    poolOdds: (q) => poolOdds(pools, q),
   };
   const names = { item: (id) => Object.keys(items).find((k) => items[k] === id) ?? id, chess: (id) => Object.keys(chess).find((k) => chess[k] === id) ?? id };
   const one = (line, c = ctx) => {
@@ -848,7 +848,7 @@ test('随机获得几件中的一件、小概率改为另一件：概率按原�
   assert.deepEqual(gloves.do, [{ t: 'item', source: 'list', pool: ['g', 's', 'id'], count: { n: 2 } }], '官方数据中“重复一次”共两件');
   // 原版没有对应的池、没有提供随机池时：整句不识别
   assert.equal(parseLine('<获得时>获得1个野鬃或远牙，小概率获得灰毫', ctx), null);
-  assert.equal(parseLine('<获得时>获得1个野鬃或灰毫，小概率获得远牙', { ...ctx, rareChance: undefined }), null);
+  assert.equal(parseLine('<获得时>获得1个野鬃或灰毫，小概率获得远牙', { ...ctx, poolOdds: undefined }), null);
 
   // 检查：没选改为的装备、概率超出 0–100%、这一期没有的装备
   const odds = (a) => checkRule(normalizeRule({ id: 'x', when: { t: 'gain', who: 'self' }, do: [{ t: 'item', source: 'odds', pool: ['coin'], rare: [], chance: { n: 0.1 }, count: { n: 1 }, ...a }] }), { attach: 'trait', items: { coin: {}, tea: {} } }).problems;
@@ -1251,4 +1251,77 @@ test('被击倒时召唤整备区的干员上场，可以同时加层数（每�
   const [b] = parseLine('<战斗中>被击倒时召唤整备区最右侧的【卡西米尔】【突袭】干员上场，并使自身及被召唤干员已激活的盟约层数+6（每名干员每回合至多叠加12层）', ctx);
   assert.deepEqual(b.do, [{ t: 'benchSummon', bond: ['kz', 'raid'], withLayers: 'yes', layers: 6, cap: 12 }]);
   assert.equal(parseLine('<战斗中>被击倒时召唤整备区最右侧的【卡西米尔】干员上场，并使自身及被召唤干员已激活的盟约层数+6', ctx), null);
+});
+
+test('自身及身前一格干员已激活的盟约叠加等同于其售出价格（几倍）的层数', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: () => null };
+  const [a] = parseLine('<休整期结束时>使自身及身前一格干员已激活的盟约叠加等同于其售出价格的层数', ctx);
+  assert.deepEqual([a.when, a.do], [{ t: 'prepEnd' }, [{ t: 'sellLayers', dir: 'front', multi: 1 }]]);
+  assert.equal(ruleText(a), '休整期结束时，使自身及身前一格干员已激活的盟约叠加等同于其售出价格的层数');
+  const [b] = parseLine('<休整期结束时>使自身及身前一格干员已激活的盟约叠加等同于其售出价格2倍的层数', ctx);
+  assert.equal(ruleText(b), '休整期结束时，使自身及身前一格干员已激活的盟约叠加等同于其售出价格2倍的层数');
+});
+
+test('再部署时间-N秒：攻击范围内及整备区中的干员（攻击范围内每有一名敌人被击倒）', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: () => null };
+  const [r] = parseLine('<战斗中>攻击范围内每有一名敌人被击倒使攻击范围内及整备区中的干员再部署时间-3秒', ctx);
+  assert.deepEqual([r.when.t, r.when.who, r.do], ['death', 'enemiesInRange', [{ t: 'respawnCut', scope: 'rangeBench', value: { n: 3 } }]]);
+  assert.equal(ruleText(r), '攻击范围内的敌人被击倒时，使攻击范围内及整备区中的干员再部署时间-3秒');
+});
+
+test('造成伤害时使目标移动速度降低（随盟约层数），再次触发时替换', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => (n === '阿戈尔' ? 'egir' : null) };
+  const [r] = parseLine('<战斗中>【阿戈尔】盟约每叠加20层，自身及周围四格干员每次造成伤害时使目标移动速度-1%，持续3秒', ctx);
+  assert.deepEqual([r.when, r.do[0].who, r.do[0].stat, r.do[0].value, r.do[0].sec, r.do[0].stack], [
+    { t: 'hitDealt', who: 'selfAround4' }, 'target', 'moveSpeedPct', { n: 0, layer: { add: -0.01, every: 20, bond: 'egir' } }, { n: 3 }, 'no',
+  ]);
+  // 没有目标的时机不读成积木
+  assert.equal(parseLine('<战斗中>部署时使目标移动速度-1%，持续3秒', ctx), null);
+});
+
+test('回复最大生命值（“回复数次”为3次）、敌人元素损伤冷却恢复速度（随盟约层数）', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => (n === '阿戈尔' ? 'egir' : null) };
+  const [h] = parseLine('<战斗中>每当范围内1名敌人进入冻结时，回复数次1.5%最大生命值', ctx);
+  assert.deepEqual([h.when, h.do], [{ t: 'enemyStatus', status: 'freeze', who: 'enemiesInRange' }, [{ t: 'heal', who: 'self', value: { n: 0.015 }, times: 3 }]]);
+  assert.equal(ruleText(h), '攻击范围内的敌人陷入冻结时，为本干员回复1.5%最大生命值，共3次，每秒一次');
+  const [e] = parseLine('<战斗开始时>【阿戈尔】盟约每叠加20层，使场上所有敌人侵蚀损伤冷却恢复速度+1%', ctx);
+  assert.deepEqual([e.when, e.do], [{ t: 'battleStart' }, [{ t: 'burstRecover', element: 'erosion', value: { n: 0, layer: { add: 0.01, every: 20, bond: 'egir' } } }]]);
+});
+
+test('售出时变为某干员（或对应的原型干员）；“同时为【A】【B】盟约形态”是说明，不是效果', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: () => null, chessByName: (n) => (n === '烛煌' ? 'char_blaze' : null) };
+  const [r] = parseLine('<售出时>变为2个烛煌（或对应的原型干员）', ctx);
+  assert.deepEqual([r.when, r.do], [{ t: 'sold', who: 'self' }, [{ t: 'chess', source: 'pick', chess: 'char_blaze', fromPool: 'yes', count: { n: 2 } }]]);
+  assert.equal(parseLine('<获得时>变为烛煌', ctx), null);
+  assert.equal(parseLine('<售出时>变为不存在的干员', ctx), null);
+  assert.deepEqual(parseLine('烛煌同时为【炎】【维多利亚】盟约形态', ctx), []);
+});
+
+test('原版随机池：类别（“特殊维式重锤”）按池换成具体的装备，概率按权重算', async () => {
+  const { poolOdds } = await import('../src/core/rules/pools.js');
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const pools = [
+    { kind: 'item', weights: [['h', 90], ['h1', 2], ['h2', 2]], golden: null },
+    { kind: 'item', weights: [['h1', 18], ['h2', 18], ['top', 10]], golden: null },
+  ];
+  const special = ['h1', 'h2', 'top'];
+  assert.deepEqual(poolOdds(pools, { kind: 'item', common: ['h'], rare: [special] }), { common: ['h'], rare: ['h1', 'h2'], chance: 0.0426 });
+  assert.deepEqual(poolOdds(pools, { kind: 'item', common: [['h1', 'h2']], rare: ['top'] }), { common: ['h1', 'h2'], rare: ['top'], chance: 0.2174 });
+  assert.equal(poolOdds(pools, { kind: 'item', common: ['h'], rare: ['top'] }), null);
+  const names = { 维式重锤: 'h', 战栗维式重锤: 'h1', 坚固维式重锤: 'h2', 终极维式重锤: 'top' };
+  const ctx = {
+    attach: 'trait', bondByName: () => null, itemByName: (n) => names[n] ?? null, poolOdds: (q) => poolOdds(pools, q),
+    itemsEndingWith: (x) => Object.entries(names).filter(([n]) => n !== x && n.endsWith(x)).map(([, id]) => id),
+  };
+  const [a] = parseLine('<获得时>获得一件维式重锤，小概率获得特殊维式重锤', ctx);
+  assert.deepEqual(a.do[0], { t: 'item', source: 'odds', pool: ['h'], rare: ['h1', 'h2'], chance: { n: 0.0426 }, count: { n: 1 } });
+  const [b] = parseLine('<获得时>获得一件特殊维式重锤，小概率获得终极维式重锤', ctx);
+  assert.deepEqual([b.do[0].pool, b.do[0].rare], [['h1', 'h2'], ['top']]);
+  // 只写一件、没有“小概率”时不是这种写法；类别只能和“小概率”一起用
+  assert.equal(parseLine('<获得时>获得一件特殊维式重锤', ctx), null);
 });

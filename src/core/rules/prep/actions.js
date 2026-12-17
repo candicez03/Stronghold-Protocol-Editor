@@ -40,7 +40,19 @@ export const PREP_ACTIONS = {
         const from = a.source === 'odds' && a.rare && a.rare.length && x.ctx.rng() < k.value(a.chance, x) ? a.rare : a.pool;
         if (from && from.length) x.ctx.grantChess(k.chessIdOf(x.ctx, x.ctx.rng.pick(from)));
       } else if (a.source === 'random') k.rollChess(a, x);
-      else x.ctx.grantChess(k.chessIdOf(x.ctx, a.chess), { requirePool: false });
+      else x.ctx.grantChess(k.chessIdOf(x.ctx, a.chess), { requirePool: a.fromPool === 'yes' });
+    }
+  },
+  // 与原版的 SERVER_ADD_BOND_POSITION_COUNT_SELL_PRICE 相同：本干员和这一格的干员各按自己的售出价格 × 倍数，加给自己已激活的盟约
+  sellLayers(a, x, k) {
+    const me = x.piece;
+    if (!me || me.row == null) return;
+    const other = k.ahead(x.ctx, me, a.dir === 'behind' ? -1 : 1);
+    const act = k.activeBonds(x.ctx);
+    for (const p of other && other.uid !== me.uid ? [me, other] : [me]) {
+      const n = Math.floor(k.sellOf(x.ctx, p) * (a.multi || 1));
+      if (n <= 0) continue;
+      for (const b of k.bondsOfPiece(x.ctx, p)) if (act.indexOf(b) >= 0) x.ctx.addLayers(b, n, { requireActive: true });
     }
   },
   // 原版的 convertTempLayers：从临时层数中取出至多 n 层，再加为固定层数（不要求盟约已激活，与官方相同）

@@ -34,24 +34,44 @@ export function poolList(pools, charIdOf) {
 /**
  * “从 common 中随机，有一定概率改为从 rare 中随机”在原版中的概率（0–1，保留 4 位小数）。
  * 原版要有恰好由这些装备（干员）组成的池，common 之间、rare 之间权重相同，否则积木表达不了，返回 null。
- * 几个池给出不同的概率时也返回 null。
+ * 几个池给出不同的结果时也返回 null。
+ * common、rare 的每项为一个 id，或几个 id 组成的类别（“特殊维式重锤”）：类别取池中有的那几个，至少一个。
  * @param {Pool[] | undefined} list
- * @param {{ kind: 'item'|'chess', common: string[], rare: string[], elite?: boolean }} q
- * @returns {number | null}
+ * @param {{ kind: 'item'|'chess', common: (string|string[])[], rare: (string|string[])[], elite?: boolean }} q
+ * @returns {{ common: string[], rare: string[], chance: number } | null} 类别换成池中具体的 id
  */
-export function rareChance(list, { kind, common, rare, elite = false }) {
-  const want = new Set([...common, ...rare]);
-  if (!common.length || !rare.length || want.size !== common.length + rare.length) return null;
-  const found = new Set();
+export function poolOdds(list, { kind, common, rare, elite = false }) {
+  if (!common.length || !rare.length) return null;
+  const sum = (xs) => xs.reduce((s, x) => s + x, 0);
+  const found = new Map();
   for (const p of list ?? []) {
     if (p.kind !== kind) continue;
     const w = (elite && p.golden ? p.golden : p.weights).filter(([, x]) => x > 0);
-    if (w.length !== want.size || !w.every(([id]) => want.has(id))) continue;
-    const a = w.filter(([id]) => common.includes(id)).map(([, x]) => x);
-    const b = w.filter(([id]) => rare.includes(id)).map(([, x]) => x);
-    if (new Set(a).size !== 1 || new Set(b).size !== 1) continue;
-    const sum = (xs) => xs.reduce((s, x) => s + x, 0);
-    found.add(Math.round((sum(b) / (sum(a) + sum(b))) * 1e4) / 1e4);
+    const has = new Set(w.map(([id]) => id));
+    const pick = (entries) => {
+      const out = [];
+      for (const e of entries) {
+        const got = Array.isArray(e) ? e.filter((id) => has.has(id)) : has.has(e) ? [e] : [];
+        if (!got.length) return null;
+        out.push(...got);
+      }
+      return out;
+    };
+    const a = pick(common);
+    const b = pick(rare);
+    if (!a || !b) continue;
+    const all = new Set([...a, ...b]);
+    if (all.size !== a.length + b.length || all.size !== has.size) continue;
+    const wa = w.filter(([id]) => a.includes(id)).map(([, x]) => x);
+    const wb = w.filter(([id]) => b.includes(id)).map(([, x]) => x);
+    if (new Set(wa).size !== 1 || new Set(wb).size !== 1) continue;
+    const chance = Math.round((sum(wb) / (sum(wa) + sum(wb))) * 1e4) / 1e4;
+    found.set(JSON.stringify([a, b, chance]), { common: a, rare: b, chance });
   }
-  return found.size === 1 ? [...found][0] : null;
+  return found.size === 1 ? [...found.values()][0] : null;
+}
+
+/** 只要概率（common、rare 都是 id）。见 poolOdds。 */
+export function rareChance(list, q) {
+  return poolOdds(list, q)?.chance ?? null;
 }

@@ -36,6 +36,7 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
  *   bench 为 true，或盟约名字的列表（其中任意一个已激活时才在整备区也有效）；grow 为每触发几次数值再+1
  *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
  *   stack 为属性提升每次触发都叠加一层；most 为护盾的层数上限（“获得1层护盾（最多1层）”）；
+ *   proto 为“或对应的原型干员”（只用于“变为某干员”：获得的棋子由原版按干员数据决定）；
  *   unitCap 为每名干员的层数上限（“从整备区召唤”加的层数）；uncapped 为“不受叠层上限影响”（只用于“这次提升的层数”，多加的本来就不计入上限）
  * 没有匹配的括号时整句无法识别。
  */
@@ -44,6 +45,7 @@ export const NOTES = [
   { re: /^(?:自身售出价格)?至多(?:为)?(\d+)层?$/, apply: (m, n) => (n.max = Number(m[1])) },
   { re: /^每名干员每回合至多叠加(\d+)层$/, apply: (m, n) => (n.unitCap = Number(m[1])) },
   { re: /^不受叠层上限影响$/, apply: (m, n) => (n.uncapped = true) },
+  { re: /^或对应的原型干员$/, apply: (m, n) => (n.proto = true) },
   { re: /^最多(\d+)层$/, apply: (m, n) => (n.most = Number(m[1])) },
   { re: /^每次触发叠加一层$/, apply: (m, n) => (n.stack = true) },
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
@@ -142,6 +144,16 @@ export const OPENERS = [
     apply(m, st) {
       st.event = { t: 'beforeHit', who: 'self' };
       st.conds.push({ t: 'enemyKind', who: 'target', kind: KIND_BY_NAME[m[1]] });
+    },
+  },
+  // “【阿戈尔】盟约每叠加20层，使场上所有敌人侵蚀损伤冷却恢复速度+1%”：数值随盟约层数
+  { re: new RegExp(`^${BONDS}盟约每叠加(\\d+)层，(?=使场上所有敌人)`), apply: (m, st) => (st.layer = { every: Number(m[2]), bondNames: namesIn(m[1]) }) },
+  {
+    // “【阿戈尔】盟约每叠加20层，自身及周围四格干员每次造成伤害时使目标移动速度-1%”：数值随盟约层数
+    re: new RegExp(`^${BONDS}盟约每叠加(\\d+)层，自身及周围四格干员每次造成伤害时，?`),
+    apply(m, st) {
+      st.event = { t: 'hitDealt', who: 'selfAround4' };
+      st.layer = { every: Number(m[2]), bondNames: namesIn(m[1]) };
     },
   },
   {

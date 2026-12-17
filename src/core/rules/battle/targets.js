@@ -93,6 +93,9 @@ export const BATTLE_WHO = {
     pick(ctx, k) {
       return k.relative(ctx, (s) => [s].concat(k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 4) === 1)));
     },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o === u || k.tileDist(o, u, 4) === 1);
+    },
   },
   selfAround8: {
     pick(ctx, k) {

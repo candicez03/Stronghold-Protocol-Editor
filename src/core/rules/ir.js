@@ -307,7 +307,7 @@ function fill(text, p, names, defs = {}) {
       case 'chess': return names.chess(v) || '（未选择干员）';
       case 'per': return CONDITIONS.first.params.per.options[v] ?? v;
       case 'dmg': return DAMAGE[v] ?? v;
-      default: return typeof v === 'object' && v ? valueText(v, { names, pct: !!defs[k]?.pct }) : String(v ?? '');
+      default: return typeof v === 'object' && v ? valueText(v, { names, pct: !!defs[k]?.pct, signed: !!defs[k]?.signed }) : String(v ?? '');
     }
   });
 }
@@ -345,7 +345,7 @@ export function actionText(a, names = defaultNames, when = null) {
       const s = STATS[a.stat];
       const dur = durText(a, N);
       const cap = a.max && (a.max.layer || a.max.per || plainValue(a.max)) ? `（至多${valueText(a.max, { pct: !!s.pct, names: N })}）` : '';
-      const stack = a.stack === 'yes' ? '（每次触发叠加一层）' : '';
+      const stack = a.stack === 'yes' ? '（每次触发叠加一层）' : a.stack === 'no' ? '（再次触发时替换，不叠加）' : '';
       return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${stack}${dur}`;
     }
     case 'weakness': return `${whoText(a, N)}造成的物理和法术伤害变为弱点伤害${durText(a, N)}`;
@@ -355,7 +355,7 @@ export function actionText(a, names = defaultNames, when = null) {
     }
     case 'damage':
       return `对${whoText(a, N)}造成${a.flat === 'flat' ? valueText(a.value, { names: N }) + '点' : valueText(a.value, { pct: true, names: N }) + '攻击力的'}${DAMAGE[a.dmg]}${['burn', 'erosion', 'neural', 'apoptosis'].includes(a.dmg) ? '' : '伤害'}`;
-    case 'heal': return `为${whoText(a, N)}回复${valueText(a.value, { pct: true, names: N })}最大生命值`;
+    case 'heal': return `为${whoText(a, N)}回复${valueText(a.value, { pct: true, names: N })}最大生命值${a.times > 1 ? `，共${a.times}次，每秒一次` : ''}`;
     case 'ammo': return `${whoText(a, N)}获得的弹药量${valueText(a.value, { pct: true, signed: true, names: N })}`;
     case 'summon': {
       const grow = [a.atkPerLayer > 0 ? `攻击力+${pctText(a.atkPerLayer)}` : '', a.aspdPerLayer > 0 ? `攻击速度+${round(a.aspdPerLayer)}` : ''].filter(Boolean);
@@ -391,7 +391,7 @@ export function actionText(a, names = defaultNames, when = null) {
     case 'chess': {
       const n = valueText(a.count ?? 1, { names: N });
       if (a.source === 'list' || a.source === 'odds') return `获得${n}名干员：${poolText(a, (c) => N.chess(c) || c, '名', '（未选择干员）', N)}`;
-      if (a.source !== 'random') return `获得${n}名${N.chess(a.chess) || '（未选择干员）'}`;
+      if (a.source !== 'random') return `获得${n}名${N.chess(a.chess) || '（未选择干员）'}${a.fromPool === 'yes' ? '（从补给池中取）' : ''}`;
       const p = ACTIONS.chess.params;
       const bond = a.bond === 'most' ? '当前人数最多盟约的' : a.bond ? bondName(a.bond, N) : '';
       return `获得${n}名${bond}干员（${p.tier.options[a.tier]}${a.notSelf === 'yes' ? '，不会是本干员' : ''}）`;

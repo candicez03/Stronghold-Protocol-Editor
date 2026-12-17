@@ -8,7 +8,7 @@ import { openInstall } from '../src/server/install.js';
 import { parseLine, cleanText } from '../src/core/rules/parse.js';
 import { templateParams } from '../src/core/rules/parse/template.js';
 import { triggeredParts, officialTraitText } from '../src/core/traits.js';
-import { poolList, rareChance } from '../src/core/rules/pools.js';
+import { poolList, poolOdds } from '../src/core/rules/pools.js';
 
 const args = process.argv.slice(2);
 const opt = (k, d) => (args.includes(k) ? args[args.indexOf(k) + 1] : d);
@@ -37,7 +37,8 @@ for (const v of inst.versions) {
   const pools = poolList(inst.table(v.id, 'choices').pools, (id) => chess[id]?.charId);
   const base = {
     bondByName: (n) => byName.get(n) ?? null, itemByName: (n) => itemByName.get(n) ?? null, chessByName: (n) => chessByName.get(n) ?? null,
-    rareChance: (q) => rareChance(pools, q),
+    poolOdds: (q) => poolOdds(pools, q),
+    itemsEndingWith: (x) => Object.entries(items).filter(([, r]) => !r.isGolden && r.name !== x && String(r.name).endsWith(x)).map(([id]) => id),
   };
   const add = (cat, line, ctx) => {
     const key = cleanText(line);

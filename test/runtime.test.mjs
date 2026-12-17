@@ -1208,3 +1208,84 @@ test('战斗解释器：每秒回复的生命值、部署所需费用交给原�
     battle.emit('battleStart');
     assert.deepEqual(calls(battle.log, 'buff').map((x) => x[2]), [{ hpRegen: 50 }, { costMul: 0.5 }]);
   }));
+
+test('战斗解释器：官方特质的叠层上限按层数或比例改（只改有上限的），常驻效果不重复加；场上其他有相同盟约的干员', () =>
+  both(({ setup }) => {
+    const self = op({ bonds: ['yan'] }), mate = op({ bonds: ['yan', 'kj'] }), other = op({ bonds: ['kj'] });
+    const rules = flatRules(BAND,
+      { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'layerCap', value: { n: 7 } }] },
+      { when: { t: 'always' }, do: [{ t: 'buff', who: 'allies', stat: 'layerCapPct', value: { n: 0.5 } }] },
+    );
+    const battle = setup(rules, { units: [self, mate, other] });
+    battle._garInstances = [{ unit: self, cap: 10 }, { unit: mate, cap: Infinity }, { unit: other, cap: 4 }];
+    battle.emit('battleStart');
+    battle.emit('deploy', { unit: self, initial: false });
+    assert.deepEqual(battle._garInstances.map((x) => x.cap), [25, Infinity, 16]);
+
+    const owner = { kind: 'trait', char: 'c1' };
+    const t = op({ charId: 'c1', bonds: ['yan'] });
+    const near = setup(flatRules(owner, { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'sameBond', stat: 'layerCap', value: { n: 1 } }] }), { units: [t, mate, other] });
+    near._garInstances = [{ unit: t, cap: 1 }, { unit: mate, cap: 1 }, { unit: other, cap: 1 }];
+    near.emit('battleStart');
+    assert.deepEqual(near._garInstances.map((x) => x.cap), [1, 2, 1]);
+  }));
+
+test('战斗解释器：身前一格的干员因特质（或装备）提升盟约层数时，这次提升的层数增加；特质加层数时与官方特质相同（来源为主人）', () =>
+  both(({ setup }) => {
+    const owner = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', r: 0, c: 0 }), ahead = op({ r: 0, c: 1 }), far = op({ r: 1, c: 0 });
+    const battle = setup(flatRules(owner,
+      { when: { t: 'layerGain', who: 'front', from: 'trait' }, do: [{ t: 'layerBonus', value: { n: 1 } }] },
+      { when: { t: 'layerGain', who: 'front', from: 'traitItem' }, do: [{ t: 'layerBonus', value: { n: 2 } }] },
+    ), { units: [me, ahead, far] });
+    const gain = (source, reason) => {
+      const d = { playerId: 'p1', bondId: 'yan', n: 1, reason, source };
+      battle.emit('layerGain', d);
+      return d.n;
+    };
+    assert.deepEqual([gain(ahead, 'garrison'), gain(ahead, 'item'), gain(ahead, 'plugin'), gain(far, 'garrison')], [4, 3, 1, 1]);
+
+    const seen = [];
+    const add = setup(flatRules(owner, { when: { t: 'battleStart' }, do: [{ t: 'layers', which: 'pick', bond: ['yan'], value: { n: 2 } }] }), { units: [me] });
+    add.addLayers = (pid, bond, n, reason, o) => seen.push([bond, n, reason, o.source === me]);
+    add.emit('battleStart');
+    assert.deepEqual(seen, [['yan', 2, 'garrison', true]]);
+  }));
+
+test('战斗解释器：被击倒时从整备区召唤最右侧、同时属于这些盟约的干员在倒下的位置上场；本干员和被召唤的干员已激活的盟约加层数，按干员和盟约分别计上限', () =>
+  both(({ setup }) => {
+    const owner = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', bonds: ['yan', 'kj'], r: 1, c: 1 });
+    const rules = flatRules(owner, { when: { t: 'death', who: 'self' }, do: [{ t: 'benchSummon', bond: ['yan'], withLayers: 'yes', layers: 6, cap: 8 }] });
+    const battle = setup(rules, { units: [me] });
+    const ps = battle.players[0];
+    ps.input = { bench: [
+      { kind: 'chess', uid: 'b1', idx: 0, chessId: 'x', bonds: ['yan'] },
+      { kind: 'chess', uid: 'b2', idx: 3, chessId: 'y', bonds: ['yan', 'kj'] },
+      { kind: 'chess', uid: 'b3', idx: 5, chessId: 'z', bonds: ['kj'] },
+    ] };
+    battle.getPlayer = (pid) => battle.players.find((p) => p.playerId === pid);
+    battle._createAllyFromInput = (p, e) => {
+      const u = op({ uid: e.uid, bonds: e.bonds, r: e.row, c: e.col, alive: false });
+      u.uid = e.uid;
+      battle.allyUnits.push(u);
+      return u;
+    };
+    // 原版的 redeploy 返回是否上场成功
+    battle.redeploy = (u) => ((u.alive = true), true);
+    const layers = [];
+    battle.addLayers = (pid, bond, n, reason) => layers.push([bond, n, reason]);
+    me.alive = false;
+    // 与原版相同，其他原因离场不召唤
+    battle.emit('death', { unit: me, reason: 'retreat' });
+    assert.deepEqual([!!me.removed, layers], [false, []]);
+    battle.emit('death', { unit: me, reason: 'killed' });
+    const summoned = battle.allyUnits.find((u) => u.uid === 'b2');
+    assert.deepEqual([summoned.alive, summoned.tileR, summoned.tileC, me.removed], [true, 1, 1, true]);
+    // 【炎】已激活、【谢拉格】未激活：本干员和被召唤的干员各加一次
+    assert.deepEqual(layers, [['yan', 6, 'garrison'], ['yan', 6, 'garrison']]);
+    // 本干员再次被击倒：上限 8，只再加 2；整备区没有可召唤的【炎】干员
+    me.removed = false;
+    battle.emit('death', { unit: me });
+    assert.deepEqual(layers.slice(2), [['yan', 2, 'garrison']]);
+  }));

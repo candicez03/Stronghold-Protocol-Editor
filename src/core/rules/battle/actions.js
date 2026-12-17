@@ -19,6 +19,19 @@ export const BATTLE_ACTIONS = {
     } else if (a.stat === 'initSp') {
       for (const u of k.actTargets(a, ctx)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
       return;
+    } else if (a.stat === 'layerCap' || a.stat === 'layerCapPct') {
+      // 官方特质每场战斗的叠层上限：与原版 bondstackmax 相同，改对象身上有上限的官方特质（+N 层，或 ×(1+比例) 向下取整）。
+      // 常驻效果补给再次上场的单位时不再重复加
+      for (const u of k.actTargets(a, ctx)) {
+        const done = 'cap:' + rule.id + ':' + u.id;
+        if (ctx.only && k.state.used[done]) continue;
+        k.state.used[done] = 1;
+        for (const inst of k.battle._garInstances || []) {
+          if (inst.unit !== u || !Number.isFinite(inst.cap)) continue;
+          inst.cap = a.stat === 'layerCap' ? inst.cap + v : Math.floor(inst.cap * (1 + v));
+        }
+      }
+      return;
     } else return;
     const cap = k.value(a.max, ctx);
     // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）、选了“每次触发叠加一层”的也叠加
@@ -188,9 +201,75 @@ export const BATTLE_ACTIONS = {
         if (v <= 0) continue;
         used[key] = (used[key] || 0) + v;
       }
+      // 特质加的层数与官方特质相同（reason 'garrison'，来源为特质的主人），官方的“额外层数”等效果对它同样有效
+      const trait = ctx.owner.kind === 'trait';
       if (a.temp === 'yes') k.battle.addTempLayers(ps.playerId, bond, v);
-      else k.battle.addLayers(ps.playerId, bond, v, 'plugin', { source: subject || null });
+      else k.battle.addLayers(ps.playerId, bond, v, trait ? 'garrison' : 'plugin', { source: subject || (trait ? k.anchors(ctx)[0] : null) || null });
     }
+  },
+  // 只在“本干员被击倒时”有效：与原版的 switchcharinhand / switchhand_triggergar 相同，整备区中同时属于这些盟约的干员从最右侧（idx 最大）
+  // 开始，第一名能站在倒下的格子上的，免费在这一格上场；倒下的干员随之离场。选了同时加层数时，本干员和被召唤的干员各自已激活的盟约
+  // 加层数（没有可召唤的干员时本干员照样加），上限按干员和盟约分别计算
+  benchSummon(a, ctx, k) {
+    const battle = k.battle;
+    const fell = ctx.subject;
+    if (!fell || fell.side !== 'ally' || fell.alive) return;
+    // 与原版相同，只在被击倒时召唤（其他原因离场不算）
+    if (ctx.reason && ctx.reason !== 'killed') return;
+    const ps = (battle.getPlayer && battle.getPlayer(fell.ownerId)) || ctx.ps;
+    const need = (a.bond || []).map((b) => k.bondOf(b, ctx)).filter(Boolean);
+    const bench = (ps.input && Array.isArray(ps.input.bench) && ps.input.bench) || [];
+    const picks = bench.filter((e) => e && e.kind === 'chess'
+      && need.every((b) => (Array.isArray(e.bonds) ? e.bonds : []).indexOf(b) >= 0)
+      && !battle.allyUnits.some((u) => u.uid === e.uid))
+      .sort((x, y) => (y.idx | 0) - (x.idx | 0));
+    const r = fell.tileR, c = fell.tileC;
+    const ranged = (id) => {
+      const rec = battle.data && battle.data.getChess ? battle.data.getChess(id) : null;
+      return !!rec && rec.position === 'RANGED';
+    };
+    const free = (id) => Number.isInteger(r) && Number.isInteger(c) && battle.onOwnBoard(ps, r, c) && (!battle.grid.inRect || battle.grid.inRect(r, c))
+      && battle.grid.canStand(r, c, { ranged: ranged(id) }) && !battle.unitAt(r, c) && !(battle.downOn && battle.downOn(r, c)) && !(battle.isReservedTile && battle.isReservedTile(r, c));
+    let summoned = null;
+    for (const e of picks) {
+      fell.removed = true;
+      if (!free(e.chessId)) { fell.removed = false; continue; }
+      const u = battle._createAllyFromInput(ps, Object.assign({}, e, { row: r, col: c, abs: true }));
+      if (!u) { fell.removed = false; continue; }
+      // 官方特质给整备区干员排队的再部署时间缩短，随之带上（与原版相同）
+      const cuts = battle._benchCuts && battle._benchCuts[u.uid];
+      if (Array.isArray(cuts)) {
+        u.mem = u.mem || {};
+        u.mem.respawnCut = cuts.slice();
+        delete battle._benchCuts[u.uid];
+      }
+      if (battle._setupUnit) battle._setupUnit(u);
+      if (typeof battle._installGarrisonLate === 'function') battle._installGarrisonLate(u);
+      if (!battle.redeploy(u, { free: true, tile: [r, c] })) { u.removed = true; fell.removed = false; continue; }
+      summoned = u;
+      break;
+    }
+    if (a.withLayers !== 'yes') return;
+    const n = Math.floor(Number(a.layers) || 0);
+    for (const u of [fell, summoned]) {
+      if (!u || n <= 0) continue;
+      for (const b of k.bondsOf(u)) {
+        if (k.tierOf(ctx.ps, b) <= 0) continue;
+        let v = n;
+        if (a.cap > 0) {
+          // 每名干员、每个盟约分别计算
+          const key = ctx.rule.id + ':' + u.id + ':bench:' + b;
+          v = Math.min(v, a.cap - (k.state.used[key] || 0));
+          if (v <= 0) continue;
+          k.state.used[key] = (k.state.used[key] || 0) + v;
+        }
+        battle.addLayers(ctx.ps.playerId, b, v, 'garrison', { source: fell });
+      }
+    }
+  },
+  // 只在“因特质提升盟约层数时”有效：改原版 layerGain 的层数
+  layerBonus(a, ctx, k) {
+    if (ctx.gain) ctx.gain.n += Math.floor(k.value(a.value, ctx));
   },
   dp(a, ctx, k) {
     k.battle.addDp(ctx.ps.playerId, Math.floor(k.value(a.value, ctx)));

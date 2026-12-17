@@ -94,6 +94,7 @@ export const WHO = Object.freeze({
   sameName: { label: '场上有同名干员的我方干员', side: 'battle', hint: '同一名干员的普通和精锐状态也算同名' },
   around4One: { label: '周围4格随机1名有技能的干员', side: 'battle', hint: '在技能不是被动的干员中随机选1名；看触发者周围' },
   units: { label: '我方所有单位（包括召唤物）', side: 'battle' },
+  sameBond: { label: '场上其他与本干员有相同盟约的干员', side: 'battle', hint: '看触发者（没有触发者时为规则的主人）的盟约' },
   rowEnd: { label: '同一行最右边的干员', side: 'battle', byBond: '同一行最右边的{bond}干员', hint: '规则主人所在的一行中最靠右的一名干员（以本方棋盘的方向为准）；作为动作的对象时看触发者所在的一行' },
   alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', byBond: '攻击范围内的{bond}干员', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
@@ -158,6 +159,11 @@ export const TRIGGERS = Object.freeze({
   enemyStatus: {
     cat: 'enemy', side: 'battle', text: '{who}陷入{status}时', who: 'enemiesInRange', subjects: ['enemy', 'both'], run: ['script'],
     params: { status: { type: 'status', def: 'freeze', many: true, hint: '选几种时陷入其中任意一种都算' } },
+  },
+  layerGain: {
+    cat: 'layers', side: 'battle', text: { by: 'from', trait: '{who}因特质提升盟约层数时', traitItem: '{who}因特质或装备提升盟约层数时' }, who: 'front', run: ['script'],
+    params: { from: { type: 'enum', options: { trait: '特质', traitItem: '特质和装备' }, def: 'trait' } },
+    hint: '官方特质和编辑器做的特质都算。可以用动作“这次提升的层数”改变加的层数，多加的不计入那条特质的叠层上限',
   },
   elementBurst: { cat: 'enemy', side: 'battle', text: '{who}触发元素爆发时', who: 'enemiesAround', subjects: 'enemy', run: ['script'] },
   // 备战
@@ -297,8 +303,9 @@ export const STATS = Object.freeze({
   takenPct: { label: '受到的伤害', pct: true, max: 1 },
   ignoreDefPct: { label: '无视防御力和法术抗性', pct: true, max: 1 },
   moveSpeedPct: { label: '移动速度', pct: true, max: 1 },
-  // 原版的叠层上限在官方特质的内部数据里，插件没有接口
-  layerCap: { label: '战斗中的叠层上限', pct: false, max: 999, official: true },
+  // 官方特质每场战斗的叠层上限（原版 battle._garInstances 的 cap）：在这一刻改变对象身上的官方特质，之后上场的单位不变
+  layerCap: { label: '官方特质每场战斗的叠层上限', pct: false, max: 999 },
+  layerCapPct: { label: '官方特质每场战斗的叠层上限（比例）', pct: true, max: 10 },
 });
 
 /** 状态：动作“施加状态”和条件“处于…”。 */
@@ -392,6 +399,21 @@ export const ACTIONS = Object.freeze({
     hint: '与官方相同：按敌人的防御力和法术抗性，每次改为伤害更高的一种',
   },
   wind: { cat: 'fight', side: 'battle', text: '刮一阵寒风，所有敌人寒冷{sec}秒', run: ['script'], params: { sec: { type: 'value', def: 3 } }, hint: '官方谢拉格的寒风：再次寒冷会冻结，带官方特效' },
+  benchSummon: {
+    cat: 'summon', side: 'battle', run: ['script'], only: { after: 'death', name: '从整备区召唤' },
+    text: { by: 'withLayers', no: '从整备区召唤最右侧的1名{bond}干员，在本干员倒下的位置上场', yes: '从整备区召唤最右侧的1名{bond}干员，在本干员倒下的位置上场，并使本干员和被召唤的干员已激活的盟约层数+{layers}（每名干员每个盟约每场战斗至多{cap}层）' },
+    hint: '只在“本干员被击倒时”有效。与官方相同：整备区中同时属于这些盟约的干员，从最右侧开始找能站在这一格的；不选盟约时任意干员都可以',
+    params: {
+      bond: { type: 'bond', def: '', many: true },
+      withLayers: { type: 'enum', options: { no: '不加层数', yes: '同时加层数' }, def: 'no' },
+      layers: { type: 'int', min: 1, max: 99, def: 6, when: { withLayers: 'yes' } },
+      cap: { type: 'int', min: 1, max: 999, def: 12, when: { withLayers: 'yes' } },
+    },
+  },
+  layerBonus: {
+    cat: 'layers', side: 'battle', text: '这次提升的层数+{value}', run: ['script'], params: { value: { type: 'value', def: 1 } },
+    hint: '只在“因特质提升盟约层数时”有效', only: { after: 'layerGain', name: '这次提升的层数' },
+  },
   dp: { cat: 'support', side: 'battle', text: '获得{value}点部署费用', run: ['dsl', 'script'], params: { value: { type: 'value', def: 1 } } },
   // 备战
   funds: { cat: 'funds', side: 'prep', text: '获得{value}资金', run: ['dsl', 'script'], params: { value: { type: 'value', def: 2 } } },

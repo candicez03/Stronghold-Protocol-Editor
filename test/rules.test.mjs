@@ -699,9 +699,9 @@ test('对象按盟约筛选：“周围八格的【阿戈尔】干员”“所�
   assert.equal(normalizeRule({ when: { t: 'battleStart' }, do: [{ t: 'heal', who: 'self', whoBond: ['egir'] }] }).do[0].whoBond, undefined);
   assert.equal(normalizeRule({ when: { t: 'prepEnd' }, do: [{ t: 'price', who: 'allies', whoBond: ['egir'] }] }).do[0].whoBond, undefined);
   assert.deepEqual(checkRule(keep, { attach: 'trait', bonds: (b) => b === 'syr' }).problems, ['找不到盟约“egir”。']);
-  // 原版的叠层上限在官方特质内部，积木改不了
+  // 官方特质的叠层上限可以用积木改
   const cap = normalizeRule({ when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'self', stat: 'layerCap', value: 5 }] });
-  assert.deepEqual(checkRule(cap, { attach: 'trait' }).problems, ['“本干员战斗中的叠层上限+5”只能照搬官方效果，不能新加。']);
+  assert.deepEqual(checkRule(cap, { attach: 'trait' }).problems, []);
 });
 
 test('授予特质：“使身前一格干员获得特质“…””按一行读出引号里的效果再授予；只用于战斗；由通用解释器运行', async () => {
@@ -1219,4 +1219,36 @@ test('部署所需费用：“所有干员的部署费用-50%”', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const [r] = parseLine('所有干员的部署费用-50%', { attach: 'bond', bondByName: () => null });
   assert.deepEqual([r.when, r.do[0].who, r.do[0].stat, r.do[0].value], [{ t: 'always' }, 'allies', 'costPct', { n: -0.5 }]);
+});
+
+test('官方特质的叠层上限：每场战斗 / 本回合战斗期，按层数或比例，在战斗开始时改', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 谢拉格: 'kj', 灵巧: 'sk' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const [front] = parseLine('<战斗中>身前一格【谢拉格】【灵巧】干员每场战斗的叠层上限+75%', ctx);
+  assert.deepEqual([front.when, front.do], [{ t: 'battleStart' }, [{ t: 'buff', who: 'front', whoBond: ['kj', 'sk'], stat: 'layerCapPct', value: { n: 0.75 }, dur: 'battle', max: { n: 0 }, stack: 'auto' }]]);
+  const [same] = parseLine('<战斗中>场上其他与自身拥有相同盟约的干员在本回合战斗期的叠层上限+7', ctx);
+  assert.deepEqual([same.do[0].who, same.do[0].stat, same.do[0].value], ['sameBond', 'layerCap', { n: 7 }]);
+  assert.equal(ruleText(same), '战斗开始时，场上其他与本干员有相同盟约的干员官方特质每场战斗的叠层上限+7');
+});
+
+test('因特质提升盟约层数时：“使其额外层数+1”“每次提升的层数额外+1（不受叠层上限影响）”', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: () => null };
+  const [a] = parseLine('<战斗中>战斗中当本干员身前一格的干员因特质使层数提升时，使其额外层数+1', ctx);
+  assert.deepEqual([a.when, a.do], [{ t: 'layerGain', who: 'front', from: 'trait' }, [{ t: 'layerBonus', value: { n: 1 } }]]);
+  const [b] = parseLine('<战斗中>身前一格干员提升盟约层数时，每次提升的层数额外+2（不受叠层上限影响）', ctx);
+  assert.deepEqual([b.when.from, b.do[0].value], ['traitItem', { n: 2 }]);
+  assert.equal(parseLine('<战斗中>攻击力+10%（不受叠层上限影响）', ctx), null);
+});
+
+test('被击倒时召唤整备区的干员上场，可以同时加层数（每名干员每回合至多叠加N层）', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ids = { 卡西米尔: 'kz', 突袭: 'raid' };
+  const ctx = { attach: 'trait', bondByName: (n) => ids[n] ?? null };
+  const [a] = parseLine('<战斗中>被击倒时召唤整备区的一名【卡西米尔】干员（优先选择最右侧）上场', ctx);
+  assert.deepEqual([a.when, a.do], [{ t: 'death', who: 'self', swap: 'no' }, [{ t: 'benchSummon', bond: ['kz'], withLayers: 'no' }]]);
+  const [b] = parseLine('<战斗中>被击倒时召唤整备区最右侧的【卡西米尔】【突袭】干员上场，并使自身及被召唤干员已激活的盟约层数+6（每名干员每回合至多叠加12层）', ctx);
+  assert.deepEqual(b.do, [{ t: 'benchSummon', bond: ['kz', 'raid'], withLayers: 'yes', layers: 6, cap: 12 }]);
+  assert.equal(parseLine('<战斗中>被击倒时召唤整备区最右侧的【卡西米尔】干员上场，并使自身及被召唤干员已激活的盟约层数+6', ctx), null);
 });

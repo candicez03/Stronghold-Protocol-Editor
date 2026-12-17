@@ -126,7 +126,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null, uncapped: false, unitCap: null };
   s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
@@ -200,6 +200,8 @@ function sentence(s0, head, ctx) {
   if (notes.stack && !steps.every((x) => x.t === 'buff')) return null;
   if (notes.stack) for (const x of steps) x.stack = 'yes';
   if (notes.most != null && !steps.every((x) => x.t === 'shield')) return null;
+  if (notes.uncapped && !steps.every((x) => x.t === 'layerBonus')) return null;
+  if (notes.unitCap && !steps.every((x) => x.t === 'benchSummon')) return null;
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;
   if (notes.bench === true) conds.push({ t: 'inBench' });

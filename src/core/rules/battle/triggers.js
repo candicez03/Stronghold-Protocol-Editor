@@ -81,7 +81,7 @@ export const BATTLE_TRIGGERS = {
       const u = d.unit;
       if (!u) return null;
       if (ev === 'dollSwap') return u.side === 'ally' ? { subject: u, extra: {} } : null;
-      if (u.side === 'ally') return { subject: u, extra: { source: d.killer } };
+      if (u.side === 'ally') return { subject: u, extra: { source: d.killer, reason: d.reason } };
       if (d.reason && d.reason !== 'killed') return null;
       return { subject: u, extra: { source: d.killer, ally: d.killer && d.killer.side === 'ally' ? d.killer : null } };
     },
@@ -144,6 +144,16 @@ export const BATTLE_TRIGGERS = {
     // 选了几种状态时，陷入其中任意一种都算
     accept(rule, d) {
       return [].concat(rule.when.status).indexOf(d.status) >= 0;
+    },
+  },
+  // 原版的 layerGain 钩子（加层数之前）：特质（reason 'garrison'）加的层数，选了“特质和装备”时装备（'item'）也算
+  layerGain: {
+    event: 'layerGain',
+    pick(d) {
+      return d.source && d.source.side === 'ally' ? { subject: d.source, extra: { gain: d } } : null;
+    },
+    accept(rule, d) {
+      return d.reason === 'garrison' || (rule.when.from === 'traitItem' && d.reason === 'item');
     },
   },
   elementBurst: {

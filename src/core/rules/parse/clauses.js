@@ -35,12 +35,15 @@ export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'ba
  *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow, order, stack, most }
  *   bench 为 true，或盟约名字的列表（其中任意一个已激活时才在整备区也有效）；grow 为每触发几次数值再+1
  *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
- *   stack 为属性提升每次触发都叠加一层；most 为护盾的层数上限（“获得1层护盾（最多1层）”）
+ *   stack 为属性提升每次触发都叠加一层；most 为护盾的层数上限（“获得1层护盾（最多1层）”）；
+ *   unitCap 为每名干员的层数上限（“从整备区召唤”加的层数）；uncapped 为“不受叠层上限影响”（只用于“这次提升的层数”，多加的本来就不计入上限）
  * 没有匹配的括号时整句无法识别。
  */
 export const NOTES = [
   { re: /^无需激活盟约$/, apply: (m, n) => (n.noActive = true) },
   { re: /^(?:自身售出价格)?至多(?:为)?(\d+)层?$/, apply: (m, n) => (n.max = Number(m[1])) },
+  { re: /^每名干员每回合至多叠加(\d+)层$/, apply: (m, n) => (n.unitCap = Number(m[1])) },
+  { re: /^不受叠层上限影响$/, apply: (m, n) => (n.uncapped = true) },
   { re: /^最多(\d+)层$/, apply: (m, n) => (n.most = Number(m[1])) },
   { re: /^每次触发叠加一层$/, apply: (m, n) => (n.stack = true) },
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
@@ -102,7 +105,13 @@ export const OPENERS = [
   // 策略“重点监护”的“开始作战时”“战斗开始时”：原版在休整期结束时（prep_finish）加层数
   { re: /^(?:开始作战时|战斗开始时)，(?=使场上每个不同等阶的)/, apply: (m, st) => (st.event = { t: 'prepEnd' }) },
   { re: /^战斗开始时，?/, apply: (m, st) => (st.event = { t: 'battleStart' }) },
+  {
+    re: /^(?:战斗中)?当本干员身前一格的干员因特质使层数提升时，/,
+    apply: (m, st) => (st.event = { t: 'layerGain', who: 'front', from: 'trait' }),
+  },
+  { re: /^身前一格干员提升盟约层数时，/, apply: (m, st) => (st.event = { t: 'layerGain', who: 'front', from: 'traitItem' }) },
   { re: /^休整期结束时，/, apply: (m, st) => (st.event = { t: 'prepEnd' }) },
+  { re: /^被击倒时(?=召唤整备区)/, apply: (m, st) => (st.event = { t: 'death', who: 'self' }) },
   { re: /^自身被击倒时，?/, apply: (m, st) => (st.event = { t: 'death', who: 'self' }) },
   {
     re: /^自身被击倒或(?:替身与本体进行切换|与(?:替身|傀儡)发生替换)时，?/,
@@ -375,6 +384,11 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // “身前一格【谢拉格】【灵巧】干员每场战斗的叠层上限+75%”：原版在战斗开始时改一次
+    re: /^(?!战斗开始时)(.+?)(?:每场战斗|在本回合战斗期)的叠层上限\+(\d+%?)$/,
+    to: (m) => `战斗开始时，${m[1]}叠层上限+${m[2]}`,
+  },
   {
     // 策略“众志合一”：“场上存在3、4或5种以上激活盟约时，所有干员攻击力、生命值分别+20/30/40%”：按已激活的盟约数分成三句
     re: /^场上存在(\d+)、(\d+)或(\d+)种以上激活盟约时，(.+?)分别\+(\d+)%?\/(\d+)%?\/(\d+)%$/,

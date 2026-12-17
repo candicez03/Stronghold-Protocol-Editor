@@ -211,6 +211,17 @@ export const PREP_LAYER_BONDS = {
     }
     return out;
   },
+  // 场上的干员按等阶分组，每组随机1名（从低阶到高阶），加给它所属的盟约
+  tierPick(a, x, k) {
+    const by = {};
+    for (const p of k.chessOnly(x.ctx.board())) {
+      const t = Number(p.tier != null ? p.tier : k.rec(x.ctx, p).tier) || 0;
+      (by[t] || (by[t] = [])).push(p);
+    }
+    let out = [];
+    for (const t of Object.keys(by).map(Number).sort((m, n) => m - n)) out = out.concat(k.bondsOfPiece(x.ctx, x.ctx.rng.pick(by[t])));
+    return out;
+  },
   benchEach(a, x, k) {
     const act = k.activeBonds(x.ctx);
     let out = [];

@@ -1188,3 +1188,23 @@ test('战斗解释器：最右边一列按开战时记下（镜像的一方为�
     };
     assert.deepEqual([mode('FUNNY'), mode('HARD')], [1, 0]);
   }));
+
+test('备战解释器：场上每个等阶随机1名干员各自所属的盟约（从低阶到高阶，可选无需激活）', () =>
+  bothPrep(({ handler }) => {
+    const chess = { a: { bonds: ['yan'], tier: 2 }, b: { bonds: ['kj', 'yan'], tier: 2 }, c: { bonds: ['kj'], tier: 1 } };
+    const h = handler({ prep: flatRules(BAND, { when: { t: 'prepEnd' }, do: [{ t: 'layers', which: 'tierPick', value: { n: 2 }, needActive: 'no' }] }) });
+    const ctx = fakePrep(prepPlayer({ board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }, { uid: 3, id: 'c', row: 1, col: 0 }] }), chess);
+    h.onPrepEnd(ctx, {});
+    assert.deepEqual(ctx.log, [['layers', 'kj', 2, false], ['layers', 'yan', 2, false]]);
+  }));
+
+test('战斗解释器：每秒回复的生命值、部署所需费用交给原版的 hpRegen、costMul', () =>
+  both(({ setup }) => {
+    const u = op();
+    const battle = setup(flatRules(BAND,
+      { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'hpRegen', value: { n: 50 } }] },
+      { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'costPct', value: { n: -0.5 } }] },
+    ), { units: [u] });
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'buff').map((x) => x[2]), [{ hpRegen: 50 }, { costMul: 0.5 }]);
+  }));

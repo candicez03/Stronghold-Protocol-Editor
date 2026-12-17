@@ -30,7 +30,8 @@ for (const v of inst.versions) {
   const items = inst.table(v.id, 'items');
   const byName = new Map(Object.entries(bonds).map(([id, r]) => [r.name, id]));
   // 同名的普通和进阶装备取普通的（与编辑器的装备清单相同）
-  const itemByName = new Map(Object.entries(items).sort(([, a], [, b]) => !!b.isGolden - !!a.isGolden).map(([id, r]) => [r.name, id]));
+  // 进阶装备的名字前加“进阶”（与编辑器的装备列表相同）
+  const itemByName = new Map(Object.entries(items).map(([id, r]) => [r.isGolden ? `进阶${r.name}` : r.name, id]));
   const chessByName = new Map(Object.values(inst.table(v.id, 'chess')).filter((r) => !r.isGolden).map((r) => [r.name, r.charId]));
   const chess = inst.table(v.id, 'chess');
   const pools = poolList(inst.table(v.id, 'choices').pools, (id) => chess[id]?.charId);

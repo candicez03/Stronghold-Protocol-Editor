@@ -23,10 +23,12 @@ const STATS = [
   },
   { re: /^基础(攻击力|生命值|生命上限)\+(\d+)$/, build: (m, who, value) => [buff(who, FLAT[m[1]], value(Number(m[2])))] },
   { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
+  { re: /^每秒回复(\d+(?:\.\d+)?)(?:点)?生命(?:值)?$/, build: (m, who, value) => [buff(who, 'hpRegen', value(Number(m[1])))] },
   { re: /^(?:攻击速度|攻速)\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
   { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
   { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
   { re: /^造成的(?:物理和法术)?伤害变为弱点伤害$/, build: (m, who) => [{ t: 'weakness', who, dur: 'battle' }] },
+  { re: /^部署费用-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'costPct', value(-Number(m[1]) / 100))] },
   { re: /^再部署时间(?:-|减少)(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 
@@ -235,9 +237,10 @@ const ACTIONS = [
   { re: re('^获得{N}件随机装备$'), build: (m, { value }) => [{ t: 'item', source: 'random', count: value(int(m[1])) }] },
   { re: re('^获得{N}件当前调度中心等级的随机装备$'), build: (m, { value }) => [{ t: 'item', source: 'random', tier: 'exact', count: value(int(m[1])) }] },
   {
-    re: re('^获得{N}[件个](?:特殊装备|特殊法术)?<([^<>]+)>$'),
+    // “进阶<博士投影>”为进阶装备（编辑器的装备列表中名字为“进阶博士投影”）
+    re: re('^获得{N}[件个](?:特殊装备|特殊法术)?(进阶)?<([^<>]+)>$'),
     build(m, { value, ctx }) {
-      const item = ctx.itemByName?.(m[2]);
+      const item = ctx.itemByName?.((m[2] ?? '') + m[3]);
       return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
     },
   },
@@ -399,6 +402,12 @@ const LAYERS = [
   { re: /^(?:整备区中每名干员所在的已激活盟约分别|整备区每名干员已激活的盟约)层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'benchEach', value: value(Number(m[1])), needActive: 'yes' }) },
   { re: /^已激活的(核心|附加)盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: m[1] === '核心' ? 'core' : 'extra', value: value(Number(m[2])), needActive: 'yes' }) },
   { re: /^自身正前方的所有干员所属已激活盟约分别各?层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'frontAll', value: value(Number(m[1])), needActive: 'yes' }) },
+  {
+    // 策略“重点监护”
+    re: /^场上每个不同等阶的1个随机我方干员的?所属的?(已激活)?盟约层数\+(\d+)$/,
+    side: 'prep',
+    build: (m, { value }) => ({ t: 'layers', which: 'tierPick', value: value(Number(m[2])), needActive: m[1] ? 'yes' : 'no' }),
+  },
   { re: /^(?:当前)?所有已激活的盟约层数\+(\d+)$/, side: 'prep', build: (m, { value }) => ({ t: 'layers', which: 'allActive', value: value(Number(m[1])), needActive: 'yes' }) },
   {
     // “【阿戈尔】干员被击倒时，使已激活的【阿戈尔】盟约叠加等同于该干员等阶的层数”

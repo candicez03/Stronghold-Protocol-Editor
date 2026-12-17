@@ -334,6 +334,7 @@ export const LAYER_BONDS = Object.freeze({
   neighbors: '自身和相邻一格干员各自的已激活盟约',
   frontAll: { label: '自身正前方所有干员各自的已激活盟约', side: 'prep' },
   benchEach: { label: '整备区每名干员各自的已激活盟约', side: 'prep' },
+  tierPick: { label: '场上每个等阶随机1名干员各自所属的盟约', side: 'prep' },
   units: { label: '这些干员各自的已激活盟约', side: 'battle' },
   core: '已激活的核心盟约',
   extra: '已激活的附加盟约',

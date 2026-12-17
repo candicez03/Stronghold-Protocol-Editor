@@ -1190,3 +1190,20 @@ test('策略的战斗写法：按已激活的盟约数分档、每次部署叠�
   assert.deepEqual([funny.if, funny.do.map((b) => b.stat)], [[{ t: 'difficulty', level: 'FUNNY' }], ['atkPct', 'defPct', 'hpPct']]);
   assert.equal(ruleText(funny).startsWith('当前为标准模拟时，'), true);
 });
+
+test('策略中特殊装备本身的说明不是效果；获得装备后附带的说明去掉；进阶装备；场上每个等阶随机1名干员的盟约', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const items = { 博士投影: 'i5', 进阶博士投影: 'i5b', 商业包装方案: 'i6', 寻呼模块: 'i4' };
+  const band = { attach: 'band', bondByName: () => null, itemByName: (n) => items[n] ?? null };
+  for (const l of ['<骑士储蓄罐>：装备时随机获得1~6资金并销毁', '进阶<博士投影>：任意干员可装备，立即使该干员晋升为精锐干员']) assert.deepEqual(parseLine(l, band), [], l);
+  const [pack] = parseLine('【某策略】初始获得1个<商业包装方案>：每出售8名任意干员后，获得1名装备者的同名干员', band);
+  assert.deepEqual([pack.when, pack.if, pack.do[0].item], [{ t: 'prepStart' }, [{ t: 'round', mode: 'at', n: 1 }], 'i6']);
+  const [, pager] = parseLine('【某策略】每次主动刷新均变为特殊刷新：必定刷新2名同名干员，并冻结其中一名；第10回合获得1个<寻呼模块>：装备时刷新与目标干员相同盟约的干员', band);
+  assert.deepEqual([pager.if, pager.do[0].item], [[{ t: 'round', mode: 'at', n: 10 }], 'i4']);
+  const [gold] = parseLine('【某策略】在第1回合开始时获得一个进阶<博士投影>', band);
+  assert.deepEqual([gold.when, gold.if, gold.do[0].item], [{ t: 'prepStart' }, [{ t: 'round', mode: 'at', n: 1 }], 'i5b']);
+  const [care] = parseLine('【某策略】开始作战时，使场上每个不同等阶的1个随机我方干员的所属盟约层数+2', band);
+  assert.deepEqual([care.when, care.do[0].which, care.do[0].needActive, care.do[0].value], [{ t: 'prepEnd' }, 'tierPick', 'no', { n: 2 }]);
+  const [care2] = parseLine('被动效果：战斗开始时，使场上每个不同等阶的1个随机我方干员所属的已激活盟约层数+1', band);
+  assert.deepEqual([care2.when, care2.do[0].needActive], [{ t: 'prepEnd' }, 'yes']);
+});

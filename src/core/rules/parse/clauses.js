@@ -99,6 +99,8 @@ export const OPENERS = [
   },
   { re: /^(?:每次)?开启技能时，?/, apply: (m, st) => (st.event = { t: 'skillStart', who: 'self' }) },
   { re: /^部署时，?/, apply: (m, st) => (st.event = { t: 'deploy', who: 'self' }) },
+  // 策略“重点监护”的“开始作战时”“战斗开始时”：原版在休整期结束时（prep_finish）加层数
+  { re: /^(?:开始作战时|战斗开始时)，(?=使场上每个不同等阶的)/, apply: (m, st) => (st.event = { t: 'prepEnd' }) },
   { re: /^战斗开始时，?/, apply: (m, st) => (st.event = { t: 'battleStart' }) },
   { re: /^休整期结束时，/, apply: (m, st) => (st.event = { t: 'prepEnd' }) },
   { re: /^自身被击倒时，?/, apply: (m, st) => (st.event = { t: 'death', who: 'self' }) },
@@ -330,7 +332,14 @@ export const OPENERS = [
       st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
     },
   },
-  // 没写时间的“第3回合获得”“初始获得”“每5回合获得”：与原版的 preparation_start_* 相同，在进入休整期时
+  // 没写时间的“第3回合获得”“初始获得”“每5回合获得”和“在第1回合开始时获得”：与原版的 preparation_start_* 相同，在进入休整期时
+  {
+    re: /^在第(\d+)回合开始时(?=获得)/,
+    apply(m, st) {
+      st.event = { t: 'prepStart' };
+      st.conds.push({ t: 'round', mode: 'at', n: Number(m[1]) });
+    },
+  },
   {
     re: /^第(\d+)回合时?，?/,
     apply(m, st) {

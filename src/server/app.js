@@ -469,10 +469,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       shop: [...shop.values()].sort((a, b) => a.tier - b.tier || String(a.name).localeCompare(String(b.name), 'zh')),
       diy: diyList.sort((a, b) => (b.rarity ?? 0) - (a.rarity ?? 0) || String(a.name).localeCompare(String(b.name), 'zh')),
       factions: [...factions.values()].sort((a, b) => b.shop.length + b.diy.length - (a.shop.length + a.diy.length)),
+      // 进阶装备（isGolden）排在普通装备之后，名字前加“进阶”（与官方说明的“进阶<博士投影>”相同）
       items: Object.entries(items)
-        .filter(([, r]) => !r.isGolden)
-        .map(([id, r]) => ({ id, name: r.name, tier: r.tier, type: r.itemType }))
-        .sort((a, b) => (a.tier ?? 0) - (b.tier ?? 0)),
+        .map(([id, r]) => ({ id, name: r.isGolden ? `进阶${r.name}` : r.name, tier: r.tier, type: r.itemType, golden: !!r.isGolden }))
+        .sort((a, b) => a.golden - b.golden || (a.tier ?? 0) - (b.tier ?? 0))
+        .map(({ golden, ...x }) => x),
       icons: Object.keys(icons).map((key) => ({ key, name: officialBonds[key]?.name ?? null, url: `/api/bond-icon?key=${encodeURIComponent(key)}` })),
       pools: poolList(install.table(project.gameVersion, 'choices').pools, (id) => chess[id]?.charId),
       countModes: COUNT_MODES.map(({ id, label }) => ({ id, label })),

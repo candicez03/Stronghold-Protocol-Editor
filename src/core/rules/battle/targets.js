@@ -175,6 +175,11 @@ export const BATTLE_WHO = {
       });
     },
   },
+  sameBond: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => k.ownOps(ctx.ps).filter((u) => u !== s && k.bondsOf(u).some((b) => k.bondsOf(s).indexOf(b) >= 0)));
+    },
+  },
   units: {
     pick(ctx, k) {
       return k.ownOps(ctx.ps).concat(k.ownTokens(ctx.ps));

@@ -217,6 +217,30 @@ const ACTIONS = [
     },
   },
   { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
+  {
+    // 官方特质的叠层上限（REWRITES 已改为战斗开始时）
+    re: new RegExp(`^(?:${WHO_PHRASE}|(场上其他与自身拥有相同盟约的干员))叠层上限\\+(\\d+)(%?)$`),
+    side: 'battle',
+    build(m, { bonds, when }) {
+      if (when?.t !== 'battleStart') return null;
+      const { who, bondNames } = m[5] ? { who: 'sameBond', bondNames: [] } : whoOf(m, 1);
+      const whoBond = bondNames.length ? bonds(bondNames) : [];
+      if (!whoBond) return null;
+      const stat = m[7] ? 'layerCapPct' : 'layerCap';
+      return [{ t: 'buff', who, ...(whoBond.length ? { whoBond } : {}), stat, value: { n: Number(m[6]) / (m[7] ? 100 : 1) }, dur: 'battle' }];
+    },
+  },
+  {
+    // “被击倒时召唤整备区的一名【卡西米尔】干员（优先选择最右侧）上场”“…最右侧的【卡西米尔】【突袭】干员上场，并使自身及被召唤干员已激活的盟约层数+6（每名干员每回合至多叠加12层）”
+    re: /^召唤整备区(?:的一名|最右侧的)((?:【[^】]+】)+)干员(?:（优先选择最右侧）)?上场(?:，并使自身及被召唤干员已激活的盟约层数\+(\d+))?$/,
+    side: 'battle',
+    build(m, { bonds, when, notes }) {
+      const ids = bonds(namesIn(m[1]));
+      if (!ids || when?.t !== 'death' || when.who !== 'self' || (m[2] ? !notes.unitCap : notes.unitCap)) return null;
+      return [{ t: 'benchSummon', bond: ids, ...(m[2] ? { withLayers: 'yes', layers: Number(m[2]), cap: notes.unitCap } : { withLayers: 'no' }) }];
+    },
+  },
+  { re: /^(?:使其额外层数|每次提升的层数额外)\+(\d+)$/, side: 'battle', build: (m, { when, value }) => (when?.t === 'layerGain' ? [{ t: 'layerBonus', value: value(Number(m[1])) }] : null) },
   // “获得1层护盾（最多1层）”：每次获得时护盾层数改为这个数，括号里的上限要与之相同
   {
     re: re('^(?:自身)?获得{N}层护盾$'),

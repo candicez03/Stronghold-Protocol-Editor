@@ -15,6 +15,13 @@ export const BATTLE_CONDITIONS = {
     const n = k.perCount('activeBonds', ctx);
     return c.cmp === 'only' ? n === c.n : n >= c.n;
   },
+  // 对局的模式（原版 config.modes 的 difficulty）
+  difficulty(c, ctx, k) {
+    const raw = k.battle.data && k.battle.data.raw;
+    const modes = (raw && raw.config && raw.config.modes) || {};
+    const mode = k.battle.opts && modes[k.battle.opts.modeId];
+    return !!mode && mode.difficulty === c.level;
+  },
   chance(c, ctx, k) {
     return k.battle.rng() < k.value(c.p, ctx);
   },

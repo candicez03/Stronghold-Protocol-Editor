@@ -345,7 +345,8 @@ export function actionText(a, names = defaultNames, when = null) {
       const s = STATS[a.stat];
       const dur = durText(a, N);
       const cap = a.max && (a.max.layer || a.max.per || plainValue(a.max)) ? `（至多${valueText(a.max, { pct: !!s.pct, names: N })}）` : '';
-      return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${dur}`;
+      const stack = a.stack === 'yes' ? '（每次触发叠加一层）' : '';
+      return `${whoText(a, N)}${s.label}${valueText(a.value, { pct: s.pct, signed: true, names: N })}${cap}${stack}${dur}`;
     }
     case 'weakness': return `${whoText(a, N)}造成的物理和法术伤害变为弱点伤害${durText(a, N)}`;
     case 'status': {

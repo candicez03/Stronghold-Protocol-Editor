@@ -87,6 +87,13 @@ export const WHO = Object.freeze({
   selfBehind: { label: '自身和身后一格的干员', side: 'battle', byBond: '自身和身后一格的{bond}干员' },
   selfAround4: { label: '自身和周围4格的干员', side: 'battle', byBond: '自身和周围4格的{bond}干员' },
   selfAround8: { label: '自身和周围8格的干员', side: 'battle', byBond: '自身和周围8格的{bond}干员' },
+  rightCol: {
+    label: '最右边一列的我方干员', side: 'battle', subject: 'ally',
+    hint: '战斗开始时本方棋盘最靠右的一列（镜像的一方为最靠左），之后不再变化。按场上所有单位（包括召唤物）的位置找这一列，只有其中的干员算',
+  },
+  sameName: { label: '场上有同名干员的我方干员', side: 'battle', hint: '同一名干员的普通和精锐状态也算同名' },
+  around4One: { label: '周围4格随机1名有技能的干员', side: 'battle', hint: '在技能不是被动的干员中随机选1名；看触发者周围' },
+  units: { label: '我方所有单位（包括召唤物）', side: 'battle' },
   rowEnd: { label: '同一行最右边的干员', side: 'battle', byBond: '同一行最右边的{bond}干员', hint: '规则主人所在的一行中最靠右的一名干员（以本方棋盘的方向为准）；作为动作的对象时看触发者所在的一行' },
   alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', byBond: '攻击范围内的{bond}干员', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
@@ -141,7 +148,7 @@ export const TRIGGERS = Object.freeze({
     params: { swap: { type: 'enum', options: { no: '只算被击倒', yes: '也算与替身切换' }, def: 'no', hint: '有替身的干员在本体和替身之间切换时也触发（两个方向都算）' } },
   },
   skillStart: { cat: 'act', side: 'battle', text: '{who}开启技能时', every: '{who}每开启{every}次技能时', who: 'members', run: ['dsl', 'script'] },
-  skillEnd: { cat: 'act', side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'] },
+  skillEnd: { cat: 'act', side: 'battle', text: '{who}技能结束时', every: '{who}每结束{every}次技能时', who: 'members', run: ['dsl', 'script'], hint: '被击倒而结束的不算' },
   beforeHit: {
     cat: 'act', side: 'battle', text: '{who}即将对敌人造成伤害时', who: 'members', run: ['script'],
     hint: '在伤害结算之前，可以用动作“这次伤害提升”改变这次的伤害；持续伤害和元素损伤不算',
@@ -223,6 +230,11 @@ export const CONDITIONS = Object.freeze({
   firstBuy: {
     cat: 'shop', side: 'prep', text: '本回合尚未购买过{bond}干员', run: ['script'], params: { bond: { type: 'bond', def: 'this' } },
     hint: '用在“调度中心计算购买价格时”：每回合购买的第一名某盟约干员（“每回合购买的首名【谢拉格】干员消耗资金为1”）',
+  },
+  difficulty: {
+    cat: 'round', text: '当前为{level}', side: 'battle', run: ['script'],
+    params: { level: { type: 'enum', options: { FUNNY: '标准模拟', NORMAL: '险境模拟', HARD: '绝境模拟', ABYSS: '终极模拟', TRAINING: '入门协议' }, def: 'FUNNY' } },
+    hint: '这局对局的模式（原版的难度）',
   },
   chance: { cat: 'limit', text: '{p}的概率', params: { p: { type: 'value', pct: true, def: 0.5, hint: '可以随层数变化' } }, side: 'both', run: ['dsl', 'script'] },
   hpBelow: { cat: 'unit', text: '{who}生命值低于{p}', params: { who: { type: 'who', def: 'target' }, p: { type: 'pct', min: 0.01, max: 1, def: 0.5 } }, side: 'battle', run: ['dsl', 'script'] },
@@ -336,6 +348,10 @@ export const ACTIONS = Object.freeze({
       who: { type: 'who', def: 'members' }, stat: { type: 'stat', def: 'atkPct' }, value: { type: 'value', def: 0.1 },
       dur: { type: 'enum', options: DURATIONS, def: 'battle' }, sec: { type: 'value', def: 10, when: { dur: 'sec' } },
       max: { type: 'value', def: 0, hint: '叠加的上限，0 是不限' },
+      stack: {
+        type: 'enum', options: { auto: '按触发方式叠加或替换', yes: '每次触发叠加一层' }, def: 'auto',
+        hint: '按触发方式：攻击、造成或受到伤害、击倒、被击倒、开启技能、消耗弹药、每隔几秒时叠加，其他时机替换（写了上限时也叠加）',
+      },
     },
   },
   status: {

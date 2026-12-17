@@ -1139,3 +1139,52 @@ test('战斗解释器：“不是精锐”指对象中没有一名是精锐', ()
     normal.emit('battleStart');
     assert.deepEqual([calls(mixed.log, 'dp').length, calls(normal.log, 'dp').map((x) => x[1])], [0, [1]]);
   }));
+
+test('战斗解释器：最右边一列按开战时记下（镜像的一方为最左边，召唤物不算）、同名干员、周围4格随机一名有技能的干员、所有单位；每次触发叠加一层；模式；被击倒而结束的技能不算', () =>
+  both(({ setup }) => {
+    const shield = flatRules(BAND, { when: { t: 'attack', who: 'rightCol' }, do: [{ t: 'shield', who: 'self', value: { n: 1 } }] });
+    const shielded = (mirror) => {
+      const a = op({ r: 0, c: 2 }), b = op({ r: 1, c: 2 }), c = op({ r: 0, c: 1 }), t = op({ kind: 'token', r: 2, c: 2 });
+      const ps = players();
+      ps[0].mirror = mirror;
+      const battle = setup(shield, { players: ps, units: [a, b, c, t] });
+      battle.emit('battleStart');
+      // 最右边一列的干员都被击倒后，左边一列也不算
+      a.alive = false;
+      for (const u of [b, c, t]) battle.emit('attack', { attacker: u, targets: [] });
+      return calls(battle.log, 'buff').map((x) => [b, c, t].indexOf([b, c, t].find((u) => u.id === x[0])));
+    };
+    assert.deepEqual([shielded(false), shielded(true)], [[0], [1]]);
+
+    const x1 = op({ charId: 'A' }), x2 = op({ charId: 'A', golden: true }), y = op({ charId: 'B' });
+    const same = setup(flatRules(BAND, { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'sameName', stat: 'atkPct', value: { n: 0.3 } }] }), { units: [x1, x2, y] });
+    same.emit('battleStart');
+    assert.deepEqual(calls(same.log, 'buff').map((x) => x[0]), [x1.id, x2.id]);
+
+    const s = op({ r: 1, c: 1, skill: skill() }), passive = op({ r: 0, c: 1, skill: skill({ kind: 'passive' }) }), n = op({ r: 1, c: 2, skill: skill() }), diag = op({ r: 2, c: 2, skill: skill() });
+    const sp = setup(flatRules(BAND, { when: { t: 'skillEnd', who: 'ground' }, do: [{ t: 'sp', who: 'around4One', value: { n: 3 } }] }), { units: [s, passive, n, diag] });
+    sp.emit('skillEnd', { unit: s, reason: 'end' });
+    sp.emit('skillEnd', { unit: s, reason: 'death' });
+    assert.deepEqual([passive, n, diag].map((u) => u.skill.sp), [0, 3, 0]);
+
+    const o1 = op(), o2 = op(), tok = op({ kind: 'token' });
+    const moth = setup(flatRules(BAND, { when: { t: 'death', who: 'allies' }, do: [{ t: 'buff', who: 'units', stat: 'atkPct', value: { n: 0.2 }, max: { n: 2 }, dur: 'death' }] }), { units: [o1, o2, tok] });
+    o1.alive = false;
+    moth.emit('death', { unit: o1 });
+    assert.deepEqual(calls(moth.log, 'buff').map((x) => x[0]), [o2.id, tok.id]);
+
+    const d = op();
+    const rush = setup(flatRules(BAND, { when: { t: 'deploy', who: 'allies' }, do: [{ t: 'buff', who: 'self', stat: 'respawnPct', value: { n: -0.5 }, stack: 'yes' }] }), { units: [d] });
+    rush.emit('deploy', { unit: d });
+    rush.emit('deploy', { unit: d });
+    assert.deepEqual([d.buffs.length, d.buffs[0].stacks, d.buffs[0].mods], [1, 2, { redeployMul: 0.5 }]);
+
+    const mode = (difficulty) => {
+      const battle = setup(flatRules(BAND, { when: { t: 'battleStart' }, if: [{ t: 'difficulty', level: 'FUNNY' }], do: [{ t: 'dp', value: { n: 1 } }] }));
+      battle.data.raw = { config: { modes: { m: { difficulty } } } };
+      battle.opts = { modeId: 'm' };
+      battle.emit('battleStart');
+      return calls(battle.log, 'dp').length;
+    };
+    assert.deepEqual([mode('FUNNY'), mode('HARD')], [1, 0]);
+  }));

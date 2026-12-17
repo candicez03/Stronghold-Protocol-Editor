@@ -24,19 +24,25 @@ const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
 const KIND_BY_NAME = Object.fromEntries(Object.entries(ENEMY_KINDS).map(([k, name]) => [name, k]));
 const KIND = `(${Object.keys(KIND_BY_NAME).join('|')})`;
 
+/** 模式的名字 → 原版的难度（vocab.js 的条件 difficulty）。 */
+const DIFFICULTY = { 标准模拟: 'FUNNY', 险境模拟: 'NORMAL', 绝境模拟: 'HARD', 终极模拟: 'ABYSS' };
+
 /** 每回合只触发一次的备战时机：“每回合至多叠加N层”即数值的上限。 */
 export const ONCE_PER_ROUND = new Set(['prepEnd', 'prepStart', 'roundStart', 'battleEnd', 'income']);
 
 /**
  * 句尾的括号（从后往前逐个去掉）。apply(m, notes) 记入 notes：
- *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow, order }
+ *   { noActive, max, roundCap, battleCap, bench, shopCap, notSelf, perBattle, perRound, grow, order, stack, most }
  *   bench 为 true，或盟约名字的列表（其中任意一个已激活时才在整备区也有效）；grow 为每触发几次数值再+1
  *   battleCap 为加层数的上限（层），perBattle、perRound 为这条效果每场战斗、每回合的触发次数上限（次）
+ *   stack 为属性提升每次触发都叠加一层；most 为护盾的层数上限（“获得1层护盾（最多1层）”）
  * 没有匹配的括号时整句无法识别。
  */
 export const NOTES = [
   { re: /^无需激活盟约$/, apply: (m, n) => (n.noActive = true) },
   { re: /^(?:自身售出价格)?至多(?:为)?(\d+)层?$/, apply: (m, n) => (n.max = Number(m[1])) },
+  { re: /^最多(\d+)层$/, apply: (m, n) => (n.most = Number(m[1])) },
+  { re: /^每次触发叠加一层$/, apply: (m, n) => (n.stack = true) },
   { re: /^每回合至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.roundCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)至多(?:叠加)?(\d+)层$/, apply: (m, n) => (n.battleCap = Number(m[1])) },
   { re: /^每场(?:战斗|作战)(?:分别)?至多触发(\d+)次$/, apply: (m, n) => (n.perBattle = Number(m[1])) },
@@ -65,6 +71,8 @@ export const PER_ROUND_TAIL = /，每回合至多触发(\d+)次$/;
  *   event.bondNames：触发者只算这些盟约的干员，由 sentence 换成 whoBond；event.also(盟约 id 列表) → 随之加上的条件
  */
 export const OPENERS = [
+  // 排在“战斗开始时，”之前。策略“药枚实验”：开战时最右边一列的单位获得效果（BATTLE_WHO.rightCol 在开战时记下这一列）
+  { re: /^战斗开始时，使最右边的所有我方单位获得效果：每次攻击时，?/, apply: (m, st) => (st.event = { t: 'attack', who: 'rightCol' }) },
   // “身前一格干员若为“进入休整期时”特质，本干员的特质与其相同”：时机即这种特质的时机（parse/actions.js 读后半句）
   { re: /^身前一格干员若为“(进入休整期时|休整期结束时)”特质，(?=本干员的特质与其相同$)/, apply: (m, st) => (st.event = { t: m[1] === '进入休整期时' ? 'prepStart' : 'prepEnd' }) },
   { re: /^若为本回合首次主动刷新，/, apply: (m, st) => st.conds.push({ t: 'first', per: 'round' }) },
@@ -80,6 +88,7 @@ export const OPENERS = [
   { re: re('^场上每有{N}名不同阶的【([^】]+)】干员，?'), apply: (m, st) => (st.per = { what: 'tiers', every: int(m[1]), bondName: m[2] }) },
   { re: re('^场上每有{N}名【([^】]+)】干员，'), apply: (m, st) => (st.per = { what: 'members', every: int(m[1]), bondName: m[2] }) },
   { re: re('^(?:本回合|当前休整期)每获得过{N}名干员，'), apply: (m, st) => (st.per = { what: 'roundGain', every: int(m[1]) }) },
+  { re: re('^场上每有{N}[名个]精锐干员，'), apply: (m, st) => (st.per = { what: 'elite', every: int(m[1]) }) },
   { re: /^每有一名存活的我方干员，/, apply: (m, st) => (st.per = { what: 'alive' }) },
   {
     re: /^首次开启技能时，?/,
@@ -176,7 +185,8 @@ export const OPENERS = [
     re: new RegExp(`^(?:每当(?:攻击)?范围内有|(周围八格)每有一名)敌人或干员(?:进入|陷入)${STATUSES2}(?:时)?，?`),
     apply: (m, st) => (st.event = { t: 'enemyStatus', who: m[1] ? 'unitsAround8' : 'unitsInRange', status: statusesOf(m[2], m[3]) }),
   },
-  { re: /^有(\d+)%概率，?/, apply: (m, st) => st.conds.push({ t: 'chance', p: Number(m[1]) / 100 }) },
+  { re: /^在<(标准模拟|险境模拟|绝境模拟|终极模拟)>中，?/, apply: (m, st) => st.conds.push({ t: 'difficulty', level: DIFFICULTY[m[1]] }) },
+  { re: /^有(\d+)%的?概率，?/, apply: (m, st) => st.conds.push({ t: 'chance', p: Number(m[1]) / 100 }) },
   // 盟约的写法：“【叙拉古】干员部署后”“【萨尔贡】干员开启技能时”“地面干员被击倒时”（本盟约的由 sentence 换成本盟约干员）
   {
     re: new RegExp(`^(?:所有)?((?:【[^】]+】)+)干员${SUBJECT_EVENT}(?:时|后)，?`),
@@ -356,6 +366,26 @@ export const OPENERS = [
  * to(m) 返回改写后的文字；返回 null 时不改写。
  */
 export const REWRITES = [
+  {
+    // 策略“众志合一”：“场上存在3、4或5种以上激活盟约时，所有干员攻击力、生命值分别+20/30/40%”：按已激活的盟约数分成三句
+    re: /^场上存在(\d+)、(\d+)或(\d+)种以上激活盟约时，(.+?)分别\+(\d+)%?\/(\d+)%?\/(\d+)%$/,
+    to: (m) => `若已激活的盟约只有${m[1]}种，${m[4]}+${m[5]}%；若已激活的盟约只有${m[2]}种，${m[4]}+${m[6]}%；若已激活的盟约至少${m[3]}种，${m[4]}+${m[7]}%`,
+  },
+  {
+    // 策略“加急调派”：“我方干员每次部署后再部署时间减少50%”：每次部署叠加一层
+    re: /^我方干员每次部署后(?:都会使自身在本场战斗内的)?(再部署时间(?:-|减少)\d+%)$/,
+    to: (m) => `有干员部署时，自身${m[1]}（每次触发叠加一层）`,
+  },
+  {
+    // 策略“食腐之蝶”：“攻击力+20%（最大200%，持续至该干员被击倒或战斗结束）”：上限是叠加的上限
+    re: /^(.+?\+\d+%)（最大\+?(\d+%)，持续至(?:该干员)?被击倒或战斗结束）$/,
+    to: (m) => `${m[1]}（至多+${m[2]}），持续至被击倒或战斗结束`,
+  },
+  {
+    // 策略“墨色真颜”：开战时场上的同名干员
+    re: /^若你的场上存在同名干员，这些干员(.+)$/,
+    to: (m) => `战斗开始时，场上有同名干员的干员${m[1]}`,
+  },
   {
     // “第8回合开始时，若仅激活了1个盟约，使其增加36层；否则使所有已激活盟约增加12层”：按已激活的盟约数分成两句
     re: /^(.*?)若仅激活了1个盟约，使其增加(\d+)层；否则使所有已激活盟约增加(\d+)层$/,

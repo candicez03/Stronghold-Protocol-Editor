@@ -599,6 +599,88 @@ test('积木的备战效果', run, async () => {
   }
 });
 
+test('积木的伤害分摊、反伤和按携带的装备提升攻击力，在原版的战斗引擎里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const ones = Object.values(chess).filter((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  const [member, outsider] = ones;
+  const itemIds = Object.keys(inst.table(version, 'items'));
+  const normalItem = itemIds.find((i) => /_a$/.test(i));
+  const advItem = itemIds.find((i) => /_b$/.test(i));
+  assert.ok(member && outsider && normalItem && advItem);
+  let p = newProject({ id: 'it12', name: '分摊', pluginId: 'sp-editor-share', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '分摊测试', thresholds: [1], members: [member.charId],
+    rules: [
+      { id: 'share', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'shareDamage', who: 'members', p: { n: 0.4 } }] },
+      { id: 'thorns', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'thorns', who: 'members', value: { n: 50 }, dmg: 'arts', cd: { n: 0.2 }, fragile: { n: 0.4 }, fragileSec: { n: 5 } }] },
+      { id: 'items', tier: 1, when: { t: 'always' }, do: [
+        { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'items', add: 0.5 } }, dur: 'battle' },
+        { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'advItems', add: 0.3 } }, dur: 'battle' },
+      ] },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const bondId = 'bond_x_sp_editor_share_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  const M = JSON.stringify(member.chessId);
+  const O = JSON.stringify(outsider.chessId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+// 这个文件只在插件测试（tools/plugin.mjs test）时存在，测完连同插件一起删掉
+test('伤害分摊、反伤、按携带的装备提升', async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const bonds = (tier) => ({ ${JSON.stringify(bondId)}: { active: tier > 0, tier, layers: 0 } });
+  const atkOf = (tier, items) => {
+    const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5, items }], bonds: bonds(tier) });
+    h.run(0.2);
+    return h.unit(${M}).s.atk;
+  };
+  const base = atkOf(0, []);
+  assert.ok(Math.abs(atkOf(1, []) - base) < 0.01, '不带装备不提升');
+  const items = [${JSON.stringify(normalItem)}, ${JSON.stringify(advItem)}];
+  const gain = (atkOf(1, items) - atkOf(0, items)) / base;
+  assert.ok(Math.abs(gain - 1.3) < 0.01, '一件普通、一件进阶：+50%×2 再 +30%：' + gain);
+
+  const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5 }, { chessId: ${O}, row: 11, col: 5 }], bonds: bonds(1), enemies: [{ key: 'enemy_1007_slime', time: 0 }], autoFinish: false });
+  h.run(0.5);
+  const mem = h.unit(${M});
+  const out = h.unit(${O});
+  const foe = h.enemies()[0];
+  assert.ok(mem && out && foe);
+  let fragile = 0;
+  h.b.on('statusApplied', ({ status }) => { if (status === 'fragile') fragile++; });
+  const m0 = mem.hp;
+  const o0 = out.hp;
+  h.b.dealDamage({ source: foe, target: out, amount: 100, type: 'true' });
+  assert.ok(Math.abs(o0 - out.hp - 60) < 0.01 && Math.abs(m0 - mem.hp - 40) < 0.01, '其他干员受到的 40% 由本盟约干员承担：' + [o0 - out.hp, m0 - mem.hp]);
+  assert.equal(fragile, 0, '分摊来的伤害不反伤');
+  const e0 = foe.hp;
+  h.b.dealDamage({ source: foe, target: mem, amount: 10, type: 'true' });
+  h.b.dealDamage({ source: foe, target: mem, amount: 10, type: 'true' });
+  assert.ok(foe.hp < e0, '伤害来源受到法术伤害');
+  assert.equal(fragile, 1, '0.2 秒内只反伤一次，并附加脆弱');
+  h.run(0.3);
+  h.b.dealDamage({ source: foe, target: mem, amount: 10, type: 'true' });
+  assert.equal(fragile, 2, '冷却结束后再次反伤');
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('官方策略加积木：选了这个策略才生效（战斗里法术抗性、每回合开始给某盟约加层），说明接上新效果，在原版里实际跑', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;

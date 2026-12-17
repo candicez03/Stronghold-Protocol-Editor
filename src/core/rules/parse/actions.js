@@ -25,11 +25,20 @@ const STATS = [
   { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
   { re: /^每秒回复(\d+(?:\.\d+)?)(?:点)?生命(?:值)?$/, build: (m, who, value) => [buff(who, 'hpRegen', value(Number(m[1])))] },
   { re: /^(?:攻击速度|攻速)\+(\d+(?:\.\d+)?)$/, build: (m, who, value) => [buff(who, 'aspd', value(Number(m[1])))] },
-  { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
+  { re: /^受到的(物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, m[1] ? 'physArtsTakenPct' : 'takenPct', value(-Number(m[2]) / 100))] },
   { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
   { re: /^造成的(?:物理和法术)?伤害变为弱点伤害$/, build: (m, who) => [{ t: 'weakness', who, dur: 'battle' }] },
   { re: /^部署费用-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'costPct', value(-Number(m[1]) / 100))] },
   { re: /^移动速度-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'moveSpeedPct', value(-Number(m[1]) / 100))] },
+  { re: /^攻击无视(\d+(?:\.\d+)?)%防御力和法术抗性$/, build: (m, who, value) => [buff(who, 'ignoreDefPct', value(Number(m[1]) / 100))] },
+  { re: /^初始技力\+(\d+)$/, build: (m, who, value) => [buff(who, 'initSp', value(Number(m[1])))] },
+  // “攻击力每携带1件装备+50%”：每名对象数自己携带的装备
+  {
+    re: new RegExp(`^(${STAT_NAME})每携带1件(进阶)?装备\\+(\\d+(?:\\.\\d+)?)%$`),
+    build: (m, who) => [buff(who, STAT[m[1]], { n: 0, per: { what: m[2] ? 'advItems' : 'items', add: Number(m[3]) / 100 } })],
+  },
+  // “造成的伤害+20%”“伤害提升至120%”（原版的 dmgDealtMul）
+  { re: /^(?:造成的?)?伤害(?:提升至(\d+(?:\.\d+)?)%|\+(\d+(?:\.\d+)?)%)$/, build: (m, who, value) => [buff(who, 'dmgPct', value(m[1] ? (Number(m[1]) - 100) / 100 : Number(m[2]) / 100))] },
   { re: /^再部署时间(?:-|减少)(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 
@@ -86,12 +95,41 @@ function statBody(s, who, whoBond = [], mk = plain) {
  * 属性提升的主体：“所有干员”“我方干员”“【X】干员”“携带装备的【X】干员”“高台干员”“精锐状态的干员”“【灵巧】干员及周围4格的干员”，
  * 后面可以带“的”（“精锐干员的攻击力”）。
  */
-const STAT_SUBJECT = /^(?:使)?(所有|全体|我方)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?的?/;
-const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
+const STAT_SUBJECT = /^(?:使)?(所有|全体|我方)?(携带装备的)?(非精锐|精锐)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?的?/;
+const KIND_WHO = { 地面: 'ground', 高台: 'ranged', 非精锐: 'nonElite' };
 /** 只有“每有…”的数值（加上句尾的上限）。 */
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
 
+/** “【坚守】干员”：本盟约为 members，其他盟约为按盟约筛选的所有干员。找不到盟约时为 null。 */
+const bondWho = (name, bond) => {
+  const b = bond(name.slice(1, -1));
+  if (!b) return null;
+  return b === 'this' ? { who: 'members' } : { who: 'allies', whoBond: [b] };
+};
+const DMG_NAME = { 物理: 'phys', 法术: 'arts', 真实: 'true' };
+
 const ACTIONS = [
+  {
+    // 伤害分摊、反伤（见 clauses.js 的 REWRITES）：只在战斗开始时
+    re: /^(【[^】]+】)干员平均承担其他干员所受伤害的(\d+)%$/,
+    side: 'battle',
+    build(m, { when, bond }) {
+      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+      return w ? [{ t: 'shareDamage', ...w, p: { n: Number(m[2]) / 100 } }] : undefined;
+    },
+  },
+  {
+    re: /^(【[^】]+】)干员受到伤害时使伤害来源受到(\d+(?:\.\d+)?)点(物理|法术|真实)伤害，每名干员每(\d+(?:\.\d+)?)秒至多1次(?:，并附加持续(\d+(?:\.\d+)?)秒的(\d+)%脆弱)?$/,
+    side: 'battle',
+    build(m, { when, bond, value }) {
+      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+      if (!w) return undefined;
+      return [{
+        t: 'thorns', ...w, value: value(Number(m[2])), dmg: DMG_NAME[m[3]], cd: { n: Number(m[4]) },
+        fragile: { n: m[6] ? Number(m[6]) / 100 : 0 }, fragileSec: { n: m[5] ? Number(m[5]) : 5 },
+      }];
+    },
+  },
   {
     // 伤害结算之前（“攻击海怪敌人时，攻击力提升至150%”“…攻击束缚状态的敌人造成的伤害提升1%”）
     re: /^(攻击力提升至|造成的伤害提升至|伤害提升至|造成的伤害提升)(\d+(?:\.\d+)?)%$/,
@@ -137,14 +175,17 @@ const ACTIONS = [
     build(m, env, s) {
       const { bonds } = env;
       const rest = s.slice(m[0].length);
-      const names = namesIn(m[3]);
-      if (!rest || !(m[1] || m[2] || names.length || m[4])) return undefined;
+      const names = namesIn(m[4]);
+      // “精锐【协防干员】干员”“非精锐【X】干员”：写在盟约名前面的精锐与否
+      const kind = m[3] ?? m[5];
+      if (!rest || !(m[1] || m[2] || names.length || kind)) return undefined;
+      if (m[3] && m[5]) return null;
       const ids = names.length ? bonds(names) : [];
       if (!ids) return null;
       const self = ids.length === 1 && ids[0] === 'this';
       // “本盟约干员及周围4格的干员”：以本盟约的各干员为准
-      if (m[5]) return self && !m[2] && !m[4] ? statBody(rest, m[5] === '4' ? 'selfAround4' : 'selfAround8', [], statValue(env)) ?? undefined : undefined;
-      const who = m[2] ? 'equipped' : m[4] ? KIND_WHO[m[4]] ?? 'elite' : self ? 'members' : 'allies';
+      if (m[6]) return self && !m[2] && !kind ? statBody(rest, m[6] === '4' ? 'selfAround4' : 'selfAround8', [], statValue(env)) ?? undefined : undefined;
+      const who = m[2] ? 'equipped' : kind ? KIND_WHO[kind] ?? 'elite' : self ? 'members' : 'allies';
       return statBody(rest, who, who === 'members' ? [] : ids, statValue(env)) ?? undefined;
     },
   },
@@ -219,6 +260,8 @@ const ACTIONS = [
       return ids ? [{ t: 'layers', which: 'pick', bond: ids, value: value(int(m[2])), temp: 'yes', cap: notes.battleCap ?? 0 }] : null;
     },
   },
+  // “攻击使目标失去特殊能力2秒”（原版为沉默，同时攻击的几个敌人都算）
+  { re: /^使目标失去特殊能力(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m, { when }) => (when?.t === 'attack' ? [{ t: 'status', who: 'targets', status: 'silence', sec: { n: Number(m[1]) } }] : null) },
   { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
   {
     // 官方特质的叠层上限（REWRITES 已改为战斗开始时）
@@ -319,11 +362,23 @@ const ACTIONS = [
     // “获得一名不高于当前调度中心等级的随机干员”“获得1名【维多利亚】干员（等阶不高于当前调度中心）”：只认写明了等阶的
     re: re('^(?:随机)?获得{N}名(不高于当前调度中心等级的)?(?:随机)?(?:(【[^】]+】)|随机的?)?干员$'),
     side: 'prep',
-    build(m, { value, notes, bond }) {
-      if (!m[2] && !notes.shopCap) return undefined;
+    build(m, { value, notes, bond, ctx }) {
+      // 策略“获得1名【维多利亚】干员”不写等阶：与原版的 gain_bond_char_per_round 相同，先不高于调度中心等级，没有时任意等阶
+      const any = !m[2] && !notes.shopCap && m[3] && ctx.attach === 'band';
+      if (!m[2] && !notes.shopCap && !any) return undefined;
       const b = m[3] ? bond(m[3].slice(1, -1)) : '';
       if (b == null) return null;
-      return [{ t: 'chess', source: 'random', bond: b, tier: 'shop', notSelf: 'no', count: value(int(m[1])) }];
+      return [{ t: 'chess', source: 'random', bond: b, tier: any ? 'shopAny' : 'shop', notSelf: 'no', count: value(int(m[1])) }];
+    },
+  },
+  {
+    // “获得1名4阶及以上随机的精锐【拉特兰】干员”：与原版 shopEligible 随机池的 minTier、golden 相同
+    re: re('^获得{N}名(\\d)阶及以上随机的(精锐)?(?:【([^】]+)】|([^【】]+?))干员$'),
+    side: 'prep',
+    build(m, { value, bond }) {
+      const b = bond(m[4] ?? m[5]);
+      if (!b) return null;
+      return [{ t: 'chess', source: 'random', bond: b, tier: 'min', minTier: int(m[2]), elite: m[3] ? 'yes' : 'no', notSelf: 'no', count: value(int(m[1])) }];
     },
   },
   {

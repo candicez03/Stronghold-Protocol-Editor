@@ -517,6 +517,40 @@ test('备战解释器：获得干员（指定的按普通版发放、从几名�
     ], '指定的干员发普通版；人数最多的是【谢拉格】（4 名）；本干员是【谢拉格】干员时“不会是本干员”的那条没有发放');
   }));
 
+test('备战解释器：随机干员不高于调度中心等级、没有时任意等阶；不低于某个等阶；获得精锐；累计花费后整局一次', () =>
+  bothPrep(({ handler }) => {
+    const chess = { lo_a: { tier: 3 }, hi_a: { tier: 5 } };
+    const h = handler({
+      prep: flatRules(
+        BAND,
+        { id: 'any', when: { t: 'roundStart' }, if: [{ t: 'round', mode: 'every', n: 2, from: 4 }], do: [{ t: 'chess', source: 'random', bond: 'vic', tier: 'shopAny', count: { n: 1 } }] },
+        { id: 'min', when: { t: 'spend', n: 55 }, if: [{ t: 'first', per: 'match' }], do: [{ t: 'chess', source: 'random', bond: 'lat', tier: 'min', minTier: 4, elite: 'yes', count: { n: 1 } }] },
+      ),
+    });
+    const run = (round) => {
+      const ctx = fakePrep(prepPlayer({ round }), chess);
+      const asked = [];
+      // 调度中心等级 3 以下没有【维多利亚】干员；【拉特兰】按 filter 依次试 3 阶和 5 阶的
+      ctx.rollChess = (o) => {
+        asked.push([o.bond, o.maxTier ?? null]);
+        if (o.bond === 'vic') return o.maxTier > 3 ? 'vic_a' : null;
+        return ['lo_a', 'hi_a'].find((id) => !o.filter || o.filter(id)) ?? null;
+      };
+      ctx.gd = { goldenIdOf: (id) => id.replace(/_a$/, '_b') };
+      return { ctx, asked };
+    };
+    const r3 = run(3);
+    h.onRoundStart(r3.ctx, {});
+    assert.deepEqual(r3.ctx.log, [], '第3回合不获得');
+    const r6 = run(6);
+    h.onRoundStart(r6.ctx, {});
+    assert.deepEqual(r6.asked, [['vic', 3], ['vic', 6]], '先不高于调度中心等级，没有时任意等阶');
+    assert.deepEqual(r6.ctx.log, [['chess', 'vic_a']]);
+    const sp = run(2);
+    for (const amount of [30, 30, 60]) h.onSpend(sp.ctx, { amount });
+    assert.deepEqual(sp.ctx.log, [['chess', 'hi_b']], '累计到55后获得一次，之后不再获得；4阶及以上，发精锐');
+  }));
+
 test('备战解释器：从几件装备中随机；从几件（几名）中随机、有一定概率改为另外几件（几名），每件分别计算', () =>
   bothPrep(({ handler }) => {
     const chess = { c1_a: { charId: 'c1' }, c2n: { charId: 'c2' }, x3: { charId: 'c3' } };
@@ -1383,4 +1417,87 @@ test('备战解释器：售出时变为某干员（从补给池中取，池中�
     h.onSold(ctx, { piece, gain: 3 });
     assert.equal(ctx.log.length, 2);
     assert.deepEqual(ctx.log.map((x) => x[2]), ['pool', 'pool']);
+  }));
+
+test('战斗解释器：非精锐干员、受到的物理和法术伤害（不含真实伤害）、造成的伤害', () =>
+  both(({ setup }) => {
+    const plain = op({ bonds: ['yan'] }), gold = op({ bonds: ['yan'], golden: true }), other = op({ bonds: ['kj'] });
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'always' }, do: [{ t: 'buff', who: 'allies', stat: 'physArtsTakenPct', value: { n: -0.2 } }] },
+      { when: { t: 'always' }, do: [{ t: 'buff', who: 'nonElite', whoBond: ['this'], stat: 'dmgPct', value: { n: 0.2 } }] },
+      { when: { t: 'always' }, do: [{ t: 'buff', who: 'elite', whoBond: ['this'], stat: 'dmgPct', value: { n: 0.4 } }] },
+    );
+    const battle = setup(rules, { units: [plain, gold, other] });
+    battle.emit('battleStart');
+    const got = calls(battle.log, 'buff').map((x) => [x[0], x[2]]);
+    assert.deepEqual(got.filter(([, m]) => m.physTakenMul).length, 3);
+    assert.deepEqual(got.find(([id, m]) => id === other.id && m.physTakenMul)[1], { physTakenMul: 0.8, artsTakenMul: 0.8 });
+    assert.deepEqual(got.filter(([, m]) => m.dmgDealtMul), [[plain.id, { dmgDealtMul: 1.2 }], [gold.id, { dmgDealtMul: 1.4 }]]);
+  }));
+
+test('战斗解释器：攻击时对这次攻击的所有目标生效（同时攻击几个敌人）', () =>
+  both(({ setup }) => {
+    const sniper = op({ bonds: ['yan'], position: 'RANGED' });
+    const a = enemy(), b = enemy(), dead = enemy();
+    dead.alive = false;
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 }, { when: { t: 'attack', who: 'ranged' }, do: [{ t: 'status', who: 'targets', status: 'silence', sec: { n: 2 } }] });
+    const battle = setup(rules, { units: [sniper], enemies: [a, b, dead] });
+    battle.emit('attack', { attacker: sniper, targets: [a, b, dead] });
+    assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2]]), [[a.id, 'silence', 2], [b.id, 'silence', 2]]);
+  }));
+
+test('战斗解释器：每名对象按自己携带的装备（和进阶装备）提升属性', () =>
+  both(({ setup }) => {
+    const none = op({ bonds: ['yan'] }), one = op({ bonds: ['yan'], items: ['i1_a'] }), two = op({ bonds: ['yan'], items: ['i1_a', 'i2_b'] });
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'always' }, do: [
+        { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'items', add: 0.5 } } },
+        { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'advItems', add: 0.3 } } },
+      ] },
+    );
+    const battle = setup(rules, { units: [none, one, two] });
+    battle.emit('battleStart');
+    const got = calls(battle.log, 'buff').map((x) => [x[0], x[2].atkPct]).filter(([, v]) => v);
+    assert.deepEqual(got.sort(), [[one.id, 0.5], [two.id, 0.3], [two.id, 1]].sort(), '一件普通装备 +50%；一件普通、一件进阶 +50%+80%，不带装备的不提升');
+  }));
+
+test('战斗解释器：伤害分摊（其他干员受到的伤害按比例由几名干员平均承担）和反伤（每名干员分别冷却）', () =>
+  both(({ setup }) => {
+    const m1 = op({ bonds: ['yan'] }), m2 = op({ bonds: ['yan'] }), other = op({ bonds: ['kj'] });
+    const foe = enemy();
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'battleStart' }, do: [{ t: 'shareDamage', who: 'members', p: { n: 0.4 } }] },
+      { when: { t: 'battleStart' }, do: [{ t: 'thorns', who: 'members', value: { n: 850 }, dmg: 'arts', cd: { n: 0.2 }, fragile: { n: 0.4 }, fragileSec: { n: 5 } }] },
+    );
+    const battle = setup(rules, { units: [m1, m2, other], enemies: [foe] });
+    const hits = [];
+    battle.makeDamage = (d) => ({ ...d });
+    battle.dealDamage = (...args) => (args.length === 1 ? battle.log.push(['damage', args[0].target.id, args[0].type, args[0].amount, args[0].tags]) : hits.push([args[0].id, args[1].id, args[2].amount, args[2].type, args[2].sourceless]));
+    battle.emit('battleStart');
+    battle.emit('battleStart');
+
+    // 分摊：其他干员受到 100 点，40 点平均分给两名本盟约干员；本盟约干员自己受伤不分摊；分摊来的伤害不再分摊
+    const c = { target: other, dmg: { tags: [] }, amount: 100 };
+    battle.emit('hpDamage', c);
+    assert.equal(c.amount, 60);
+    assert.equal(c.transfers.entries.length, 1, '同一条效果只装一次');
+    c.transfers.entries[0].apply(c.transfers.entries[0].amount, ['t']);
+    assert.deepEqual(calls(battle.log, 'damage').map((x) => [x[0], x[1], x[2]]), [[m1.id, 'true', 20], [m2.id, 'true', 20]]);
+    const own = { target: m1, dmg: { tags: [] }, amount: 100 };
+    battle.emit('hpDamage', own);
+    assert.equal(own.amount, 100);
+
+    // 反伤：每名干员每 0.2 秒至多一次；元素损伤、生命流失、分摊来的伤害不触发；其他干员受伤不触发
+    const hit = (target, o = {}) => battle.emit('damaged', { target, source: foe, amount: 10, type: 'phys', dmg: { tags: [] }, ...o });
+    hit(m1);
+    hit(m1);
+    hit(m2);
+    hit(other);
+    hit(m2, { type: 'element' });
+    battle.time = 0.3;
+    hit(m1, { dmg: { tags: ['hpLoss'] } });
+    hit(m1, { dmg: { tags: ['sp-editor:share:r1'] } });
+    hit(m1);
+    assert.deepEqual(hits, [[m1.id, foe.id, 850, 'arts', true], [m2.id, foe.id, 850, 'arts', true], [m1.id, foe.id, 850, 'arts', true]]);
+    assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2], x[3]]), [[foe.id, 'fragile', 5, 0.4], [foe.id, 'fragile', 5, 0.4], [foe.id, 'fragile', 5, 0.4]]);
   }));

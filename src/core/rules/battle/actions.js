@@ -9,20 +9,31 @@ export const BATTLE_ACTIONS = {
     // 由事件反复触发的增益逐层叠加，其他的替换
     const STACKING = ['attack', 'hitDealt', 'hitTaken', 'kill', 'ammoUsed', 'every', 'death', 'skillStart'];
     const { rule, subject } = ctx;
-    const v = k.value(a.value, ctx);
-    const mods = {};
-    if (BUFF_MODS[a.stat]) mods[BUFF_MODS[a.stat]] = v;
-    else if (MUL_MODS[a.stat]) mods[MUL_MODS[a.stat]] = 1 + v;
-    else if (a.stat === 'ignoreDefPct') {
-      mods.defIgnorePct = v;
-      mods.resIgnorePct = v;
-    } else if (a.stat === 'initSp') {
-      for (const u of k.actTargets(a, ctx)) if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
-      return;
-    } else if (a.stat === 'layerCap' || a.stat === 'layerCapPct') {
-      // 官方特质每场战斗的叠层上限：与原版 bondstackmax 相同，改对象身上有上限的官方特质（+N 层，或 ×(1+比例) 向下取整）。
-      // 常驻效果补给再次上场的单位时不再重复加
-      for (const u of k.actTargets(a, ctx)) {
+    // 属性对应的增益；不是增益的属性（初始技力、叠层上限）为 null
+    const modsOf = (v) => {
+      if (BUFF_MODS[a.stat]) return { [BUFF_MODS[a.stat]]: v };
+      if (MUL_MODS[a.stat]) return { [MUL_MODS[a.stat]]: 1 + v };
+      // 只算物理和法术伤害（真实伤害不变），与原版【协防干员】相同
+      if (a.stat === 'physArtsTakenPct') return { physTakenMul: 1 + v, artsTakenMul: 1 + v };
+      if (a.stat === 'ignoreDefPct') return { defIgnorePct: v, resIgnorePct: v };
+      return null;
+    };
+    if (!modsOf(0) && a.stat !== 'initSp' && a.stat !== 'layerCap' && a.stat !== 'layerCapPct') return;
+    const cap = k.value(a.max, ctx);
+    // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）、选了“每次触发叠加一层”的也叠加
+    const stack = a.stack === 'yes' || (a.stack !== 'no' && (STACKING.indexOf(rule.when.t) >= 0 || cap > 0));
+    const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
+    const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;
+    for (const u of k.actTargets(a, ctx)) {
+      // 数值按对象分别算：“每携带1件装备攻击力+50%”数的是这名对象自己的装备
+      const v = k.value(a.value, ctx, undefined, u);
+      if (a.stat === 'initSp') {
+        if (u.skill && u.skill.gainSp) u.skill.gainSp(v, 'init');
+        continue;
+      }
+      if (a.stat === 'layerCap' || a.stat === 'layerCapPct') {
+        // 官方特质每场战斗的叠层上限：与原版 bondstackmax 相同，改对象身上有上限的官方特质（+N 层，或 ×(1+比例) 向下取整）。
+        // 常驻效果补给再次上场的单位时不再重复加
         const done = 'cap:' + rule.id + ':' + u.id;
         if (ctx.only && k.state.used[done]) continue;
         k.state.used[done] = 1;
@@ -30,17 +41,10 @@ export const BATTLE_ACTIONS = {
           if (inst.unit !== u || !Number.isFinite(inst.cap)) continue;
           inst.cap = a.stat === 'layerCap' ? inst.cap + v : Math.floor(inst.cap * (1 + v));
         }
+        continue;
       }
-      return;
-    } else return;
-    const cap = k.value(a.max, ctx);
-    // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）、选了“每次触发叠加一层”的也叠加
-    const stack = a.stack === 'yes' || (a.stack !== 'no' && (STACKING.indexOf(rule.when.t) >= 0 || cap > 0));
-    const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
-    const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
-    const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;
-    for (const u of k.actTargets(a, ctx)) {
-      k.addMods(u, key, mods, { stack, maxStacks, duration, persist: a.dur === 'battle' });
+      const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
+      k.addMods(u, key, modsOf(v), { stack, maxStacks, duration, persist: a.dur === 'battle' });
       if (a.dur === 'skill' && subject) k.untilSkillEnd(subject, u, key);
       if (a.dur === 'death') k.untilDeath(u, key);
     }
@@ -233,6 +237,66 @@ export const BATTLE_ACTIONS = {
         const b = e && e.alive && e.findBuff ? e.findBuff(lock) : null;
         if (b && Number.isFinite(b.timeLeft)) b.timeLeft -= dt * rate;
       }
+    });
+  },
+  // 与原版【坚守】的伤害分摊相同：本方其他干员受到的伤害（结算后）中按比例转给场上的这些干员，平均分，作为无来源的真实伤害。
+  // 转移的写法与原版 attack/transfer.js 的 reserveTransfer 相同（同一次伤害中同一个标记只转一次，由原版在之后结算）。
+  shareDamage(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'share:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on) return;
+    k.state.used[done] = 1;
+    const tag = 'sp-editor:share:' + ctx.rule.id;
+    // 之后每次受伤时重新找对象（不只是这次补给的单位）
+    const all = Object.assign({}, ctx, { only: null });
+    battle.on('hpDamage', (c) => {
+      const t = c.target;
+      const dmg = c.dmg;
+      if (!t || t.side !== 'ally' || t.kind !== 'op' || !k.mine(t, ctx) || (dmg && dmg.tags && dmg.tags.indexOf(tag) >= 0)) return;
+      const bearers = k.targetsOf(a, all).filter((u) => u.kind === 'op' && k.alive(u));
+      if (!bearers.length || bearers.indexOf(t) >= 0) return;
+      const ratio = Math.max(0, Math.min(1, Number(k.value(a.p, ctx)) || 0));
+      if (!(c.amount > 0) || !(ratio > 0)) return;
+      const group = c.transfers || (c.transfers = { base: c.amount, entries: [] });
+      if (group.entries.some((e) => e.tag === tag)) return;
+      const amount = Math.min(c.amount, group.base * ratio);
+      c.amount -= amount;
+      group.entries.push({
+        amount, tag,
+        apply(n, tags) {
+          for (const m of bearers) battle.dealDamage({ source: null, target: m, amount: n / bearers.length, type: 'true', dodgeMode: 'ignore', calculation: 'resolved', tags });
+        },
+      });
+    }, { priority: -2000 });
+  },
+  // 与原版【坚守】的反伤相同：这些干员受到伤害后（元素损伤、生命流失、分摊来的伤害除外），每名干员每 cd 秒至多一次，
+  // 先记冷却，伤害来源是活着的敌人时受到无来源的伤害（记在受伤的干员名下），再附加脆弱
+  thorns(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'thorns:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on) return;
+    k.state.used[done] = 1;
+    const DMG = { phys: 'phys', arts: 'arts', true: 'true' };
+    const mark = 'sp-editor:thorns:' + ctx.rule.id;
+    const shared = (tags) => (tags || []).some((x) => x === 'bond:stead:share' || String(x).indexOf('sp-editor:share:') === 0);
+    const all = Object.assign({}, ctx, { only: null });
+    battle.on('damaged', (c) => {
+      const t = c.target;
+      const dmg = c.dmg;
+      if (!t || !dmg || t.side !== 'ally' || t.kind !== 'op' || !k.mine(t, ctx)) return;
+      if (dmg[mark] || c.type === 'element' || (dmg.tags && dmg.tags.indexOf('hpLoss') >= 0) || shared(dmg.tags)) return;
+      if (k.targetsOf(a, all).indexOf(t) < 0) return;
+      const cdKey = mark + ':' + t.id;
+      const last = k.state.cooldown[cdKey];
+      if (last != null && battle.time - last < (Number(k.value(a.cd, ctx)) || 0) - 1e-9) return;
+      k.state.cooldown[cdKey] = battle.time;
+      const src = c.source;
+      if (!src || src.side !== 'enemy' || !src.alive) return;
+      const d = battle.makeDamage({ amount: Number(k.value(a.value, ctx)) || 0, type: DMG[a.dmg] || 'arts', canDodge: false, sourceless: true });
+      d[mark] = true;
+      battle.dealDamage(t, src, d);
+      const fragile = Number(k.value(a.fragile, ctx)) || 0;
+      if (src.alive && fragile > 0) battle.applyStatus(src, 'fragile', { duration: Number(k.value(a.fragileSec, ctx)) || 0, value: fragile, source: t });
     });
   },
   // 与原版的 minus_respawn 相同：倒下的干员（有 respawnAt）立即缩短；在场上的记在 mem.respawnCut，整备区中还没上场的记在

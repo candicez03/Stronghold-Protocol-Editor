@@ -178,13 +178,13 @@ export function installRules(battle, RULES, hooks) {
     for (const b of bases) for (const u of f(b)) if (out.indexOf(u) < 0) out.push(u);
     return out;
   }
-  function perCount(per, ctx) {
+  function perCount(per, ctx, target) {
     const p = typeof per === 'string' ? { what: per } : per;
     const f = H.per[p.what];
-    return f ? f(ctx, k, p) : 0;
+    return f ? f(ctx, k, p, target) : 0;
   }
-  /** 数值表达式的值。 */
-  function value(v, ctx, unit) {
+  /** 数值表达式的值。target：“每名对象分别数”的数量（VALUE_PER 中带 target 的项）按这名对象数。 */
+  function value(v, ctx, unit, target) {
     if (typeof v === 'number') return v;
     if (!v) return 0;
     const elite = unit ? isElite(unit) : ctx.subject ? isElite(ctx.subject) : false;
@@ -205,7 +205,7 @@ export function installRules(battle, RULES, hooks) {
     if (v.per) {
       const every = elite && v.per.eliteEvery ? v.per.eliteEvery : v.per.every || 1;
       const add = elite && v.per.eliteAdd != null ? v.per.eliteAdd : v.per.add;
-      n += add * Math.floor(perCount(v.per, ctx) / every);
+      n += add * Math.floor(perCount(v.per, ctx, target) / every);
     }
     if (v.max) n = Math.min(n, v.max);
     return n;

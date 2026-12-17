@@ -71,6 +71,14 @@ export const BATTLE_WHO = {
       return k.mine(u, ctx) && u.kind === 'op' && k.isElite(u);
     },
   },
+  nonElite: {
+    pick(ctx, k) {
+      return k.ownOps(ctx.ps).filter((u) => !k.isElite(u));
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && u.kind === 'op' && !k.isElite(u);
+    },
+  },
   equipped: {
     pick(ctx, k) {
       return k.ownOps(ctx.ps).filter(k.isEquipped);
@@ -204,6 +212,11 @@ export const BATTLE_WHO = {
       return ctx.target && k.alive(ctx.target) ? [ctx.target] : [];
     },
   },
+  targets: {
+    pick(ctx, k) {
+      return (ctx.targets || []).filter((e) => e && e.side === 'enemy' && k.alive(e));
+    },
+  },
   source: {
     pick(ctx, k) {
       return ctx.source && k.alive(ctx.source) ? [ctx.source] : [];
@@ -300,6 +313,13 @@ export const BATTLE_PER = {
   },
   equipped(ctx, k) {
     return k.ownOps(ctx.ps).filter(k.isEquipped).length;
+  },
+  // 对象自己携带的装备；进阶装备与原版相同，按编号的 _b 结尾判断
+  items(ctx, k, per, u) {
+    return u && Array.isArray(u.items) ? u.items.length : 0;
+  },
+  advItems(ctx, k, per, u) {
+    return u && Array.isArray(u.items) ? u.items.filter((id) => /_b$/.test(String(id))).length : 0;
   },
   alive(ctx, k) {
     return k.ownOps(ctx.ps).length;

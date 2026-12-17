@@ -34,6 +34,13 @@ export { cleanText };
  *   itemsEndingWith：名字以 suffix 结尾的其他普通装备（“特殊维式重锤”指名字以“维式重锤”结尾的几件）
  */
 
+/** 官方盟约 name 说明中的激活规则（见 parseLine）。 */
+function isActivationRule(s, name) {
+  if (s === `整备区的【${name}】干员也可用于激活盟约`) return true;
+  if (/^（所有干员的精锐状态均可激活本?盟约）$/.test(s)) return true;
+  return name === '调和' && /^(?:【调和】)?激活时可以使场上核心盟约的激活人数\+1，【调和】干员享受(?:已激活的核心盟约|以上激活盟约)的效果$/.test(s);
+}
+
 /**
  * 一行说明 → 规则（以“；”分隔的每句各一条）。
  * @param {string} raw
@@ -47,8 +54,10 @@ export function parseLine(raw, ctx) {
     // 策略说明中只有名字的行、“部分干员缺席时体验可能不完整”这类提示不是效果
     s = s.replace(/^【[^】]+】/, '').replace(/^被动效果：/, '');
     if (!s || /体验可能不完整$/.test(s)) return [];
-    // 策略指令的解锁条件（“第4回合解锁”“消耗资金达到60时解锁”）不是效果
-    if (/^(?:第\d+回合|消耗资金达到\d+时|调度中心等级达到\d+级)解锁$/.test(s)) return [];
+    // 策略指令的解锁条件（“第4回合解锁”“消耗资金达到60时解锁”“【伊比利亚】盟约激活人数达到4时解锁”）不是效果
+    if (/^(?:第\d+回合|消耗资金达到\d+时|调度中心等级达到\d+级|(?:【[^】]+】)?盟约激活人数达到\d+时)解锁$/.test(s)) return [];
+    // “初始目标生命值为45点”由策略的“初始生命值”一栏（totalHp）实现，不是积木
+    if (/^初始目标生命值为\d+点$/.test(s)) return [];
     // 特殊装备、特殊法术本身的说明（“<寻呼模块>：装备时销毁…”）由原版的装备代码实现，不是策略的效果；
     // 获得这件装备的一句后面附带的说明同样去掉（“初始获得1个<商业包装方案>：每出售8名…”）
     if (/^(?:进阶)?<[^<>]+>：/.test(s)) return [];
@@ -58,6 +67,9 @@ export function parseLine(raw, ctx) {
   }
   // 说明性的文字：核心盟约有哪些、选了某策略时效果有变化
   if (/^（核心盟约包含(?:【[^】]+】)+）$|效果会有所改变$/.test(s)) return [];
+  // 官方盟约自身的激活规则（原版盟约数据的 countMode：整备区也算、按精锐棋子计数；【调和】的计数规则）。
+  // 修改官方盟约时这些规则不变，不是效果；新建的盟约不能这样写
+  if (ctx.attach === 'addon' && ctx.thisBond && isActivationRule(s, ctx.thisBond)) return [];
   // 特质说明开头的“【145】”“【23】”注明适用的期数，与效果无关
   if (ctx.attach === 'trait') s = s.replace(/^【\d+】/, '');
   // 普通特质说明中的“本干员合成为精锐状态后，上述…”是精锐特质的效果，精锐特质另有一行
@@ -130,7 +142,7 @@ function sentence(s0, head, ctx) {
   };
 
   // ---- 句尾的括号 ----
-  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null, uncapped: false, unitCap: null, proto: false };
+  const notes = { noActive: false, max: null, roundCap: null, battleCap: null, bench: false, shopCap: false, perBattle: null, perRound: null, grow: null, order: null, stack: false, most: null, uncapped: false, unitCap: null, proto: false, downward: null };
   s = s.replace(PER_ROUND_TAIL, (all, n) => ((notes.perRound = Number(n)), ''));
   for (let m; (m = /（([^（）]*)）$/.exec(s)); s = s.slice(0, m.index)) {
     const note = NOTES.find((x) => x.re.test(m[1]));
@@ -207,6 +219,8 @@ function sentence(s0, head, ctx) {
   if (notes.uncapped && !steps.every((x) => x.t === 'layerBonus')) return null;
   if (notes.unitCap && !steps.every((x) => x.t === 'benchSummon')) return null;
   if (notes.proto && !steps.every((x) => x.t === 'chess' && x.fromPool === 'yes')) return null;
+  // 激活规则由原版的盟约数据决定，只有官方盟约本身的说明可以这样写
+  if (notes.downward && (ctx.attach !== 'addon' || notes.downward.bond !== ctx.thisBond)) return null;
   // 回复技力需要一个时机，常驻的“获得N点技力”含义不明
   if (!when && steps.some((x) => x.t === 'sp')) return null;
   if (notes.bench === true) conds.push({ t: 'inBench' });

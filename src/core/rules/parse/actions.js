@@ -29,6 +29,7 @@ const STATS = [
   { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
   { re: /^造成的(?:物理和法术)?伤害变为弱点伤害$/, build: (m, who) => [{ t: 'weakness', who, dur: 'battle' }] },
   { re: /^部署费用-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'costPct', value(-Number(m[1]) / 100))] },
+  { re: /^移动速度-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'moveSpeedPct', value(-Number(m[1]) / 100))] },
   { re: /^再部署时间(?:-|减少)(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 
@@ -207,6 +208,8 @@ const ACTIONS = [
   { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
   // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）
   { re: /^获得的弹药量\+(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { when, value }) => (when?.t === 'skillStart' ? [{ t: 'ammo', who: 'self', value: value(Number(m[1]) / 100) }] : undefined) },
+  // “回复数次1.5%最大生命值”：官方按3次（立即一次，之后每秒一次）
+  { re: /^(?:自身)?回复(数次)?(\d+(?:\.\d+)?)%最大生命值$/, side: 'battle', build: (m, { value }) => [{ t: 'heal', who: 'self', value: value(Number(m[2]) / 100), ...(m[1] ? { times: 3 } : {}) }] },
   { re: re('^(?:立刻|立即)(?:回复|获得){N}点(?:技力|sp)$'), side: 'battle', build: (m, { value }) => [{ t: 'sp', who: 'self', value: value(int(m[1])) }] },
   {
     re: re('^为((?:【[^】]+】)+)叠加{N}层临时层数$'),
@@ -239,6 +242,27 @@ const ACTIONS = [
       if (!ids || when?.t !== 'death' || when.who !== 'self' || (m[2] ? !notes.unitCap : notes.unitCap)) return null;
       return [{ t: 'benchSummon', bond: ids, ...(m[2] ? { withLayers: 'yes', layers: Number(m[2]), cap: notes.unitCap } : { withLayers: 'no' }) }];
     },
+  },
+  {
+    re: /^使场上所有敌人(侵蚀|灼燃|神经|凋亡)损伤冷却恢复速度\+(\d+(?:\.\d+)?)%$/,
+    side: 'battle',
+    build: (m, { value }) => [{ t: 'burstRecover', element: { 侵蚀: 'erosion', 灼燃: 'burn', 神经: 'neural', 凋亡: 'apoptosis' }[m[1]], value: value(Number(m[2]) / 100) }],
+  },
+  {
+    // “每次造成伤害时使目标移动速度-1%，持续3秒”：与原版相同，同一效果再次触发时替换（重新计时），不叠加
+    re: /^使目标(.+，持续\d+(?:\.\d+)?秒)$/,
+    side: 'battle',
+    build(m, env) {
+      if (!['hitDealt', 'attack'].includes(env.when?.t)) return null;
+      const got = statBody(m[1], 'target', [], statValue(env));
+      return got && got.every((b) => b.t === 'buff') ? got.map((b) => ({ ...b, stack: 'no' })) : null;
+    },
+  },
+  {
+    // “攻击范围内每有一名敌人被击倒使攻击范围内及整备区中的干员再部署时间-3秒”
+    re: /^使?(攻击范围内及整备区中|攻击范围内|整备区中)的干员再部署时间-(\d+(?:\.\d+)?)秒$/,
+    side: 'battle',
+    build: (m, { value }) => [{ t: 'respawnCut', scope: { 攻击范围内及整备区中: 'rangeBench', 攻击范围内: 'range', 整备区中: 'bench' }[m[1]], value: value(Number(m[2])) }],
   },
   { re: /^(?:使其额外层数|每次提升的层数额外)\+(\d+)$/, side: 'battle', build: (m, { when, value }) => (when?.t === 'layerGain' ? [{ t: 'layerBonus', value: value(Number(m[1])) }] : null) },
   // “获得1层护盾（最多1层）”：每次获得时护盾层数改为这个数，括号里的上限要与之相同
@@ -275,6 +299,16 @@ const ACTIONS = [
       return item ? [{ t: 'item', item, count: value(int(m[1])) }] : null;
     },
   },
+  {
+    // “<售出时>变为烛煌（或对应的原型干员）”“变为2个烛煌”：与官方相同，售出后从补给池中获得
+    re: /^变为(?:(\d+)个)?([^，、（）【】“”]+)$/,
+    side: 'prep',
+    build(m, { value, when, ctx }) {
+      const id = ctx.chessByName?.(m[2]) ?? null;
+      if (!id || when?.t !== 'sold') return null;
+      return [{ t: 'chess', source: 'pick', chess: id, fromPool: 'yes', count: value(m[1] ? Number(m[1]) : 1) }];
+    },
+  },
   // 原版的“当前人数最多盟约的干员”总是不高于调度中心等级（SERVER_MOST_BOND）
   {
     re: re('^(?:随机)?获得{N}[名个]当前人数最多盟约的干员$'),
@@ -294,18 +328,27 @@ const ACTIONS = [
   },
   {
     // “获得1个野鬃或灰毫，小概率获得远牙”“获得1件“盟约之币”或“萨尔贡浓茶”，有小概率发现“黄沙罗盘””“获得一件A、B或C，重复一次”
-    // 官方数据中“重复2次”共2件，“重复一次”也是共2件。官方说明不写概率，按原版随机池的权重算（ctx.rareChance），算不出时无法识别
-    re: re('^(?:随机)?获得{N}([名个件])((?:“[^”]+”|[^，“”])+?或(?:“[^”]+”|[^，“”])+?)(?:，重复(\\d+|一)次)?(?:，有?小?概率(?:获得|发现)((?:“[^”]+”|[^，“”])+))?$'),
+    // 官方数据中“重复2次”共2件，“重复一次”也是共2件。官方说明不写概率，按原版随机池的权重算（ctx.poolOdds），算不出时无法识别。
+    // “获得一件维式重锤，小概率获得特殊维式重锤”：只写一件时要有后面的“小概率”；“特殊X”是名字以 X 结尾的其他装备中
+    // 原版随机池里有的那几件，由 poolOdds 按池换成具体的装备
+    re: re('^(?:随机)?获得{N}([名个件])((?:“[^”]+”|[^，“”])+?(?:或(?:“[^”]+”|[^，“”])+?)?)(?:，重复(\\d+|一)次)?(?:，有?小?概率(?:获得|发现)((?:“[^”]+”|[^，“”])+))?$'),
     side: 'prep',
     build(m, { value, ctx }) {
       const names = (s) => s.split(/、|或/).map((n) => n.replace(/^“|”$/g, ''));
       const ids = (list, by) => list.map((n) => by?.(n) ?? null);
       const common = names(m[3]);
       const rare = m[5] ? names(m[5]) : [];
-      // 干员和装备同名时按量词区分：“件”只找装备
+      if (common.length < 2 && !rare.length) return undefined;
+      // 干员和装备同名时按量词区分：“件”只找装备。类别（id 的数组）只用于装备，并且要有“小概率”
       let kind = 'item';
-      let pool = ids(common, ctx.itemByName);
-      let alt = ids(rare, ctx.itemByName);
+      const named = ids([...common, ...rare], ctx.itemByName).filter(Boolean);
+      const items = (list) => list.map((n) => {
+        const cat = rare.length && !ctx.itemByName?.(n) ? /^特殊(.+)$/.exec(n) : null;
+        const got = cat && ctx.itemsEndingWith ? ctx.itemsEndingWith(cat[1]).filter((x) => !named.includes(x)) : [];
+        return got.length ? got : ctx.itemByName?.(n) ?? null;
+      });
+      let pool = items(common);
+      let alt = items(rare);
       if (m[2] !== '件' && [...pool, ...alt].some((x) => !x)) {
         kind = 'chess';
         pool = ids(common, ctx.chessByName);
@@ -314,8 +357,8 @@ const ACTIONS = [
       if ([...pool, ...alt].some((x) => !x)) return null;
       const count = value(int(m[1]) * (m[4] === '一' ? 2 : m[4] ? Number(m[4]) : 1));
       if (!rare.length) return [{ t: kind, source: 'list', pool, count }];
-      const chance = ctx.rareChance?.({ kind, common: pool, rare: alt, elite: !!ctx.elite }) ?? null;
-      return chance == null ? null : [{ t: kind, source: 'odds', pool, rare: alt, chance: { n: chance }, count }];
+      const odds = ctx.poolOdds?.({ kind, common: pool, rare: alt, elite: !!ctx.elite }) ?? null;
+      return odds ? [{ t: kind, source: 'odds', pool: odds.common, rare: odds.rare, chance: { n: odds.chance }, count }] : null;
     },
   },
   // ---- 调度中心 ----
@@ -456,6 +499,11 @@ const LAYERS = [
     re: /^自身以?及身(前|后)一格干员的?已激活的?盟约(?:分别各?)?层数\+(\d+)$/,
     side: 'prep',
     build: (m, { value }) => ({ t: 'layers', which: 'neighbors', dir: m[1] === '前' ? 'front' : 'behind', value: value(Number(m[2])), needActive: 'yes' }),
+  },
+  {
+    re: /^使?自身及身(前|后)一格干员已激活的盟约叠加等同于其售出价格(?:(\d+)倍)?的层数$/,
+    side: 'prep',
+    build: (m) => ({ t: 'sellLayers', dir: m[1] === '前' ? 'front' : 'behind', multi: m[2] ? Number(m[2]) : 1 }),
   },
 ];
 

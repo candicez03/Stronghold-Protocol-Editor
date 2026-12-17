@@ -85,7 +85,7 @@ export const WHO = Object.freeze({
   behind: { label: '身后一格的干员', side: 'both', subject: 'ally', subjectSide: 'battle', byBond: '身后一格的{bond}干员', hint: '作为触发者时看本干员身后；作为动作的对象时看触发者身后' },
   selfFront: { label: '自身和身前一格的干员', side: 'battle', byBond: '自身和身前一格的{bond}干员' },
   selfBehind: { label: '自身和身后一格的干员', side: 'battle', byBond: '自身和身后一格的{bond}干员' },
-  selfAround4: { label: '自身和周围4格的干员', side: 'battle', byBond: '自身和周围4格的{bond}干员' },
+  selfAround4: { label: '自身和周围4格的干员', side: 'battle', subject: 'ally', byBond: '自身和周围4格的{bond}干员', hint: '作为触发者时看本干员和周围；作为动作的对象时看触发者和周围' },
   selfAround8: { label: '自身和周围8格的干员', side: 'battle', byBond: '自身和周围8格的{bond}干员' },
   rightCol: {
     label: '最右边一列的我方干员', side: 'battle', subject: 'ally',
@@ -359,8 +359,8 @@ export const ACTIONS = Object.freeze({
       dur: { type: 'enum', options: DURATIONS, def: 'battle' }, sec: { type: 'value', def: 10, when: { dur: 'sec' } },
       max: { type: 'value', def: 0, hint: '叠加的上限，0 是不限' },
       stack: {
-        type: 'enum', options: { auto: '按触发方式叠加或替换', yes: '每次触发叠加一层' }, def: 'auto',
-        hint: '按触发方式：攻击、造成或受到伤害、击倒、被击倒、开启技能、消耗弹药、每隔几秒时叠加，其他时机替换（写了上限时也叠加）',
+        type: 'enum', options: { auto: '按触发方式叠加或替换', yes: '每次触发叠加一层', no: '再次触发时替换（不叠加）' }, def: 'auto',
+        hint: '按触发方式：攻击、造成或受到伤害、击倒、被击倒、开启技能、消耗弹药、每隔几秒时叠加，其他时机替换（写了上限时也叠加）。替换时重新计时',
       },
     },
   },
@@ -372,7 +372,14 @@ export const ACTIONS = Object.freeze({
     cat: 'fight', side: 'battle', text: '对{who}造成{value}的{dmg}伤害', run: ['dsl', 'script'],
     params: { who: { type: 'who', def: 'target' }, dmg: { type: 'dmg', def: 'phys' }, value: { type: 'value', def: 1, hint: '攻击力的倍数' }, flat: { type: 'enum', options: { atk: '按攻击力', flat: '固定数值' }, def: 'atk' } },
   },
-  heal: { cat: 'support', side: 'battle', text: '为{who}回复{value}最大生命值', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 } } },
+  heal: {
+    cat: 'support', side: 'battle', run: ['dsl', 'script'],
+    text: { by: 'times', 1: '为{who}回复{value}最大生命值', '*': '为{who}回复{value}最大生命值，共{times}次，每秒一次' },
+    params: {
+      who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.1 },
+      times: { type: 'int', min: 1, max: 10, def: 1, hint: '几次时立即回复一次，之后每秒一次；对象不在场上时不再回复（官方的“回复数次”为3次）' },
+    },
+  },
   sp: { cat: 'support', side: 'battle', text: '为{who}回复{value}点技力', run: ['dsl', 'script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 5 } } },
   ammo: { cat: 'summon', side: 'battle', text: '{who}这次获得的弹药量{value}', run: ['script'], params: { who: { type: 'who', def: 'self' }, value: { type: 'value', def: 0.05 } }, hint: '只在“开启技能时”有效：弹药型技能的弹药量按比例增加', only: { after: 'skillStart', name: '获得的弹药量' } },
   refill: { cat: 'summon', side: 'battle', text: '为{who}填充{value}发弹药', run: ['script'], params: { who: { type: 'who', def: 'summons' }, value: { type: 'value', def: 5 } }, hint: '给弹药型技能的召唤物装弹（技能外装填的弹药保留到下次）' },
@@ -408,6 +415,22 @@ export const ACTIONS = Object.freeze({
       withLayers: { type: 'enum', options: { no: '不加层数', yes: '同时加层数' }, def: 'no' },
       layers: { type: 'int', min: 1, max: 99, def: 6, when: { withLayers: 'yes' } },
       cap: { type: 'int', min: 1, max: 999, def: 12, when: { withLayers: 'yes' } },
+    },
+  },
+  burstRecover: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '使场上所有敌人{element}损伤冷却恢复速度{value}',
+    hint: '元素损伤爆发后的冷却时间按这个比例更快结束（与官方相同）。数值随层数变化时按当时的层数；同一条效果只生效一次',
+    params: {
+      element: { type: 'enum', options: { erosion: '侵蚀', burn: '灼燃', neural: '神经', apoptosis: '凋亡' }, def: 'erosion' },
+      value: { type: 'value', def: 0.01, pct: true, signed: true },
+    },
+  },
+  respawnCut: {
+    cat: 'ops', side: 'battle', run: ['script'], text: '使{scope}再部署时间-{value}秒',
+    hint: '与官方相同：已倒下的干员立即缩短；在场上的干员在下次被击倒时缩短；整备区中的干员在上场后被击倒时缩短。攻击范围按本干员的攻击范围，不含本干员',
+    params: {
+      scope: { type: 'enum', options: { rangeBench: '攻击范围内及整备区中的干员', range: '攻击范围内的干员', bench: '整备区中的干员' }, def: 'rangeBench' },
+      value: { type: 'value', def: 3 },
     },
   },
   layerBonus: {
@@ -455,6 +478,10 @@ export const ACTIONS = Object.freeze({
     params: {
       source: { type: 'enum', options: { pick: '指定的干员', random: '随机干员', list: '从几名干员中随机', odds: '从几名中随机，有一定概率改为另外几名' }, def: 'pick' },
       chess: { type: 'chess', def: '', when: { source: 'pick' } },
+      fromPool: {
+        type: 'enum', options: { no: '总能获得', yes: '从补给池中取' }, def: 'no', when: { source: 'pick' },
+        hint: '从补给池中取：与其他玩家共用的干员池中没有这名干员时不获得（官方“售出时变为…”）',
+      },
       pool: { type: 'chess', many: true, def: '', when: { source: ['list', 'odds'] }, hint: '每次从中等概率随机一名' },
       rare: { type: 'chess', many: true, def: '', when: { source: 'odds' }, hint: '改为从这几名中等概率随机' },
       chance: { type: 'value', pct: true, def: 0.1, when: { source: 'odds' }, hint: '每名分别计算' },
@@ -506,6 +533,12 @@ export const ACTIONS = Object.freeze({
     cat: 'layers', side: 'prep', text: '{bond}临时层数转为固定层数：{value}层', run: ['script'],
     hint: '临时层数不够时有多少转多少；转出的层数不要求盟约已激活',
     params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 2 } },
+  },
+  sellLayers: {
+    cat: 'layers', side: 'prep', run: ['script'],
+    text: { by: 'multi', 1: '使自身及{dir}一格干员已激活的盟约叠加等同于其售出价格的层数', '*': '使自身及{dir}一格干员已激活的盟约叠加等同于其售出价格{multi}倍的层数' },
+    hint: '本干员和这名干员分别按各自的售出价格加层数，加给各自已激活的盟约。本干员要在场上；这一格没有干员时只加本干员的（与官方特质相同）',
+    params: { dir: { type: 'enum', options: { front: '身前', behind: '身后' }, def: 'front' }, multi: { type: 'int', min: 1, max: 10, def: 1 } },
   },
   extraCount: { cat: 'layers', side: 'prep', text: '{bond}的激活人数+{value}', run: ['script'], params: { bond: { type: 'bond', def: 'this' }, value: { type: 'value', def: 1 } } },
   promote: { cat: 'ops', side: 'prep', text: '{who}晋升为精锐', run: ['official', 'script'], params: { who: { type: 'who', def: 'self' } } },

@@ -1289,3 +1289,98 @@ test('战斗解释器：被击倒时从整备区召唤最右侧、同时属于�
     battle.emit('death', { unit: me });
     assert.deepEqual(layers.slice(2), [['yan', 2, 'garrison']]);
   }));
+
+test('备战解释器：自身及身前一格干员已激活的盟约叠加等同于各自售出价格（几倍）的层数；这一格没有干员时只加本干员的', () =>
+  bothPrep(({ handler }) => {
+    const chess = { a: { charId: 'c1', bonds: ['yan', 'kj'] }, b: { charId: 'c2', bonds: ['zz'] } };
+    const h = handler({ prep: flatRules({ kind: 'trait', char: 'c1' }, { when: { t: 'prepEnd' }, do: [{ t: 'sellLayers', dir: 'front', multi: 2 }] }) });
+    const bonds = { yan: { active: true, layers: 10 }, zz: { active: true, layers: 20 }, kj: { active: false } };
+    const ctx = fakePrep(prepPlayer({ bonds, sell: { 1: 2, 2: 3 }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }, { uid: 2, id: 'b', row: 0, col: 1 }] }), chess);
+    h.onPrepEnd(ctx, {});
+    assert.deepEqual(ctx.log, [['layers', 'yan', 4, true], ['layers', 'zz', 6, true]]);
+    const alone = fakePrep(prepPlayer({ bonds, sell: { 1: 2 }, board: [{ uid: 1, id: 'a', row: 0, col: 0 }] }), chess);
+    h.onPrepEnd(alone, {});
+    assert.deepEqual(alone.log, [['layers', 'yan', 4, true]]);
+  }));
+
+test('战斗解释器：攻击范围内及整备区中的干员再部署时间-N秒（倒下的立即缩短，在场上的和整备区中的在下次被击倒时缩短）', () =>
+  both(({ setup }) => {
+    const key = (r, c) => r * 21 + c;
+    const owner = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', r: 1, c: 1, range: [key(1, 2), key(1, 3), key(1, 4)] });
+    const mate = op({ r: 1, c: 2 });
+    const down = op({ r: 1, c: 3, alive: false, respawnAt: 20 });
+    const far = op({ r: 3, c: 3, alive: false, respawnAt: 20 });
+    const benched = op({ r: 2, c: 0, alive: false, respawnAt: 30 });
+    benched.uid = 'b2';
+    const foe = enemy({ x: 4, y: 1 });
+    const rules = flatRules(owner, { when: { t: 'death', who: 'enemiesInRange' }, do: [{ t: 'respawnCut', scope: 'rangeBench', value: { n: 3 } }] });
+    const battle = setup(rules, { units: [me, mate, down, far, benched], enemies: [foe] });
+    battle.players[0].input = { bench: [{ kind: 'chess', uid: 'b1' }, { kind: 'chess', uid: 'b2' }] };
+    battle.getPlayer = (pid) => battle.players.find((p) => p.playerId === pid);
+    battle.time = 5;
+    foe.alive = false;
+    battle.emit('death', { unit: foe, reason: 'killed' });
+    assert.deepEqual([down.respawnAt, far.respawnAt, benched.respawnAt, me.mem?.respawnCut], [17, 20, 27, undefined]);
+    assert.deepEqual([mate.mem.respawnCut.length, battle._benchCuts.b1.length], [1, 1]);
+    // 在场上的干员下次被击倒时缩短，只缩短一次
+    mate.alive = false;
+    mate.respawnAt = 25;
+    battle.emit('death', { unit: mate, reason: 'killed' });
+    assert.deepEqual([mate.respawnAt, mate.mem.respawnCut], [22, []]);
+  }));
+
+test('战斗解释器：自身和周围4格的干员造成伤害时使目标移动速度随盟约层数降低，再次触发时替换（不叠加）', () =>
+  both(({ setup }) => {
+    const owner = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', r: 1, c: 1 }), side = op({ r: 2, c: 1 }), far = op({ r: 3, c: 3 });
+    const foe = enemy();
+    foe.findBuff = (key) => foe.buffs.find((b) => b.key === key) ?? null;
+    const rules = flatRules(owner, { when: { t: 'hitDealt', who: 'selfAround4' }, do: [{ t: 'buff', who: 'target', stat: 'moveSpeedPct', value: { n: 0, layer: { add: -0.01, every: 5, bond: 'yan' } }, dur: 'sec', sec: { n: 3 }, stack: 'no' }] });
+    const battle = setup(rules, { units: [me, side, far], enemies: [foe] });
+    battle.emit('damaged', { source: me, target: foe, amount: 10 });
+    battle.emit('damaged', { source: side, target: foe, amount: 10 });
+    battle.emit('damaged', { source: far, target: foe, amount: 10 });
+    // 【炎】10 层：每 5 层 -1%，即 -2%；两次都替换为一个增益，重新计时
+    assert.deepEqual(calls(battle.log, 'buff').map((x) => [x[0], x[2], x[3]]), [[foe.id, { moveMul: 0.98 }, 3], [foe.id, { moveMul: 0.98 }, 3]]);
+    assert.equal(foe.buffs.length, 1);
+  }));
+
+test('战斗解释器：场上所有敌人某种元素损伤爆发后的冷却按层数加快恢复（只装一次）', () =>
+  both(({ setup }) => {
+    const foe = enemy();
+    foe.buffs.push({ key: 'erosionBurst', timeLeft: 10 }, { key: 'burnBurst', timeLeft: 10 });
+    foe.findBuff = (key) => foe.buffs.find((b) => b.key === key) ?? null;
+    const rules = flatRules(BAND, { when: { t: 'battleStart' }, do: [{ t: 'burstRecover', element: 'erosion', value: { n: 0, layer: { add: 0.1, every: 5, bond: 'yan' } } }] });
+    const battle = setup(rules, { enemies: [foe] });
+    battle.emit('battleStart');
+    battle.emit('battleStart');
+    // 【炎】10 层：每 5 层 +10%，即每秒多恢复 0.2 秒
+    battle.emit('tick', { dt: 1 });
+    assert.deepEqual(foe.buffs.map((b) => b.timeLeft), [9.8, 10]);
+  }));
+
+test('战斗解释器：回复最大生命值可以分几次（立即一次，之后每秒一次，离场后不再回复）', () =>
+  both(({ setup }) => {
+    const owner = { kind: 'trait', char: 'c1' };
+    const me = op({ charId: 'c1', maxHp: 1000, range: [0 * 21 + 5] });
+    const foe = enemy({ x: 5, y: 0 });
+    const rules = flatRules(owner, { when: { t: 'enemyStatus', status: 'freeze', who: 'enemiesInRange' }, do: [{ t: 'heal', who: 'self', value: { n: 0.015 }, times: 3 }] });
+    const battle = setup(rules, { units: [me], enemies: [foe] });
+    battle.emit('statusApplied', { target: foe, status: 'freeze', entered: true });
+    battle.tick(1);
+    me.alive = false;
+    battle.tick(1);
+    assert.deepEqual(calls(battle.log, 'heal'), [[me.id, 15], [me.id, 15]]);
+  }));
+
+test('备战解释器：售出时变为某干员（从补给池中取，池中没有时不获得）', () =>
+  bothPrep(({ handler }) => {
+    const chess = { a: { charId: 'c1', bonds: ['yan'] } };
+    const h = handler({ prep: flatRules({ kind: 'trait', char: 'c1' }, { when: { t: 'sold', who: 'self' }, do: [{ t: 'chess', source: 'pick', chess: 'c9', fromPool: 'yes', count: { n: 2 } }] }) });
+    const piece = { uid: 1, id: 'a' };
+    const ctx = fakePrep(prepPlayer({ board: [] }), chess);
+    h.onSold(ctx, { piece, gain: 3 });
+    assert.equal(ctx.log.length, 2);
+    assert.deepEqual(ctx.log.map((x) => x[2]), ['pool', 'pool']);
+  }));

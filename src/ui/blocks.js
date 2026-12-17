@@ -11,7 +11,7 @@ import htm from 'htm';
 import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, VALUE_PER, CATEGORIES, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX, GRANT } from './core/rules/vocab.js';
 import { normalizeRules, normalizeValue, defaults, ruleText, triggerText, condText, actionText, checkRule, RULE_LIMITS, newRuleId, isLoose, LOOSE } from './core/rules/ir.js';
 import { FromText } from './fromText.js';
-import { rareChance } from './core/rules/pools.js';
+import { poolOdds } from './core/rules/pools.js';
 import * as E from './core/rules/edit.js';
 
 const html = htm.bind(h);
@@ -761,7 +761,9 @@ export function BlockEditor(props) {
   };
   const parseCtx = {
     attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items), chessByName: byName(props.chess),
-    rareChance: (q) => rareChance(props.pools, q),
+    poolOdds: (q) => poolOdds(props.pools, q),
+    // 进阶装备的名字以“进阶”开头，不算“特殊X”
+    itemsEndingWith: (x) => (props.items ?? []).filter((i) => !String(i.name).startsWith('进阶') && i.name !== x && String(i.name).endsWith(x)).map((i) => i.id),
     tierOf: (n) => (thresholds.indexOf(n) >= 0 ? thresholds.indexOf(n) + 1 : null),
   };
   const aiInput = {

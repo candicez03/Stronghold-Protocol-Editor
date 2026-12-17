@@ -35,7 +35,7 @@ export const BATTLE_ACTIONS = {
     } else return;
     const cap = k.value(a.max, ctx);
     // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）、选了“每次触发叠加一层”的也叠加
-    const stack = a.stack === 'yes' || STACKING.indexOf(rule.when.t) >= 0 || cap > 0;
+    const stack = a.stack === 'yes' || (a.stack !== 'no' && (STACKING.indexOf(rule.when.t) >= 0 || cap > 0));
     const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
     const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
     const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;
@@ -115,7 +115,14 @@ export const BATTLE_ACTIONS = {
   },
   heal(a, ctx, k) {
     const v = k.value(a.value, ctx);
-    for (const u of k.actTargets(a, ctx)) k.battle.heal({ source: ctx.subject || u, target: u, amount: u.maxHp * v });
+    const times = Math.max(1, a.times | 0);
+    for (const u of k.actTargets(a, ctx)) {
+      const source = ctx.subject || u;
+      const once = () => k.battle.heal({ source, target: u, amount: u.maxHp * v });
+      once();
+      // 之后每秒一次（与官方的“回复数次”相同），对象离场后不再回复
+      for (let i = 1; i < times && k.battle.after; i++) k.battle.after(i, () => { if (k.alive(u)) once(); });
+    }
   },
   sp(a, ctx, k) {
     const v = k.value(a.value, ctx);
@@ -210,6 +217,81 @@ export const BATTLE_ACTIONS = {
   // 只在“本干员被击倒时”有效：与原版的 switchcharinhand / switchhand_triggergar 相同，整备区中同时属于这些盟约的干员从最右侧（idx 最大）
   // 开始，第一名能站在倒下的格子上的，免费在这一格上场；倒下的干员随之离场。选了同时加层数时，本干员和被召唤的干员各自已激活的盟约
   // 加层数（没有可召唤的干员时本干员照样加），上限按干员和盟约分别计算
+  // 与原版的 eprecoverspeed 相同：每帧把敌人身上元素爆发后的冷却（erosionBurst 等）多减去 dt × 比例
+  burstRecover(a, ctx, k) {
+    const LOCK = { erosion: 'erosionBurst', burn: 'burnBurst', neural: 'neuralBurst', apoptosis: 'apoptosisBurst' };
+    const done = 'burst:' + ctx.rule.id;
+    const lock = LOCK[a.element];
+    if (!lock || k.state.used[done] || !k.battle.on) return;
+    k.state.used[done] = 1;
+    k.battle.on('tick', (d) => {
+      const dt = d && d.dt;
+      if (!(dt > 0)) return;
+      const rate = Number(k.value(a.value, ctx)) || 0;
+      if (rate <= 0) return;
+      for (const e of k.battle.enemies) {
+        const b = e && e.alive && e.findBuff ? e.findBuff(lock) : null;
+        if (b && Number.isFinite(b.timeLeft)) b.timeLeft -= dt * rate;
+      }
+    });
+  },
+  // 与原版的 minus_respawn 相同：倒下的干员（有 respawnAt）立即缩短；在场上的记在 mem.respawnCut，整备区中还没上场的记在
+  // battle._benchCuts，下次被击倒时缩短。被击倒时的处理与原版共用一个开关 _garRespawnHook，只装一次。
+  respawnCut(a, ctx, k) {
+    const battle = k.battle;
+    const v = Number(k.value(a.value, ctx)) || 0;
+    const hosts = k.anchors(ctx);
+    const host = hosts.find((o) => ctx.subject && k.inRange(o, ctx.subject)) || hosts[0];
+    if (v <= 0 || !host) return;
+    const cut = { ratio: false, value: v };
+    const apply = (u, c) => {
+      if (!u || !Number.isFinite(u.respawnAt)) return;
+      u.respawnAt = c.ratio ? battle.time + Math.max(0, u.respawnAt - battle.time) * c.value : Math.max(battle.time, u.respawnAt - c.value);
+    };
+    const pend = (u) => {
+      const mem = u.mem || (u.mem = {});
+      (mem.respawnCut || (mem.respawnCut = [])).push(cut);
+    };
+    const onField = (u) => !!u && u.alive && u.deployed;
+    if (!battle._garRespawnHook && battle.on) {
+      battle._garRespawnHook = true;
+      battle.on('death', (d) => {
+        const u = d && d.unit;
+        if (!u || u.side !== 'ally' || u.kind !== 'op') return;
+        const cuts = u.mem && u.mem.respawnCut;
+        if (Array.isArray(cuts)) {
+          for (const c of cuts) apply(u, c);
+          u.mem.respawnCut = [];
+        }
+        const queued = battle._benchCuts && battle._benchCuts[u.uid];
+        if (Array.isArray(queued)) {
+          for (const c of queued) apply(u, c);
+          delete battle._benchCuts[u.uid];
+        }
+      });
+    }
+    if (a.scope !== 'bench') {
+      for (const t of battle.allyUnits) {
+        if (t.kind !== 'op' || t.ownerId !== host.ownerId || t === host || !k.inRange(host, t)) continue;
+        if (onField(t)) pend(t);
+        else apply(t, cut);
+      }
+    }
+    if (a.scope !== 'range') {
+      const ps = battle.getPlayer && battle.getPlayer(host.ownerId);
+      const bench = (ps && ps.input && Array.isArray(ps.input.bench) && ps.input.bench) || [];
+      for (const e of bench) {
+        if (!e || e.uid == null) continue;
+        const u = battle.allyUnits.find((x) => x.uid === e.uid);
+        if (u && !onField(u)) apply(u, cut);
+        else if (u) pend(u);
+        else {
+          const q = battle._benchCuts || (battle._benchCuts = {});
+          (q[e.uid] || (q[e.uid] = [])).push(cut);
+        }
+      }
+    }
+  },
   benchSummon(a, ctx, k) {
     const battle = k.battle;
     const fell = ctx.subject;

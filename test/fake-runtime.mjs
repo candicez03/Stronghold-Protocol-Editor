@@ -102,6 +102,9 @@ export function fakeBattle({ players, units = [], enemies = [], rng = () => 0, c
     every(sec, fn) {
       timers.push({ sec, next: b.time + sec, fn });
     },
+    after(sec, fn) {
+      timers.push({ sec: Infinity, next: b.time + sec, fn });
+    },
     rng,
     aliveEnemies: () => enemies.filter((e) => e.alive && !e.hidden),
     enemiesInRadius: () => enemies.filter((e) => e.alive),
@@ -192,7 +195,7 @@ export function fakePrep(state = {}, chess = {}) {
     },
     grantItem: (id) => log.push(['item', id]),
     rollItem: (o) => (o.tier != null ? `item=${o.tier}` : `item@${o.maxTier}`),
-    grantChess: (id) => log.push(['chess', id]),
+    grantChess: (id, o) => log.push(o && o.requirePool ? ['chess', id, 'pool'] : ['chess', id]),
     rollChess: (o) => (o.filter && !o.filter(`${o.bond ?? ''}_a`) ? null : `chess:${o.bond ?? ''}:${o.maxTier ?? ''}:${o.tier ?? ''}`),
     grantFreeRefresh: (n) => log.push(['freeRefresh', n]),
     addDeployCap: (n) => log.push(['deployCap', n]),

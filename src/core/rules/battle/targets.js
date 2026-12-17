@@ -7,6 +7,7 @@
 //                       作为动作中的“触发者”，e 作为目标；返回 null 表示不触发（e 不是这个对象能选的一方时也返回 null）。
 //                       没有 anchor 时用 match 判断：敌人 e 的触发者为引起事件的我方单位
 //   没有 match 和 anchor 的对象不能作为触发者（vocab.js 的 WHO.subject 与此一致，由测试检查）
+//   start(ps, k) → 战斗开始时对每名玩家调用一次（规则用到这个对象时），记下开战时的情况（k.state.who）
 // BATTLE_PER：数值“每有…”的数量（vocab.js 的 VALUE_PER），count(ctx, k) → 数量
 //
 // k 为内核提供的接口（runtimeBattle.js），ctx 为 { ps, owner, rule, subject, target?, source?, skill? }。
@@ -137,6 +138,46 @@ export const BATTLE_WHO = {
     },
     match(u, ctx, k) {
       return k.mine(u, ctx) && u.kind === 'op' && k.anchors(ctx).some((o) => o !== u && k.inRange(o, u));
+    },
+  },
+  // 开战时本方棋盘最靠右的一列（镜像的一方 ps.mirror 为最靠左），按所有单位（包括召唤物）的位置找，只记其中的干员
+  rightCol: {
+    start(ps, k) {
+      const units = k.battle.allyUnits.filter((u) => u.ownerId === ps.playerId && k.alive(u));
+      const col = (u) => (ps.mirror ? -u.tileC : u.tileC);
+      let front = -Infinity;
+      for (const u of units) front = Math.max(front, col(u));
+      k.state.who['rightCol:' + ps.playerId] = units.filter((u) => u.kind === 'op' && col(u) === front);
+    },
+    pick(ctx, k) {
+      return (k.state.who['rightCol:' + ctx.ps.playerId] || []).filter(k.alive);
+    },
+    match(u, ctx, k) {
+      return k.mine(u, ctx) && (k.state.who['rightCol:' + ctx.ps.playerId] || []).indexOf(u) >= 0;
+    },
+  },
+  // 场上有同名干员的干员：同一名干员的普通和精锐状态算同名
+  sameName: {
+    pick(ctx, k) {
+      const ops = k.ownOps(ctx.ps);
+      const n = {};
+      for (const u of ops) n[k.charOf(u)] = (n[k.charOf(u)] || 0) + 1;
+      return ops.filter((u) => k.charOf(u) && n[k.charOf(u)] >= 2);
+    },
+  },
+  // 触发者周围4格中随机1名技能不是被动的干员
+  around4One: {
+    pick(ctx, k) {
+      return k.relative(ctx, (s) => {
+        const list = k.ownOps(ctx.ps).filter((u) => u !== s && k.tileDist(u, s, 4) === 1 && u.skill && !u.skill.noSkill && u.skill.kind !== 'passive');
+        if (!list.length) return [];
+        return [k.battle.rng.pick ? k.battle.rng.pick(list) : list[Math.floor(k.battle.rng() * list.length)]];
+      });
+    },
+  },
+  units: {
+    pick(ctx, k) {
+      return k.ownOps(ctx.ps).concat(k.ownTokens(ctx.ps));
     },
   },
   rowEnd: {

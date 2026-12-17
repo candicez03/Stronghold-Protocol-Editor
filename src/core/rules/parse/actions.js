@@ -15,10 +15,11 @@ const FLAT = { 攻击力: 'atkFlat', 生命值: 'hpFlat', 生命上限: 'hpFlat'
 const buff = (who, stat, value) => ({ t: 'buff', who, stat, value, dur: 'battle' });
 
 /** “攻击力+1%”“攻击力和生命值+2%”“攻击速度+0.5”“技力自然回复速度+0.15/秒”“再部署时间-1.5%” → 属性提升。build(m, who, value) */
+const STAT_NAME = '(?:攻击力|生命值|生命上限|防御力)';
 const STATS = [
   {
-    re: /^(攻击力|生命值|生命上限|防御力)(?:和(攻击力|生命值|生命上限|防御力))?\+(\d+(?:\.\d+)?)%$/,
-    build: (m, who, value) => [m[1], m[2]].filter(Boolean).map((k) => buff(who, STAT[k], value(Number(m[3]) / 100))),
+    re: new RegExp(`^(${STAT_NAME}(?:和${STAT_NAME})*)\\+(\\d+(?:\\.\\d+)?)%$`),
+    build: (m, who, value) => m[1].split('和').map((k) => buff(who, STAT[k], value(Number(m[2]) / 100))),
   },
   { re: /^基础(攻击力|生命值|生命上限)\+(\d+)$/, build: (m, who, value) => [buff(who, FLAT[m[1]], value(Number(m[2])))] },
   { re: /^(?:技力自然|自然技力)(?:恢复|回复)速度\+(\d+(?:\.\d+)?)\/秒$/, build: (m, who, value) => [buff(who, 'spRegen', value(Number(m[1])))] },
@@ -26,7 +27,7 @@ const STATS = [
   { re: /^受到的(?:物理和法术)?伤害-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'takenPct', value(-Number(m[1]) / 100))] },
   { re: /^技力消耗-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'spCostPct', value(-Number(m[1]) / 100))] },
   { re: /^造成的(?:物理和法术)?伤害变为弱点伤害$/, build: (m, who) => [{ t: 'weakness', who, dur: 'battle' }] },
-  { re: /^再部署时间-(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
+  { re: /^再部署时间(?:-|减少)(\d+(?:\.\d+)?)%$/, build: (m, who, value) => [buff(who, 'respawnPct', value(-Number(m[1]) / 100))] },
 ];
 
 /** 属性提升：无法识别时返回 null。 */
@@ -39,15 +40,22 @@ function statSteps(s, who, value) {
 }
 
 const plain = (n) => ({ n });
+/** 属性的数值：句首有“每有…”或“受层数影响”时随之变化，否则为固定的数。 */
+const statValue = ({ value }) => {
+  const v = value(1);
+  return v.per || v.layer ? value : plain;
+};
 
 /**
  * 属性提升的整段：“攻击速度+12（至多+300），持续8秒”“攻击力+5%，生命值+5%”。
- * 每项可以带“（至多+N）”（叠加的上限），句尾可以带“，持续N秒”；whoBond 为对象只算的盟约。无法识别时返回 null。
+ * 每项可以带“（至多+N）”（叠加的上限），句尾可以带“，持续N秒”“，持续至被击倒或战斗结束”；whoBond 为对象只算的盟约；
+ * mk(n) → 数值（默认为固定的数）。“攻击力、生命值+20%”是同一个数值的几项属性。无法识别时返回 null。
  */
-function statBody(s, who, whoBond = []) {
-  let body = s;
+function statBody(s, who, whoBond = [], mk = plain) {
+  let body = s.replace(new RegExp(`(${STAT_NAME})[、，](?=${STAT_NAME}(?:[、，和]${STAT_NAME})*\\+)`, 'g'), '$1和');
   let sec = null;
-  body = body.replace(/，持续至战斗结束$/, '');
+  let death = false;
+  body = body.replace(/，持续至战斗结束$/, '').replace(/，持续至(?:该干员)?被击倒或战斗结束$/, () => ((death = true), ''));
   const d = /，持续(\d+(?:\.\d+)?)秒$/.exec(body);
   if (d) {
     body = body.slice(0, d.index);
@@ -62,15 +70,20 @@ function statBody(s, who, whoBond = []) {
       part = part.slice(0, c.index);
       max = Number(c[1]) / (c[2] ? 100 : 1);
     }
-    const got = statSteps(part, who, plain);
+    const got = statSteps(part, who, mk);
     if (!got) return null;
-    for (const b of got) out.push({ ...b, ...(whoBond.length ? { whoBond } : {}), ...(max != null ? { max: { n: max } } : {}), ...(sec != null ? { dur: 'sec', sec: { n: sec } } : {}) });
+    for (const b of got) {
+      out.push({ ...b, ...(whoBond.length ? { whoBond } : {}), ...(max != null ? { max: { n: max } } : {}), ...(sec != null ? { dur: 'sec', sec: { n: sec } } : {}), ...(death ? { dur: 'death' } : {}) });
+    }
   }
   return out;
 }
 
-/** 属性提升的主体：“所有干员”“【X】干员”“携带装备的【X】干员”“高台干员”“精锐状态的干员”“【灵巧】干员及周围4格的干员”。 */
-const STAT_SUBJECT = /^(?:使)?(所有|全体)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?/;
+/**
+ * 属性提升的主体：“所有干员”“我方干员”“【X】干员”“携带装备的【X】干员”“高台干员”“精锐状态的干员”“【灵巧】干员及周围4格的干员”，
+ * 后面可以带“的”（“精锐干员的攻击力”）。
+ */
+const STAT_SUBJECT = /^(?:使)?(所有|全体|我方)?(携带装备的)?((?:【[^】]+】)*)(地面|高台|精锐状态的|精锐)?干员(?:及周围([48])格的干员)?的?/;
 const KIND_WHO = { 地面: 'ground', 高台: 'ranged' };
 /** 只有“每有…”的数值（加上句尾的上限）。 */
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
@@ -118,7 +131,8 @@ const ACTIONS = [
   },
   {
     re: STAT_SUBJECT,
-    build(m, { bonds }, s) {
+    build(m, env, s) {
+      const { bonds } = env;
       const rest = s.slice(m[0].length);
       const names = namesIn(m[3]);
       if (!rest || !(m[1] || m[2] || names.length || m[4])) return undefined;
@@ -126,17 +140,20 @@ const ACTIONS = [
       if (!ids) return null;
       const self = ids.length === 1 && ids[0] === 'this';
       // “本盟约干员及周围4格的干员”：以本盟约的各干员为准
-      if (m[5]) return self && !m[2] && !m[4] ? statBody(rest, m[5] === '4' ? 'selfAround4' : 'selfAround8') ?? undefined : undefined;
+      if (m[5]) return self && !m[2] && !m[4] ? statBody(rest, m[5] === '4' ? 'selfAround4' : 'selfAround8', [], statValue(env)) ?? undefined : undefined;
       const who = m[2] ? 'equipped' : m[4] ? KIND_WHO[m[4]] ?? 'elite' : self ? 'members' : 'allies';
-      return statBody(rest, who, who === 'members' ? [] : ids) ?? undefined;
+      return statBody(rest, who, who === 'members' ? [] : ids, statValue(env)) ?? undefined;
     },
   },
+  // 策略的写法：“场上剩余我方单位攻击力+20%”（包括召唤物）、“场上有同名干员的干员攻击力+30%”
+  { re: /^场上(?:剩余|所有)?我方单位(.+)$/, side: 'battle', build: (m, env) => statBody(m[1], 'units', [], statValue(env)) ?? undefined },
+  { re: /^场上有同名干员的干员(.+)$/, side: 'battle', build: (m, env) => statBody(m[1], 'sameName', [], statValue(env)) ?? undefined },
   {
     // 盟约中的写法：“所有成员”“本盟约干员”指本盟约的干员（“【本盟约名】干员”见上一行）
     re: /^(?:所有|全体)?(?:成员|盟约成员|本盟约干员)(.+)$/,
-    build: (m, { ctx }) => (ctx.attach === 'bond' || ctx.attach === 'addon' ? statBody(m[1], 'members') ?? undefined : undefined),
+    build: (m, env) => (env.ctx.attach === 'bond' || env.ctx.attach === 'addon' ? statBody(m[1], 'members', [], statValue(env)) ?? undefined : undefined),
   },
-  { re: /^/, build: (m, env, s) => statBody(s, 'self') ?? undefined },
+  { re: /^(?:自身)?(?:在本场战斗内的)?/, build: (m, env, s) => statBody(s.slice(m[0].length), 'self', [], statValue(env)) ?? undefined },
   { re: /^购买价格为(\d+)$/, build: (m) => [{ t: 'price', who: 'self', value: { n: Number(m[1]) }, set: 'set' }] },
   {
     // 盟约“首次到达N层”的：“所有【远见】干员购买价格永久-1资金”“调度中心内所有干员的购买价格永久减少1资金”（“额外”是相对上一行说的）
@@ -198,6 +215,13 @@ const ACTIONS = [
     },
   },
   { re: re(`^使目标陷入{N}秒${STATUS}$`), side: 'battle', build: (m) => [{ t: 'status', who: 'target', status: statusOf(m[2]), sec: { n: int(m[1]) } }] },
+  // “获得1层护盾（最多1层）”：每次获得时护盾层数改为这个数，括号里的上限要与之相同
+  {
+    re: re('^(?:自身)?获得{N}层护盾$'),
+    side: 'battle',
+    build: (m, { notes }) => (notes.most == null || notes.most === int(m[1]) ? [{ t: 'shield', who: 'self', value: { n: int(m[1]) } }] : null),
+  },
+  { re: re('^使?周围[4四]格随机(?:1|一)名干员(?:回复|获得){N}点(?:技力|sp)$'), side: 'battle', build: (m, { value }) => [{ t: 'sp', who: 'around4One', value: value(int(m[1])) }] },
   {
     re: re(`^(?:使)?${WHO_PHRASE}(?:回复|获得){N}点(?:技力|sp)$`),
     side: 'battle',

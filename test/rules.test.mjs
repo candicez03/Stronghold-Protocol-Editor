@@ -749,7 +749,7 @@ test('官方盟约说明的 {i}（受层数影响）读成随本盟约层数增�
   };
   const yan = ctx('炎', [[0, { base: 0.23, perStack: 0.009 }]]);
   const [atk] = one('【炎】干员攻击力+{0:0%}（受层数影响）', yan);
-  assert.deepEqual(atk.do, [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.23, layer: { add: 0.009, every: 1, bond: 'this' } }, dur: 'battle', max: { n: 0 } }]);
+  assert.deepEqual(atk.do, [{ t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0.23, layer: { add: 0.009, every: 1, bond: 'this' } }, dur: 'battle', max: { n: 0 }, stack: 'auto' }]);
   assert.equal(ruleText(atk, { thisBond: '炎' }), '本盟约干员攻击力+23%，【炎】每有1层再+0.9%');
   // 概率、叠加上限、持续秒数也可以随层数变化
   const [swift] = one('【炎】干员技能结束时有{0:0%}概率（受层数影响）立刻回复12点技力', ctx('炎', [[0, { base: 0.2, perStack: 0.0035 }]]));
@@ -775,8 +775,8 @@ test('官方盟约说明的 {i}（受层数影响）读成随本盟约层数增�
   // 主体：高台、精锐、所有【X】干员、自身和周围8格；受到的伤害、技力消耗
   const plain = ctx('炎', []);
   assert.deepEqual(one('高台干员攻击力+10%', plain)[0].do[0].who, 'ranged');
-  assert.deepEqual(one('<在场6名不同【炎】干员>精锐状态的干员技力消耗-30%', plain)[0].do[0], { t: 'buff', who: 'elite', stat: 'spCostPct', value: { n: -0.3 }, dur: 'battle', max: { n: 0 } });
-  assert.deepEqual(one('所有【谢拉格】干员攻击速度+12（至多+300），持续8秒', plain)[0].do[0], { t: 'buff', who: 'allies', stat: 'aspd', value: { n: 12 }, dur: 'sec', sec: { n: 8 }, max: { n: 300 }, whoBond: ['kj'] });
+  assert.deepEqual(one('<在场6名不同【炎】干员>精锐状态的干员技力消耗-30%', plain)[0].do[0], { t: 'buff', who: 'elite', stat: 'spCostPct', value: { n: -0.3 }, dur: 'battle', max: { n: 0 }, stack: 'auto' });
+  assert.deepEqual(one('所有【谢拉格】干员攻击速度+12（至多+300），持续8秒', plain)[0].do[0], { t: 'buff', who: 'allies', stat: 'aspd', value: { n: 12 }, dur: 'sec', sec: { n: 8 }, max: { n: 300 }, stack: 'auto', whoBond: ['kj'] });
   assert.equal(one('【炎】干员及周围8格的干员攻击速度+10', plain)[0].do[0].who, 'selfAround8');
   assert.deepEqual(one('所有干员受到的物理和法术伤害-20%', plain)[0].do[0].stat, 'takenPct');
   // 乌萨斯：属性和“击倒其他单位时”各成一条
@@ -1154,4 +1154,39 @@ test('触发其他干员特质的写法：场上一名有这种特质的干员�
   assert.equal(parseLine('<售出时>触发场上一名拥有“休整期结束时”的干员的特质', trait), null);
   const copy = { id: 'r1', when: { t: 'prepEnd' }, if: [], do: [{ t: 'triggerTrait', dir: 'front', kind: 'prepEnd', as: 'self' }] };
   assert.match(checkRule(copy, { attach: 'band' }).problems.join(), /只能用在干员特质里/);
+});
+
+test('策略的战斗写法：按已激活的盟约数分档、每次部署叠加、场上剩余单位直到被击倒、同名干员、每有N名精锐干员、最右边一列获得护盾、周围随机一名回复技力、标准模拟', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const band = { attach: 'band', bondByName: () => null };
+  const one = (l) => parseLine(l, band);
+  const tiers = one('【某策略】场上存在3、4或5种以上激活盟约时，所有干员攻击力、生命值分别+20/30/40%');
+  assert.deepEqual(tiers.map((r) => [r.if[0], r.do.map((b) => [b.who, b.stat, b.value.n])]), [
+    [{ t: 'activeBonds', cmp: 'only', n: 3 }, [['allies', 'atkPct', 0.2], ['allies', 'hpPct', 0.2]]],
+    [{ t: 'activeBonds', cmp: 'only', n: 4 }, [['allies', 'atkPct', 0.3], ['allies', 'hpPct', 0.3]]],
+    [{ t: 'activeBonds', cmp: 'least', n: 5 }, [['allies', 'atkPct', 0.4], ['allies', 'hpPct', 0.4]]],
+  ]);
+  const [rush] = one('被动效果：我方干员每次部署后都会使自身在本场战斗内的再部署时间-50%');
+  assert.deepEqual([rush.when, rush.do[0].who, rush.do[0].stat, rush.do[0].value, rush.do[0].stack], [{ t: 'deploy', who: 'allies' }, 'self', 'respawnPct', { n: -0.5 }, 'yes']);
+  assert.equal(ruleText(rush), '所有我方干员部署时，本干员再部署时间-50%（每次触发叠加一层）');
+  assert.deepEqual(one('【某策略】我方干员再部署时间减少50%')[0].do[0].stack, 'auto');
+  const [moth] = one('【某策略】我方干员被击倒时，场上剩余我方单位攻击力+20%（最大200%，持续至该干员被击倒或战斗结束）');
+  assert.deepEqual([moth.when.t, moth.do[0].who, moth.do[0].value, moth.do[0].max, moth.do[0].dur], ['death', 'units', { n: 0.2 }, { n: 2 }, 'death']);
+  const [same] = one('【某策略】若你的场上存在同名干员，这些干员攻击力+30%');
+  assert.deepEqual([same.when, same.do[0].who], [{ t: 'battleStart' }, 'sameName']);
+  const [elite] = one('【某策略】战斗开始时，场上每有一个精锐干员，精锐干员的攻击力，生命值+10%');
+  assert.deepEqual(elite.do.map((b) => [b.who, b.stat, b.value]), [
+    ['elite', 'atkPct', { n: 0, per: { add: 0.1, what: 'elite' } }],
+    ['elite', 'hpPct', { n: 0, per: { add: 0.1, what: 'elite' } }],
+  ]);
+  const [shield] = one('【某策略】战斗开始时，使最右边的所有我方单位获得效果：每次攻击时有25%的概率获得1层护盾（最多1层）');
+  assert.deepEqual([shield.when, shield.if, shield.do], [{ t: 'attack', who: 'rightCol' }, [{ t: 'chance', p: { n: 0.25 } }], [{ t: 'shield', who: 'self', value: { n: 1 } }]]);
+  // 护盾的上限与获得的层数不同、其他动作带“最多N层”时无法识别
+  assert.equal(one('【某策略】战斗开始时，使最右边的所有我方单位获得效果：每次攻击时有25%的概率获得1层护盾（最多2层）'), null);
+  assert.equal(one('【某策略】我方干员被击倒时，场上剩余我方单位攻击力+20%（最多1层）'), null);
+  const [sp] = one('【某策略】地面干员技能结束时使周围四格随机1名干员获得3点技力');
+  assert.deepEqual([sp.when, sp.do], [{ t: 'skillEnd', who: 'ground' }, [{ t: 'sp', who: 'around4One', value: { n: 3 } }]]);
+  const [funny] = one('在<标准模拟>中所有干员攻击力、防御力、生命值+30%');
+  assert.deepEqual([funny.if, funny.do.map((b) => b.stat)], [[{ t: 'difficulty', level: 'FUNNY' }], ['atkPct', 'defPct', 'hpPct']]);
+  assert.equal(ruleText(funny).startsWith('当前为标准模拟时，'), true);
 });

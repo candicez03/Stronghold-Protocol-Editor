@@ -107,10 +107,11 @@ export const BATTLE_TRIGGERS = {
       return { subject: d.unit, extra: { skill: d.skill } };
     },
   },
+  // 被击倒而结束的不算（与原版的“技能结束时”相同）
   skillEnd: {
     event: 'skillEnd',
     pick(d) {
-      return { subject: d.unit, extra: { skill: d.skill } };
+      return d.reason === 'death' ? null : { subject: d.unit, extra: { skill: d.skill } };
     },
   },
   ammoUsed: {

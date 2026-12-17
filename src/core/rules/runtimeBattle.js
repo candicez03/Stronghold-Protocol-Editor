@@ -30,9 +30,9 @@ export function installRules(battle, RULES, hooks) {
   const H = BATTLE_HANDLERS;
   /**
    * 处理器共用的状态：次数、冷却、每 N 次的计数、第一次、加层数的上限、生命低于、随技能结束或被击倒移除的增益，
-   * 正在造成伤害（dealing，这期间造成伤害、受到伤害不触发）
+   * 正在造成伤害（dealing，这期间造成伤害、受到伤害不触发），开战时记下的对象（who，见 BATTLE_WHO 的 start）
    */
-  const state = { used: {}, counts: {}, cooldown: {}, tally: {}, firsts: {}, hpFired: {}, timed: [], dealing: 0 };
+  const state = { used: {}, counts: {}, cooldown: {}, tally: {}, firsts: {}, hpFired: {}, timed: [], dealing: 0, who: {} };
 
   function tierOf(ps, bond) {
     const b = ps && ps.bonds && ps.bonds[bond];
@@ -316,8 +316,14 @@ export function installRules(battle, RULES, hooks) {
   const by = {};
   for (const r of rules) (by[r.when.t] || (by[r.when.t] = [])).push(r);
   const used = Object.keys(H.trig).filter((t) => by[t]);
+  // 规则用到的对象中，需要在开战时记下情况的（BATTLE_WHO 的 start）
+  const whoUsed = {};
+  for (const r of rules) {
+    for (const x of [r.when, r.act, r.grant].concat(r.if)) if (x && x.who && H.who[x.who] && H.who[x.who].start) whoUsed[x.who] = true;
+  }
   battle.on('battleStart', () => {
     for (const ps of battle.players) {
+      for (const w of Object.keys(whoUsed)) H.who[w].start(ps, k);
       for (const t of used) if (H.trig[t].start) for (const rule of by[t]) H.trig[t].start(rule, ps, k);
     }
   }, { once: true });

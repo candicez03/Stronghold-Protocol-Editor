@@ -21,8 +21,8 @@ export const BATTLE_ACTIONS = {
       return;
     } else return;
     const cap = k.value(a.max, ctx);
-    // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）也叠加
-    const stack = STACKING.indexOf(rule.when.t) >= 0 || cap > 0;
+    // 写了叠加上限的（“每次有干员部署时攻击力+20%（至多+50%）”）、选了“每次触发叠加一层”的也叠加
+    const stack = a.stack === 'yes' || STACKING.indexOf(rule.when.t) >= 0 || cap > 0;
     const maxStacks = cap > 0 && v > 0 ? Math.max(1, Math.floor(cap / v + 1e-9)) : 0;
     const key = 'sp-editor:r:' + rule.id + (a.dur === 'skill' && subject ? ':' + subject.id : '');
     const duration = a.dur === 'sec' ? k.value(a.sec, ctx) : Infinity;

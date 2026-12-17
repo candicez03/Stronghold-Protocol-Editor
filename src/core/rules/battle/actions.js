@@ -4,8 +4,8 @@
 
 export const BATTLE_ACTIONS = {
   buff(a, ctx, k) {
-    const BUFF_MODS = { atkPct: 'atkPct', hpPct: 'hpPct', defPct: 'defPct', atkFlat: 'atkFlat', hpFlat: 'hpFlat', resFlat: 'resFlat', aspd: 'aspd', spRegen: 'spRecoveryFlat', blockCnt: 'blockCnt' };
-    const MUL_MODS = { spCostPct: 'spCostMul', respawnPct: 'redeployMul', dmgPct: 'dmgDealtMul', takenPct: 'dmgTakenMul', moveSpeedPct: 'moveMul' };
+    const BUFF_MODS = { atkPct: 'atkPct', hpPct: 'hpPct', defPct: 'defPct', atkFlat: 'atkFlat', hpFlat: 'hpFlat', resFlat: 'resFlat', aspd: 'aspd', spRegen: 'spRecoveryFlat', hpRegen: 'hpRegen', blockCnt: 'blockCnt' };
+    const MUL_MODS = { spCostPct: 'spCostMul', respawnPct: 'redeployMul', costPct: 'costMul', dmgPct: 'dmgDealtMul', takenPct: 'dmgTakenMul', moveSpeedPct: 'moveMul' };
     // 由事件反复触发的增益逐层叠加，其他的替换
     const STACKING = ['attack', 'hitDealt', 'hitTaken', 'kill', 'ammoUsed', 'every', 'death', 'skillStart'];
     const { rule, subject } = ctx;

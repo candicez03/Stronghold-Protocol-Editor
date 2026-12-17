@@ -1197,3 +1197,14 @@ test('备战解释器：场上每个等阶随机1名干员各自所属的盟约�
     h.onPrepEnd(ctx, {});
     assert.deepEqual(ctx.log, [['layers', 'kj', 2, false], ['layers', 'yan', 2, false]]);
   }));
+
+test('战斗解释器：每秒回复的生命值、部署所需费用交给原版的 hpRegen、costMul', () =>
+  both(({ setup }) => {
+    const u = op();
+    const battle = setup(flatRules(BAND,
+      { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'hpRegen', value: { n: 50 } }] },
+      { when: { t: 'battleStart' }, do: [{ t: 'buff', who: 'allies', stat: 'costPct', value: { n: -0.5 } }] },
+    ), { units: [u] });
+    battle.emit('battleStart');
+    assert.deepEqual(calls(battle.log, 'buff').map((x) => x[2]), [{ hpRegen: 50 }, { costMul: 0.5 }]);
+  }));

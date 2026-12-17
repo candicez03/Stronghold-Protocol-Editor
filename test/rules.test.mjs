@@ -1207,3 +1207,16 @@ test('策略中特殊装备本身的说明不是效果；获得装备后附带�
   const [care2] = parseLine('被动效果：战斗开始时，使场上每个不同等阶的1个随机我方干员所属的已激活盟约层数+1', band);
   assert.deepEqual([care2.when, care2.do[0].needActive], [{ t: 'prepEnd' }, 'yes']);
 });
+
+test('每秒回复生命：随层数增长，与技力自然回复速度写在一起', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'trait', bondByName: (n) => (n === '阿戈尔' ? 'egir' : null) };
+  const [r] = parseLine('【阿戈尔】每叠加10层，本干员每秒回复50生命，自然技力回复速度+0.15/秒', ctx);
+  assert.deepEqual(r.do.map((b) => [b.stat, b.value.layer.add, b.value.layer.every]), [['hpRegen', 50, 10], ['spRegen', 0.15, 10]]);
+});
+
+test('部署所需费用：“所有干员的部署费用-50%”', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const [r] = parseLine('所有干员的部署费用-50%', { attach: 'bond', bondByName: () => null });
+  assert.deepEqual([r.when, r.do[0].who, r.do[0].stat, r.do[0].value], [{ t: 'always' }, 'allies', 'costPct', { n: -0.5 }]);
+});

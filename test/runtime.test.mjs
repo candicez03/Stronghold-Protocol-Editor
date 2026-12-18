@@ -1501,3 +1501,27 @@ test('战斗解释器：伤害分摊（其他干员受到的伤害按比例由�
     assert.deepEqual(hits, [[m1.id, foe.id, 850, 'arts', true], [m2.id, foe.id, 850, 'arts', true], [m1.id, foe.id, 850, 'arts', true]]);
     assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2], x[3]]), [[foe.id, 'fragile', 5, 0.4], [foe.id, 'fragile', 5, 0.4], [foe.id, 'fragile', 5, 0.4]]);
   }));
+
+test('战斗解释器：每次造成伤害时额外造成随机元素损伤（附加伤害不触发），所有元素的爆发冷却每0.5秒缩短', () =>
+  both(({ setup }) => {
+    const m = op({ bonds: ['yan'], atk: 200 }), other = op({ bonds: ['kj'] });
+    const foe = enemy();
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'battleStart' }, do: [{ t: 'elementRider', who: 'members', value: { n: 0.06 }, element: 'random' }] },
+      { when: { t: 'always' }, do: [{ t: 'burstRecover', element: 'all', value: { n: 0.4 } }] },
+    );
+    const battle = setup(rules, { units: [m, other], enemies: [foe], rng: () => 0.45 });
+    battle.emit('battleStart');
+    battle.emit('battleStart');
+    const dmg = (source, o = {}) => battle.emit('damaged', { source, target: foe, amount: 10, type: 'phys', dmg: { tags: [], ...o } });
+    dmg(m);
+    dmg(other);
+    dmg(m, { type: 'element' });
+    dmg(m, { attackType: 'ADDITION' });
+    dmg(m, { tags: ['dot'] });
+    dmg(m, { tags: ['hpLoss'] });
+    assert.deepEqual(calls(battle.log, 'element').map((x) => [x[0], x[1], x[2]]), [[foe.id, 'burn', 12]], 'rng 0.45 → 第3种（灼燃），200×6%');
+    foe.buffs = [{ key: 'burnBurst', flags: { burstLock: true }, timeLeft: 10 }, { key: 'x', timeLeft: 10 }];
+    battle.tick(1);
+    assert.deepEqual(foe.buffs.map((b) => Math.round(b.timeLeft * 100) / 100), [9.6, 10], '1秒内两次，每次 0.5×40%');
+  }));

@@ -225,6 +225,20 @@ export const BATTLE_ACTIONS = {
   burstRecover(a, ctx, k) {
     const LOCK = { erosion: 'erosionBurst', burn: 'burnBurst', neural: 'neuralBurst', apoptosis: 'apoptosisBurst' };
     const done = 'burst:' + ctx.rule.id;
+    if (a.element === 'all') {
+      // 与原版【炎】的 EP_BREAK_RECOVER_SPEED 相同：每 0.5 秒，所有元素爆发后的冷却按当时的比例缩短
+      if (k.state.used[done] || !k.battle.every) return;
+      k.state.used[done] = 1;
+      k.battle.every(0.5, () => {
+        const rate = Number(k.value(a.value, ctx)) || 0;
+        if (!(rate > 0)) return;
+        for (const e of k.battle.enemies) {
+          if (!e || !e.alive || !e.buffs) continue;
+          for (const b of e.buffs) if (b.flags && b.flags.burstLock && Number.isFinite(b.timeLeft)) b.timeLeft -= 0.5 * rate;
+        }
+      });
+      return;
+    }
     const lock = LOCK[a.element];
     if (!lock || k.state.used[done] || !k.battle.on) return;
     k.state.used[done] = 1;
@@ -237,6 +251,34 @@ export const BATTLE_ACTIONS = {
         const b = e && e.alive && e.findBuff ? e.findBuff(lock) : null;
         if (b && Number.isFinite(b.timeLeft)) b.timeLeft -= dt * rate;
       }
+    });
+  },
+  // 与原版【炎】的随机元素损伤相同：这些干员每次对活着的敌人造成伤害后（元素损伤、生命流失、附加伤害、持续伤害除外），
+  // 按当时的攻击力额外造成元素损伤。随机时在神经、侵蚀、灼燃、凋亡、狂躁中等概率选一种（原版没有狂躁，用坏死代替，与原版相同）
+  elementRider(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'rider:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on || !battle.dealElementDamage) return;
+    k.state.used[done] = 1;
+    const RANDOM = ['neural', 'erosion', 'burn', 'apoptosis', 'necrosis'];
+    const tag = 'sp-editor:rider:' + ctx.rule.id;
+    const all = Object.assign({}, ctx, { only: null });
+    const has = (dmg, x) => Array.isArray(dmg.tags) && dmg.tags.indexOf(x) >= 0;
+    battle.on('damaged', (c) => {
+      const u = c.source;
+      const t = c.target;
+      const dmg = c.dmg;
+      if (!u || !t || t.side !== 'enemy' || !t.alive || !dmg || has(dmg, tag)) return;
+      if (has(dmg, 'hpLoss') || dmg.type === 'element' || dmg.type === 'elemental') return;
+      const buffLike = (dmg.tags || []).some((x) => x === 'dot' || x === 'necrosis' || x === 'apoptosis');
+      const attackType = dmg.attackType || (dmg.isSplash ? 'SPLASH' : buffLike ? 'BUFF' : 'NORMAL');
+      if (attackType === 'ADDITION' || has(dmg, 'addition') || has(dmg, 'dot') || has(dmg, 'periodic')) return;
+      if (k.targetsOf(a, all).indexOf(u) < 0) return;
+      const scale = Number(k.value(a.value, ctx)) || 0;
+      if (!(scale > 0)) return;
+      const element = a.element && a.element !== 'random' ? a.element : RANDOM[Math.floor(battle.rng() * RANDOM.length)] || 'burn';
+      const atk = Number(u.s && u.s.atk != null ? u.s.atk : u.atk) || 0;
+      battle.dealElementDamage({ source: u, target: t, amount: scale * atk, element, tags: [tag] });
     });
   },
   // 与原版【坚守】的伤害分摊相同：本方其他干员受到的伤害（结算后）中按比例转给场上的这些干员，平均分，作为无来源的真实伤害。

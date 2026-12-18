@@ -291,6 +291,17 @@ const ACTIONS = [
     side: 'battle',
     build: (m, { value }) => [{ t: 'burstRecover', element: { 侵蚀: 'erosion', 灼燃: 'burn', 神经: 'neural', 凋亡: 'apoptosis' }[m[1]], value: value(Number(m[2]) / 100) }],
   },
+  // 【炎】：“全场敌人元素损伤恢复速度增加40%”（原版的 EP_BREAK_RECOVER_SPEED：爆发后的冷却）
+  { re: /^全场敌人元素损伤恢复速度增加(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { value }) => [{ t: 'burstRecover', element: 'all', value: value(Number(m[1]) / 100) }] },
+  {
+    // 【炎】：“【炎】干员每次攻击时造成攻击力6%的随机元素损伤”：战斗开始时生效
+    re: /^(【[^】]+】)干员每次攻击时造成攻击力(\d+(?:\.\d+)?)%的随机元素损伤$/,
+    side: 'battle',
+    build(m, { when, bond, value }) {
+      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+      return w ? [{ t: 'elementRider', ...w, value: value(Number(m[2]) / 100), element: 'random' }] : undefined;
+    },
+  },
   {
     // “每次造成伤害时使目标移动速度-1%，持续3秒”：与原版相同，同一效果再次触发时替换（重新计时），不叠加
     re: /^使目标(.+，持续\d+(?:\.\d+)?秒)$/,

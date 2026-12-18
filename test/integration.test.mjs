@@ -616,6 +616,7 @@ test('积木的伤害分摊、反伤和按携带的装备提升攻击力，在�
     rules: [
       { id: 'share', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'shareDamage', who: 'members', p: { n: 0.4 } }] },
       { id: 'thorns', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'thorns', who: 'members', value: { n: 50 }, dmg: 'arts', cd: { n: 0.2 }, fragile: { n: 0.4 }, fragileSec: { n: 5 } }] },
+      { id: 'rider', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'elementRider', who: 'members', value: { n: 0.06 }, element: 'burn' }] },
       { id: 'items', tier: 1, when: { t: 'always' }, do: [
         { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'items', add: 0.5 } }, dur: 'battle' },
         { t: 'buff', who: 'members', stat: 'atkPct', value: { n: 0, per: { what: 'advItems', add: 0.3 } }, dur: 'battle' },
@@ -668,6 +669,11 @@ test('伤害分摊、反伤、按携带的装备提升', async () => {
   h.run(0.3);
   h.b.dealDamage({ source: foe, target: mem, amount: 10, type: 'true' });
   assert.equal(fragile, 2, '冷却结束后再次反伤');
+  const burns = [];
+  h.b.on('damaged', (c) => { if (c.type === 'element' && c.source === mem) burns.push(c.dmg && c.dmg.element); });
+  h.b.dealDamage({ source: mem, target: foe, amount: 10, type: 'phys' });
+  h.b.dealDamage({ source: out, target: foe, amount: 10, type: 'phys' });
+  assert.equal(burns.length, 1, '本盟约干员造成伤害后额外造成元素损伤，其他干员不触发：' + JSON.stringify(burns));
 });
 `,
   });

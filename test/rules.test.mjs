@@ -1386,3 +1386,11 @@ test('官方盟约：【坚守】的伤害分摊和反伤', async () => {
   assert.deepEqual([th.who, th.value.n, th.dmg, th.cd.n, th.fragile.n, th.fragileSec.n], ['members', 850, 'arts', 0.2, 0.4, 5]);
   assert.equal(parseLine('场上非【坚守】干员受到伤害时，所受伤害的40%由【坚守】干员平均承担', { attach: 'bond', bondByName: () => null }), null, '找不到盟约时读不出');
 });
+
+test('官方盟约：【炎】每次攻击时造成随机元素损伤、全场敌人元素损伤恢复速度增加', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '炎' ? 'this' : null), thisBond: '炎', tierOf: (n) => (n === 6 ? 2 : null) };
+  const [rider, rec] = parseLine('<在场6名不同的【炎】干员>战斗开始时，【炎】干员每次攻击时造成攻击力6%的随机元素损伤；全场敌人元素损伤恢复速度增加40%', addon);
+  assert.deepEqual([rider.tier, rider.when, rider.do[0]], [2, { t: 'battleStart' }, { t: 'elementRider', who: 'members', value: { n: 0.06 }, element: 'random' }]);
+  assert.deepEqual([rec.tier, rec.do[0].t, rec.do[0].element, rec.do[0].value.n], [2, 'burstRecover', 'all', 0.4]);
+});

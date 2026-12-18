@@ -424,10 +424,19 @@ export const ACTIONS = Object.freeze({
   },
   burstRecover: {
     cat: 'fight', side: 'battle', run: ['script'], text: '使场上所有敌人{element}损伤冷却恢复速度{value}',
-    hint: '元素损伤爆发后的冷却时间按这个比例更快结束（与官方相同）。数值随层数变化时按当时的层数；同一条效果只生效一次',
+    hint: '元素损伤爆发后的冷却时间按这个比例更快结束（与官方相同）。数值随层数变化时按当时的层数；同一条效果只生效一次。所有元素：每0.5秒按当时的比例缩短（与官方【炎】相同）',
     params: {
-      element: { type: 'enum', options: { erosion: '侵蚀', burn: '灼燃', neural: '神经', apoptosis: '凋亡' }, def: 'erosion' },
+      element: { type: 'enum', options: { erosion: '侵蚀', burn: '灼燃', neural: '神经', apoptosis: '凋亡', all: '所有元素' }, def: 'erosion' },
       value: { type: 'value', def: 0.01, pct: true, signed: true },
+    },
+  },
+  elementRider: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}每次对敌人造成伤害时，额外造成{value}攻击力的{element}损伤',
+    hint: '接在“战斗开始时”后面，整场战斗有效。与官方【炎】相同：元素损伤、生命流失、附加伤害和持续伤害不触发',
+    params: {
+      who: { type: 'who', def: 'members' },
+      value: { type: 'value', pct: true, def: 0.06, hint: '攻击力的倍数' },
+      element: { type: 'enum', options: { random: '随机元素（神经、侵蚀、灼燃、凋亡、狂躁）', burn: '灼燃', erosion: '侵蚀', neural: '神经', apoptosis: '凋亡' }, def: 'random' },
     },
   },
   shareDamage: {

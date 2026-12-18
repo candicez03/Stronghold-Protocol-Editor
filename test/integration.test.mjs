@@ -687,6 +687,72 @@ test('伤害分摊、反伤、按携带的装备提升', async () => {
   }
 });
 
+test('积木的攻击范围内回复和庇护、随机异常状态和每秒伤害，在原版的战斗引擎里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const [member, outsider] = Object.values(chess).filter((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  let p = newProject({ id: 'it13', name: '范围', pluginId: 'sp-editor-aura', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '范围测试', thresholds: [1], members: [member.charId],
+    rules: [
+      { id: 'regen', tier: 1, when: { t: 'always' }, do: [{ t: 'rangeRegen', who: 'members', value: { n: 0.16 }, ep: { n: 0.08 } }] },
+      { id: 'shelter', tier: 1, when: { t: 'always' }, do: [{ t: 'rangeShelter', who: 'members', value: { n: 0.15 } }] },
+      { id: 'abn', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'randomStatus', who: 'members', p: { n: 1 }, sec: { n: 3 } }] },
+      { id: 'burst', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'abnormalBurst', who: 'members', n: 2, value: { n: 30 } }] },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const bondId = 'bond_x_sp_editor_aura_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  const M = JSON.stringify(member.chessId);
+  const O = JSON.stringify(outsider.chessId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+// 这个文件只在插件测试（tools/plugin.mjs test）时存在，测完连同插件一起删掉
+test('攻击范围内回复和庇护、随机异常状态和每秒伤害', async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5 }, { chessId: ${O}, row: 11, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: true, tier: 1, layers: 0 } }, enemies: [{ key: 'enemy_1007_slime', time: 0 }], autoFinish: false });
+  h.run(0.1);
+  const mem = h.unit(${M});
+  const out = h.unit(${O});
+  const foe = h.enemies()[0];
+  assert.ok(mem && out && foe);
+  // 把另一名干员放进本盟约干员的攻击范围（原版的格子编号：行 × 21 + 列）
+  mem.rangeKeySet = new Set([...(mem.rangeKeySet || []), out.tileR * 21 + out.tileC]);
+  h.run(1.1);
+  const regen = out.buffs.filter((x) => String(x.key).startsWith('sp-editor:regen:'));
+  assert.equal(regen.length, 1, JSON.stringify(out.buffs.map((x) => x.key)));
+  assert.ok(Math.abs(regen[0].mods.hpRegen - 0.16 * mem.s.atk) < 0.01, '生命回复速度 = 攻击力 × 16%');
+  const shelter = out.buffs.find((x) => String(x.key).startsWith('sp-editor:shelter:'));
+  assert.ok(shelter && Math.abs(shelter.mods.dmgTakenMul - 0.85) < 1e-9, '庇护 15%');
+  const got = [];
+  h.b.on('statusApplied', ({ unit, target, status }) => { if ((unit || target) === foe) got.push(status); });
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.equal(got.length, 1, '造成伤害后随机附加一种异常状态：' + JSON.stringify(got));
+  assert.ok(['stun', 'fear', 'attract', 'cold', 'palsy', 'groundbind'].includes(got[0]));
+  h.b.applyStatus(foe, 'stun', { duration: 5 });
+  h.b.applyStatus(foe, 'cold', { duration: 5 });
+  const e0 = foe.hp;
+  h.run(1.05);
+  assert.ok(e0 - foe.hp >= 30 - 0.01, '两种以上异常状态时每秒受到真实伤害：' + (e0 - foe.hp));
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('官方策略加积木：选了这个策略才生效（战斗里法术抗性、每回合开始给某盟约加层），说明接上新效果，在原版里实际跑', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;

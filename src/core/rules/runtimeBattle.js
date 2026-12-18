@@ -90,6 +90,18 @@ export function installRules(battle, RULES, hooks) {
     const pos = d.position || (d.raw && d.raw.position) || '';
     return pos === 'RANGED' || pos === 'ALL';
   }
+  /**
+   * 不算“造成伤害”的伤害（与原版 bonds/regulation.js 的 rider 相同）：没有伤害信息、生命流失、元素损伤、附加伤害、持续伤害。
+   * 额外造成元素损伤、随机附加异常状态这类效果只在其他伤害之后触发。
+   */
+  function rider(dmg) {
+    if (!dmg) return true;
+    const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
+    if (tags.indexOf('hpLoss') >= 0 || dmg.type === 'element' || dmg.type === 'elemental') return true;
+    const buffLike = tags.some((x) => x === 'dot' || x === 'necrosis' || x === 'apoptosis');
+    const attackType = dmg.attackType || (dmg.isSplash ? 'SPLASH' : buffLike ? 'BUFF' : 'NORMAL');
+    return attackType === 'ADDITION' || tags.indexOf('addition') >= 0 || tags.indexOf('dot') >= 0 || tags.indexOf('periodic') >= 0;
+  }
   function isEquipped(u) {
     return Array.isArray(u.items) && u.items.length > 0;
   }
@@ -307,7 +319,7 @@ export function installRules(battle, RULES, hooks) {
   /** 处理器使用的接口 */
   const k = {
     battle, hooks: hooks || {}, state, edgeTiles,
-    H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, alive, mine, ownOps, ownTokens, ahead, hasStatus,
+    H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, rider, alive, mine, ownOps, ownTokens, ahead, hasStatus,
     tileDist, inRange, anchors,
     matches, matchesOf, targets, targetsOf, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
   };

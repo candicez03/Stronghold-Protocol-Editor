@@ -100,8 +100,9 @@ const KIND_WHO = { 地面: 'ground', 高台: 'ranged', 非精锐: 'nonElite' };
 /** 只有“每有…”的数值（加上句尾的上限）。 */
 const perValue = (per, notes) => ({ n: 0, per: { ...per, ...(per.every > 1 ? {} : { every: undefined }) }, ...(notes.max ? { max: notes.max } : {}) });
 
-/** “【坚守】干员”：本盟约为 members，其他盟约为按盟约筛选的所有干员。找不到盟约时为 null。 */
-const bondWho = (name, bond) => {
+/** “【坚守】干员”“本盟约干员”：本盟约为 members，其他盟约为按盟约筛选的所有干员。找不到盟约时为 null。 */
+const bondWho = (name, { bond, ctx }) => {
+  if (name === '本盟约') return ctx.attach === 'bond' || ctx.attach === 'addon' ? { who: 'members' } : null;
   const b = bond(name.slice(1, -1));
   if (!b) return null;
   return b === 'this' ? { who: 'members' } : { who: 'allies', whoBond: [b] };
@@ -113,16 +114,17 @@ const ACTIONS = [
     // 伤害分摊、反伤（见 clauses.js 的 REWRITES）：只在战斗开始时
     re: /^(【[^】]+】)干员平均承担其他干员所受伤害的(\d+)%$/,
     side: 'battle',
-    build(m, { when, bond }) {
-      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+    build(m, env) {
+      const w = env.when?.t === 'battleStart' ? bondWho(m[1], env) : null;
       return w ? [{ t: 'shareDamage', ...w, p: { n: Number(m[2]) / 100 } }] : undefined;
     },
   },
   {
     re: /^(【[^】]+】)干员受到伤害时使伤害来源受到(\d+(?:\.\d+)?)点(物理|法术|真实)伤害，每名干员每(\d+(?:\.\d+)?)秒至多1次(?:，并附加持续(\d+(?:\.\d+)?)秒的(\d+)%脆弱)?$/,
     side: 'battle',
-    build(m, { when, bond, value }) {
-      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+    build(m, env) {
+      const { value } = env;
+      const w = env.when?.t === 'battleStart' ? bondWho(m[1], env) : null;
       if (!w) return undefined;
       return [{
         t: 'thorns', ...w, value: value(Number(m[2])), dmg: DMG_NAME[m[3]], cd: { n: Number(m[4]) },
@@ -291,14 +293,50 @@ const ACTIONS = [
     side: 'battle',
     build: (m, { value }) => [{ t: 'burstRecover', element: { 侵蚀: 'erosion', 灼燃: 'burn', 神经: 'neural', 凋亡: 'apoptosis' }[m[1]], value: value(Number(m[2]) / 100) }],
   },
+  {
+    // 【聚合】：“【聚合】干员攻击范围内的我方单位每秒回复攻击力5%的生命值和攻击力3%的元素损伤”
+    re: /^(【[^】]+】)干员攻击范围内的我方单位每秒回复攻击力(\d+(?:\.\d+)?)%的生命值(?:和攻击力(\d+(?:\.\d+)?)%的元素损伤)?$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'rangeRegen', ...w, value: env.value(Number(m[2]) / 100), ep: m[3] ? env.value(Number(m[3]) / 100) : { n: 0 } }] : undefined;
+    },
+  },
+  {
+    // 【聚合】：“【聚合】干员攻击范围内的所有干员获得10%的庇护”
+    re: /^(【[^】]+】)干员攻击范围内的所有干员获得(\d+(?:\.\d+)?)%的庇护$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'rangeShelter', ...w, value: env.value(Number(m[2]) / 100) }] : undefined;
+    },
+  },
+  {
+    // 【叙拉古】第三期（见 clauses.js 的 REWRITES）
+    re: /^(【[^】]+】|本盟约)干员每次对敌人造成伤害时有(\d+)%概率使其随机获得一种异常状态，持续(\d+(?:\.\d+)?)秒$/,
+    side: 'battle',
+    build(m, env) {
+      const w = env.when?.t === 'battleStart' ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'randomStatus', ...w, p: { n: Number(m[2]) / 100 }, sec: env.value(Number(m[3])) }] : undefined;
+    },
+  },
+  {
+    re: /^敌人存在(\d+)种或以上异常状态时每秒对自身及周围的敌人造成(\d+(?:\.\d+)?)点真实伤害$/,
+    side: 'battle',
+    build(m, env) {
+      const w = env.when?.t === 'battleStart' ? bondWho('本盟约', env) : null;
+      return w ? [{ t: 'abnormalBurst', ...w, n: Number(m[1]), value: env.value(Number(m[2])) }] : undefined;
+    },
+  },
   // 【炎】：“全场敌人元素损伤恢复速度增加40%”（原版的 EP_BREAK_RECOVER_SPEED：爆发后的冷却）
   { re: /^全场敌人元素损伤恢复速度增加(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { value }) => [{ t: 'burstRecover', element: 'all', value: value(Number(m[1]) / 100) }] },
   {
     // 【炎】：“【炎】干员每次攻击时造成攻击力6%的随机元素损伤”：战斗开始时生效
     re: /^(【[^】]+】)干员每次攻击时造成攻击力(\d+(?:\.\d+)?)%的随机元素损伤$/,
     side: 'battle',
-    build(m, { when, bond, value }) {
-      const w = when?.t === 'battleStart' ? bondWho(m[1], bond) : null;
+    build(m, env) {
+      const { value } = env;
+      const w = env.when?.t === 'battleStart' ? bondWho(m[1], env) : null;
       return w ? [{ t: 'elementRider', ...w, value: value(Number(m[2]) / 100), element: 'random' }] : undefined;
     },
   },

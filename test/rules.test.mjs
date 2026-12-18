@@ -1394,3 +1394,16 @@ test('官方盟约：【炎】每次攻击时造成随机元素损伤、全场�
   assert.deepEqual([rider.tier, rider.when, rider.do[0]], [2, { t: 'battleStart' }, { t: 'elementRider', who: 'members', value: { n: 0.06 }, element: 'random' }]);
   assert.deepEqual([rec.tier, rec.do[0].t, rec.do[0].element, rec.do[0].value.n], [2, 'burstRecover', 'all', 0.4]);
 });
+
+test('官方盟约：【聚合】攻击范围内回复和庇护、第三期【叙拉古】随机异常状态和每秒伤害', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = (name, tier) => ({ attach: 'addon', bondByName: (n) => (n === name ? 'this' : null), thisBond: name, tierOf: (n) => (n === tier ? 2 : null) });
+  const [regen] = parseLine('【聚合】干员攻击范围内的我方单位每秒回复攻击力16%的生命值和攻击力8%的元素损伤', addon('聚合', 3));
+  assert.deepEqual(regen.do[0], { t: 'rangeRegen', who: 'members', value: { n: 0.16 }, ep: { n: 0.08 } });
+  const [shelter] = parseLine('<在场3名【聚合】干员>【聚合】干员攻击范围内的所有干员获得15%的庇护', addon('聚合', 3));
+  assert.deepEqual([shelter.tier, shelter.do[0]], [2, { t: 'rangeShelter', who: 'members', value: { n: 0.15 } }]);
+  const [st, burst] = parseLine('<在场6名不同的【叙拉古】干员>每次攻击时有30%概率为敌人随机附加一个异常状态，持续1秒；敌人存在2种或以上异常状态时，每秒对自身及周围一定范围内的敌人造成800点真实伤害', addon('叙拉古', 6));
+  assert.deepEqual([st.tier, st.when, st.do[0]], [2, { t: 'battleStart' }, { t: 'randomStatus', who: 'members', p: { n: 0.3 }, sec: { n: 1 } }]);
+  assert.deepEqual(burst.do[0], { t: 'abnormalBurst', who: 'members', n: 2, value: { n: 800 } });
+  assert.equal(parseLine('每次攻击时有30%概率为敌人随机附加一个异常状态，持续1秒；敌人存在2种或以上异常状态时，每秒对自身及周围一定范围内的敌人造成800点真实伤害', { attach: 'trait', bondByName: () => null }), null, '特质里没有“本盟约”');
+});

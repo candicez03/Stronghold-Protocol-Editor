@@ -263,22 +263,130 @@ export const BATTLE_ACTIONS = {
     const RANDOM = ['neural', 'erosion', 'burn', 'apoptosis', 'necrosis'];
     const tag = 'sp-editor:rider:' + ctx.rule.id;
     const all = Object.assign({}, ctx, { only: null });
-    const has = (dmg, x) => Array.isArray(dmg.tags) && dmg.tags.indexOf(x) >= 0;
     battle.on('damaged', (c) => {
       const u = c.source;
       const t = c.target;
       const dmg = c.dmg;
-      if (!u || !t || t.side !== 'enemy' || !t.alive || !dmg || has(dmg, tag)) return;
-      if (has(dmg, 'hpLoss') || dmg.type === 'element' || dmg.type === 'elemental') return;
-      const buffLike = (dmg.tags || []).some((x) => x === 'dot' || x === 'necrosis' || x === 'apoptosis');
-      const attackType = dmg.attackType || (dmg.isSplash ? 'SPLASH' : buffLike ? 'BUFF' : 'NORMAL');
-      if (attackType === 'ADDITION' || has(dmg, 'addition') || has(dmg, 'dot') || has(dmg, 'periodic')) return;
+      if (!u || !t || t.side !== 'enemy' || !t.alive || k.rider(dmg) || (dmg.tags && dmg.tags.indexOf(tag) >= 0)) return;
       if (k.targetsOf(a, all).indexOf(u) < 0) return;
       const scale = Number(k.value(a.value, ctx)) || 0;
       if (!(scale > 0)) return;
       const element = a.element && a.element !== 'random' ? a.element : RANDOM[Math.floor(battle.rng() * RANDOM.length)] || 'burn';
       const atk = Number(u.s && u.s.atk != null ? u.s.atk : u.atk) || 0;
       battle.dealElementDamage({ source: u, target: t, amount: scale * atk, element, tags: [tag] });
+    });
+  },
+  // 与原版【聚合】相同：每 0.25 秒给这些干员攻击范围内的我方干员和召唤物加生命回复速度（按这名干员当时的攻击力，每名干员一个增益，
+  // 0.5 秒后消失，几名干员相加）；每 1 秒回复元素损伤
+  rangeRegen(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'regen:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.every) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    const pid = ctx.ps.playerId;
+    const own = (u) => !!u && u.alive && !u.removed && u.deployed !== false && u.ownerId === pid && u.side === 'ally' && (u.kind === 'op' || u.kind === 'token');
+    const sources = () => k.targetsOf(a, all).filter((m) => m && m.alive && m.deployed !== false);
+    const atkOf = (m) => Number(m.s && m.s.atk != null ? m.s.atk : m.atk) || 0;
+    battle.every(0.25, () => {
+      const r = Number(k.value(a.value, ctx)) || 0;
+      if (!(r > 0)) return;
+      for (const m of sources()) {
+        const v = r * atkOf(m);
+        if (!(v > 0)) continue;
+        for (const u of battle.allyUnits) if (own(u) && k.inRange(m, u)) battle.addBuff(u, { key: 'sp-editor:regen:' + ctx.rule.id + ':' + m.id, duration: 0.5, source: m, mods: { hpRegen: v } });
+      }
+    });
+    battle.every(1, () => {
+      const r = Number(k.value(a.ep, ctx)) || 0;
+      if (!(r > 0) || !battle.healElement) return;
+      for (const m of sources()) for (const u of battle.allyUnits) if (own(u) && k.inRange(m, u)) battle.healElement({ target: u, amount: r * atkOf(m) });
+    });
+  },
+  // 与原版【聚合】的庇护相同：每 1 秒，这些干员攻击范围内的我方干员受到的伤害减少（几名干员覆盖时取最高），不再被覆盖的失去
+  rangeShelter(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'shelter:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.every) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    const key = 'sp-editor:shelter:' + ctx.rule.id;
+    const held = [];
+    battle.every(1, () => {
+      const v = Number(k.value(a.value, ctx)) || 0;
+      const covered = [];
+      const best = [];
+      if (v > 0) {
+        for (const m of k.targetsOf(a, all)) {
+          if (!m || !m.alive || m.deployed === false) continue;
+          for (const u of battle.allyUnits) {
+            if (!u.alive || u.ownerId !== ctx.ps.playerId || u.kind !== 'op' || !k.inRange(m, u)) continue;
+            const i = covered.indexOf(u);
+            if (i < 0) covered.push(u), best.push(v);
+            else if (v > best[i]) best[i] = v;
+          }
+        }
+      }
+      covered.forEach((u, i) => {
+        battle.addBuff(u, { key, mods: { dmgTakenMul: Math.max(0, 1 - best[i]) }, persist: true, allowDead: true, refresh: 'replace' });
+        if (held.indexOf(u) < 0) held.push(u);
+      });
+      for (let i = held.length - 1; i >= 0; i--) {
+        if (covered.indexOf(held[i]) >= 0) continue;
+        battle.removeBuff(held[i], key);
+        held.splice(i, 1);
+      }
+    });
+  },
+  // 与原版【叙拉古】第三期相同：这些干员每次对活着的敌人造成伤害后（不算元素损伤、生命流失、附加伤害和持续伤害），
+  // 先掷概率，成功时这名干员 0.2 秒内不再触发，目标在 6 种异常状态中随机获得一种
+  randomStatus(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'abn:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on) return;
+    k.state.used[done] = 1;
+    const STATUS = ['stun', 'fear', 'attract', 'cold', 'palsy', 'groundbind'];
+    const all = Object.assign({}, ctx, { only: null });
+    const next = {};
+    battle.on('damaged', (c) => {
+      const u = c.source;
+      const t = c.target;
+      if (!u || !t || t.side !== 'enemy' || !t.alive || k.rider(c.dmg)) return;
+      if (k.targetsOf(a, all).indexOf(u) < 0) return;
+      if (battle.time + 1e-9 < (next[u.id] || 0)) return;
+      if (!(battle.rng() < (Number(k.value(a.p, ctx)) || 0))) return;
+      next[u.id] = battle.time + 0.2;
+      const sec = Number(k.value(a.sec, ctx)) || 0;
+      const status = STATUS[Math.floor(battle.rng() * STATUS.length)];
+      if (sec > 0 && status) battle.applyStatus(t, status, { duration: sec, source: u });
+    });
+  },
+  // 与原版【叙拉古】第三期相同：每 1 秒，身上有 n 种及以上异常状态的敌人对半径 1.1 格内的敌人（包括自己）造成无来源的真实伤害
+  abnormalBurst(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'abnBurst:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.every) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    const count = (u) => {
+      const f = (u.s && u.s.flags) || {};
+      let n = ['stun', 'cold', 'fear', 'attract', 'groundbind'].filter((x) => f[x]).length;
+      if (u.buffs && u.buffs.some((b) => b.status === 'palsy' || b.palsy)) n++;
+      return n;
+    };
+    battle.every(1, () => {
+      const amount = Number(k.value(a.value, ctx)) || 0;
+      if (!(amount > 0)) return;
+      const credit = k.targetsOf(a, all)[0] || null;
+      for (const e of battle.enemies) {
+        if (!e.alive || count(e) < (a.n || 2)) continue;
+        for (const o of battle.enemies) {
+          const dx = o.x - e.x;
+          const dy = o.y - e.y;
+          if (!o.alive || dx * dx + dy * dy > 1.1 * 1.1 + 1e-9) continue;
+          battle.dealDamage({ source: null, credit, target: o, amount, type: 'true', attackType: 'BUFF', tags: ['sp-editor:abn', 'periodic'] });
+        }
+      }
     });
   },
   // 与原版【坚守】的伤害分摊相同：本方其他干员受到的伤害（结算后）中按比例转给场上的这些干员，平均分，作为无来源的真实伤害。

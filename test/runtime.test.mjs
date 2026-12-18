@@ -1525,3 +1525,51 @@ test('战斗解释器：每次造成伤害时额外造成随机元素损伤（�
     battle.tick(1);
     assert.deepEqual(foe.buffs.map((b) => Math.round(b.timeLeft * 100) / 100), [9.6, 10], '1秒内两次，每次 0.5×40%');
   }));
+
+test('战斗解释器：攻击范围内的我方单位每秒回复生命值和元素损伤、获得庇护（几名覆盖时取最高，离开范围后失去）', () =>
+  both(({ setup }) => {
+    const doc = op({ bonds: ['yan'], atk: 100, r: 0, c: 0, range: [0 * 21 + 1] });
+    const near = op({ bonds: ['kj'], r: 0, c: 1 }), far = op({ bonds: ['kj'], r: 2, c: 5 });
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'always' }, do: [{ t: 'rangeRegen', who: 'members', value: { n: 0.16 }, ep: { n: 0.08 } }] },
+      { when: { t: 'always' }, do: [{ t: 'rangeShelter', who: 'members', value: { n: 0.15 } }] },
+    );
+    const battle = setup(rules, { units: [doc, near, far] });
+    const ep = [];
+    battle.healElement = (o) => ep.push([o.target.id, o.amount]);
+    battle.emit('battleStart');
+    battle.emit('deploy', { unit: far });
+    battle.tick(1);
+    const regen = calls(battle.log, 'buff').filter((x) => x[2] && x[2].hpRegen);
+    assert.deepEqual([...new Set(regen.map((x) => x[0]))], [near.id], '只给攻击范围内的');
+    assert.equal(regen.length, 4, '每0.25秒一次');
+    assert.equal(regen[0][2].hpRegen, 16);
+    assert.deepEqual(ep, [[near.id, 8]]);
+    assert.deepEqual(calls(battle.log, 'buff').filter((x) => x[2] && x[2].dmgTakenMul).map((x) => [x[0], x[2].dmgTakenMul]), [[near.id, 0.85]]);
+    doc.rangeKeySet = new Set();
+    battle.tick(1);
+    assert.ok(calls(battle.log, 'unbuff').some((x) => x[0] === near.id && /shelter/.test(x[1])), '离开范围后失去庇护');
+  }));
+
+test('战斗解释器：造成伤害时随机附加异常状态（成功后0.2秒内不再触发），有两种以上异常状态的敌人每秒对周围造成真实伤害', () =>
+  both(({ setup }) => {
+    const m = op({ bonds: ['yan'] });
+    const a = enemy({ x: 5, y: 0 }), b = enemy({ x: 5.5, y: 0.5 }), c = enemy({ x: 9, y: 0 });
+    const rolls = [0.1, 0.5, 0.1, 0.9];
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'battleStart' }, do: [{ t: 'randomStatus', who: 'members', p: { n: 0.3 }, sec: { n: 2 } }] },
+      { when: { t: 'battleStart' }, do: [{ t: 'abnormalBurst', who: 'members', n: 2, value: { n: 800 } }] },
+    );
+    const battle = setup(rules, { units: [m], enemies: [a, b, c], rng: () => rolls.shift() ?? 0.99 });
+    battle.emit('battleStart');
+    const hit = (o = {}) => battle.emit('damaged', { source: m, target: a, amount: 10, type: 'phys', dmg: { tags: [], ...o } });
+    hit();
+    hit();
+    hit({ type: 'element' });
+    battle.time = 0.3;
+    hit();
+    assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2]]), [[a.id, 'cold', 2], [a.id, 'groundbind', 2]], '0.5→第4种（寒冷），0.2秒后 0.9→第6种（束缚）');
+    a.s.flags = { stun: true, cold: true };
+    battle.tick(1);
+    assert.deepEqual(calls(battle.log, 'damage').map((x) => [x[0], x[1], x[2]]), [[a.id, 'true', 800], [b.id, 'true', 800]], '半径 1.1 格内的敌人');
+  }));

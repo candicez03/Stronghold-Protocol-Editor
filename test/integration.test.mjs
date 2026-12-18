@@ -753,6 +753,182 @@ test('攻击范围内回复和庇护、随机异常状态和每秒伤害', async
   }
 });
 
+test('积木的法术伤害提升（同一目标取最高）、法术抗性降低和隐匿失效，在原版的战斗引擎里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  let p = newProject({ id: 'it14', name: '奥术', pluginId: 'sp-editor-arcane', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '奥术测试', thresholds: [1], members: [member.charId],
+    rules: [
+      { id: 'vuln', tier: 1, when: { t: 'always' }, do: [{ t: 'artsVuln', who: 'members', value: { n: 0.2 }, sec: { n: 3 } }] },
+      { id: 'shred', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'resShred', step: 1, floor: { n: -2 } }] },
+      { id: 'reveal', tier: 1, when: { t: 'always' }, do: [{ t: 'revealStealth', who: 'members' }] },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const bondId = 'bond_x_sp_editor_arcane_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  const M = JSON.stringify(member.chessId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+// 这个文件只在插件测试（tools/plugin.mjs test）时存在，测完连同插件一起删掉
+test('法术伤害提升、法术抗性降低和隐匿失效', async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: true, tier: 1, layers: 0 } }, enemies: [{ key: 'enemy_1007_slime', time: 0 }], autoFinish: false });
+  h.run(0.1);
+  const mem = h.unit(${M});
+  const foe = h.enemies()[0];
+  assert.ok(mem && foe);
+  const find = (pre) => foe.buffs.find((x) => String(x.key).startsWith(pre));
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.ok(!find('sp-editor:artsVuln:'), '物理伤害不提升');
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'arts' });
+  const vuln = find('sp-editor:artsVuln:');
+  assert.ok(vuln && Math.abs(vuln.mods.artsTakenMul - 1.2) < 1e-9 && Math.abs(vuln.timeLeft - 3) < 0.01, JSON.stringify(foe.buffs.map((x) => x.key)));
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  const shred = find('sp-editor:resShred:');
+  assert.ok(shred && shred.mods.resFlat === -2, '三次伤害后降到下限 -2：' + JSON.stringify(shred && shred.mods));
+  // 让本盟约干员的攻击范围覆盖整张地图，敌人获得隐匿时立即失效
+  mem.rangeKeySet = new Set(Array.from({ length: 21 * 21 }, (_, i) => i));
+  h.b.applyStatus(foe, 'stealth', { duration: 5 });
+  h.run(0.25);
+  assert.ok(find('sp-editor:reveal:') && find('sp-editor:reveal:').flags.reveal, '攻击范围内的敌人隐匿失效：' + JSON.stringify(foe.buffs.map((x) => x.key)));
+  mem.rangeKeySet = new Set();
+  h.run(0.25);
+  assert.ok(!find('sp-editor:reveal:'), '离开范围后恢复');
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('积木的阻挡时范围真实伤害和晕眩、未阻挡时附带真实伤害，在原版的战斗引擎里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  let p = newProject({ id: 'it15', name: '阻挡', pluginId: 'sp-editor-block', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '阻挡测试', thresholds: [1], members: [member.charId],
+    rules: [
+      { id: 'pulse', tier: 1, when: { t: 'always' }, do: [{ t: 'blockPulse', who: 'members', every: 2, value: { n: 1.2 }, stun: { n: 0.1 }, radius: 0.8 }] },
+      { id: 'rider', tier: 1, when: { t: 'always' }, do: [{ t: 'unblockedRider', who: 'members', value: { n: 0.3 } }] },
+    ],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const bondId = 'bond_x_sp_editor_block_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  const M = JSON.stringify(member.chessId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+// 这个文件只在插件测试（tools/plugin.mjs test）时存在，测完连同插件一起删掉
+test('阻挡时范围真实伤害和晕眩、未阻挡时附带真实伤害', async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: true, tier: 1, layers: 0 } }, enemies: [{ key: 'enemy_1007_slime', time: 0 }], autoFinish: false });
+  h.run(0.1);
+  const mem = h.unit(${M});
+  const foe = h.enemies()[0];
+  assert.ok(mem && foe);
+  const seen = [];
+  h.b.on('damaged', (c) => { if (c.target === foe && c.dmg && (c.dmg.tags || []).includes('sp-editor:kaz')) seen.push([c.source === mem, c.dmg.credit === mem || c.credit === mem, c.type, c.dmg.attackType, Math.round(c.amount)]); });
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.deepEqual(seen, [[false, true, 'true', 'ADDITION', Math.round(0.3 * mem.s.atk)]], '未阻挡时普通伤害附带攻击力 30% 的无来源真实伤害：' + JSON.stringify(seen));
+  seen.length = 0;
+  // 让干员阻挡这名敌人，并把敌人留在干员身边
+  Object.defineProperty(mem, 'blocking', { get: () => [foe], configurable: true });
+  const stuns = [];
+  h.b.on('statusApplied', ({ unit, target, status }) => { if ((unit || target) === foe && status === 'stun') stuns.push(status); });
+  for (let i = 0; i < 21; i++) { foe.x = mem.x; foe.y = mem.y; foe.hp = 1e9; h.run(0.1); }
+  assert.ok(seen.length >= 1 && seen[0][0] && seen[0][2] === 'true' && seen[0][3] === 'NORMAL', '阻挡时每 2 秒对周围造成真实伤害：' + JSON.stringify({ seen, t: h.b.time, foe: [foe.x, foe.y, foe.alive, foe.s.flags], mem: [mem.x, mem.y, mem.alive, mem.blocking.length], near: h.b.foesInRadius(mem.x, mem.y, 0.8).length }));
+  assert.ok(stuns.length >= 1, '并晕眩');
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.ok(!seen.some((x) => x[3] === 'ADDITION'), '阻挡时不附带');
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('积木的部署后隐匿、隐匿期间追加真实伤害和恐惧，在原版的战斗引擎里实际跑', { skip, timeout: 300_000 }, async () => {
+  const inst = await openInstall(GAME);
+  const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;
+  const chess = inst.table(version, 'chess');
+  const member = Object.values(chess).find((r) => !r.isDiy && !r.isGolden && r.tier === 1 && r.visible);
+  let p = newProject({ id: 'it16', name: '隐匿', pluginId: 'sp-editor-ambush', gameVersion: version });
+  const b = addBond(p, {});
+  p = updateBond(b.project, b.bond.key, {
+    name: '隐匿测试', thresholds: [1], members: [member.charId],
+    rules: [{ id: 'ambush', tier: 1, when: { t: 'battleStart' }, do: [{ t: 'stealthAmbush', who: 'members', sec: { n: 5 }, end: { n: 10 }, p: { n: 1 }, value: { n: 77 }, fear: { n: 3 } }] }],
+  });
+  const built = buildPlugin(p, inst);
+  assert.deepEqual(built.problems, []);
+  const bondId = 'bond_x_sp_editor_ambush_b1';
+  const dir = path.join(inst.pluginsDir, p.pluginId);
+  const M = JSON.stringify(member.chessId);
+  writeTo(dir, {
+    ...built.files,
+    'test/editor.test.js': `import { test } from 'node:test';
+import assert from 'node:assert/strict';
+// 这个文件只在插件测试（tools/plugin.mjs test）时存在，测完连同插件一起删掉
+test('部署后隐匿、隐匿期间追加真实伤害和恐惧', async () => {
+  const { makeBattle } = await import('../../../test/helpers/battleHarness.js');
+  const h = makeBattle({ units: [{ chessId: ${M}, row: 10, col: 5 }], bonds: { ${JSON.stringify(bondId)}: { active: true, tier: 1, layers: 0 } }, enemies: [{ key: 'enemy_1007_slime', time: 0 }], autoFinish: false });
+  h.run(0.1);
+  const mem = h.unit(${M});
+  const foe = h.enemies()[0];
+  assert.ok(mem && foe);
+  const st = mem.buffs.find((x) => String(x.key).startsWith('sp-editor:ambush:'));
+  assert.ok(st && st.flags.stealth && mem.s.flags.stealth, '开场隐匿：' + JSON.stringify(mem.buffs.map((x) => x.key)));
+  const seen = [];
+  h.b.on('damaged', (c) => { if (c.target === foe && (c.dmg?.tags || []).includes('sp-editor:ambush')) seen.push([c.source === mem, c.type, Math.round(c.amount)]); });
+  const fears = [];
+  h.b.on('statusApplied', ({ unit, target, status }) => { if ((unit || target) === foe && status === 'fear') fears.push(status); });
+  foe.hp = 1e9;
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.deepEqual(seen, [[true, 'true', 77]], '隐匿中造成伤害后追加真实伤害：' + JSON.stringify(seen));
+  assert.equal(fears.length, 1, '并恐惧');
+  h.run(5.2);
+  assert.ok(!mem.s.flags.stealth, '5 秒后隐匿结束');
+  foe.hp = 1e9;
+  h.b.dealDamage({ source: mem, target: foe, amount: 1, type: 'phys' });
+  assert.equal(seen.length, 2, '脱离隐匿 10 秒内仍算');
+});
+`,
+  });
+  try {
+    const result = await validatePlugin(inst.root, dir);
+    assert.equal(result.ok, true, JSON.stringify(result.problems, null, 2));
+    const out = execFileSync(process.execPath, ['tools/plugin.mjs', 'test', p.pluginId], { cwd: inst.root, encoding: 'utf8', timeout: 180_000 });
+    assert.match(out, /pass 1/, out);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('官方策略加积木：选了这个策略才生效（战斗里法术抗性、每回合开始给某盟约加层），说明接上新效果，在原版里实际跑', { skip, timeout: 300_000 }, async () => {
   const inst = await openInstall(GAME);
   const version = inst.versions.find((v) => !v.dir.replace(/\/$/, ''))?.id ?? inst.defaultVersion;

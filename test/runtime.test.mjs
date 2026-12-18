@@ -1573,3 +1573,112 @@ test('战斗解释器：造成伤害时随机附加异常状态（成功后0.2�
     battle.tick(1);
     assert.deepEqual(calls(battle.log, 'damage').map((x) => [x[0], x[1], x[2]]), [[a.id, 'true', 800], [b.id, 'true', 800]], '半径 1.1 格内的敌人');
   }));
+
+test('战斗解释器：造成法术伤害时使目标受到的法术伤害提升（同一目标取最高）；敌人受伤后法术抗性降低到下限，攻击范围内的敌人隐匿失效', () =>
+  both(({ setup }) => {
+    const m = op({ bonds: ['yan'], range: [5] });
+    const other = op({});
+    const token = op({ bonds: ['yan'], kind: 'summon' });
+    const a = enemy({ x: 5, y: 0 }), b = enemy({ x: 9, y: 0 });
+    a.base = { res: 5 };
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'always' }, do: [{ t: 'artsVuln', who: 'members', value: { n: 0.2, layer: { add: 0.01, every: 1, bond: 'this' } }, sec: { n: 3 } }] },
+      { when: { t: 'battleStart' }, do: [{ t: 'resShred', step: 3, floor: { n: -3, layer: { add: -0.5, every: 1, bond: 'this' } } }] },
+      { when: { t: 'always' }, do: [{ t: 'revealStealth', who: 'members' }] },
+    );
+    const battle = setup(rules, { units: [m, other, token], enemies: [a, b] });
+    const strong = [];
+    battle.applyStrongest = (t, key, o) => strong.push([t.id, o.duration, o.value, o.mods(o.value), o.source.id]);
+    battle.emit('battleStart');
+    const hit = (source, type, o = {}) => battle.emit('damaged', { source, target: a, amount: 10, type, dmg: { type, tags: [], ...o } });
+    hit(m, 'phys');
+    hit(m, 'arts');
+    hit(other, 'arts');
+    hit(token, 'arts');
+    hit(m, 'element');
+    hit(m, 'true', { tags: ['hpLoss'] });
+    hit(m, 'phys');
+    assert.equal(strong.length, 1, '只算本盟约干员本人造成的法术伤害');
+    assert.ok(near(strong[0][2], 1.3) && near(strong[0][3].artsTakenMul, 1.3) && strong[0][1] === 3 && strong[0][4] === m.id, '1 + 20% + 10层×1%');
+    const shred = calls(battle.log, 'buff').filter((x) => /resShred/.test(x[1])).map((x) => x[2]);
+    assert.deepEqual(shred.map((x) => x.resFlat), [-3, -6, -8], '每次 -3（任何来源），下限 -3 - 10层×0.5 = -8，到下限后不再变');
+    assert.ok(!shred[0].artsTakenMul && near(shred[2].artsTakenMul, 1.03), '法术抗性 5 - 3 = 2 时不变；5 - 8 = -3：受到的法术伤害 ×1.03');
+    a.s.flags.stealth = true;
+    b.s.flags.stealth = true;
+    battle.tick(0.2);
+    assert.deepEqual(calls(battle.log, 'buff').filter((x) => /reveal/.test(x[1])).map((x) => x[0]), [a.id], '只有攻击范围内的隐匿敌人');
+    assert.equal(a.buffs.find((x) => /reveal/.test(x.key)).flags.reveal, true);
+    a.x = 9;
+    battle.tick(0.2);
+    assert.deepEqual(calls(battle.log, 'unbuff').map((x) => x[0]), [a.id], '离开范围后恢复隐匿');
+  }));
+
+test('战斗解释器：阻挡敌人时每隔几秒对周围敌人造成真实伤害和晕眩，未阻挡时普通伤害附带无来源的真实伤害', () =>
+  both(({ setup }) => {
+    const blocker = op({ bonds: ['yan'], atk: 200, blocking: ['x'] });
+    const free = op({ bonds: ['yan'], atk: 100 });
+    const a = enemy({ x: 5, y: 0 }), b = enemy({ x: 6, y: 0 });
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'always' }, do: [{ t: 'blockPulse', who: 'members', every: 2, value: { n: 1.2 }, stun: { n: 0.1 }, radius: 0.8 }] },
+      { when: { t: 'always' }, do: [{ t: 'unblockedRider', who: 'members', value: { n: 0.3, layer: { add: 0.01, every: 1, bond: 'this' } } }] },
+    );
+    const battle = setup(rules, { units: [blocker, free], enemies: [a, b] });
+    const dealt = [];
+    battle.dealDamage = (o) => dealt.push(o);
+    battle.foesInRadius = (x, y, r) => [a, b].filter((e) => Math.hypot(e.x - x, e.y - y) <= r);
+    blocker.x = 5;
+    blocker.y = 0.5;
+    battle.emit('battleStart');
+    battle.tick(1);
+    assert.equal(dealt.length, 0, '每 2 秒一次');
+    battle.tick(1);
+    assert.deepEqual(dealt.map((o) => [o.source.id, o.target.id, o.type, o.amount, o.attackType, o.isSplash]), [[blocker.id, a.id, 'true', 240, 'NORMAL', true]], '半径 0.8 内、攻击力 200 × 120%');
+    assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2]]), [[a.id, 'stun', 0.1]]);
+    dealt.length = 0;
+    const hit = (source, o = {}) => battle.emit('damaged', { source, target: a, amount: 10, type: o.type ?? 'phys', dmg: { type: 'phys', tags: [], ...o } });
+    hit(free);
+    hit(blocker);
+    hit(free, { isSplash: true });
+    hit(free, { attackType: 'ADDITION' });
+    hit(free, { type: 'element' });
+    hit(free, { tags: ['sp-editor:kaz'] });
+    assert.deepEqual(dealt.map((o) => [o.source, o.credit.id, o.target.id, o.type, o.amount, o.attackType]), [[null, free.id, a.id, 'true', 40, 'ADDITION']], '只有未阻挡时的普通伤害：攻击力 100 × (30% + 10层×1%)');
+  }));
+
+test('战斗解释器：部署后隐匿，隐匿中和脱离隐匿几秒内造成伤害时按伪随机概率追加真实伤害并恐惧', () =>
+  both(({ setup }) => {
+    const m = op({ bonds: ['yan'] });
+    const other = op({});
+    const a = enemy({ x: 5, y: 0 });
+    const rolls = [0.35, 0.35, 0.35, 0.35];
+    const rules = flatRules({ kind: 'bond', bond: 'yan', tier: 1 },
+      { when: { t: 'battleStart' }, do: [{ t: 'stealthAmbush', who: 'members', sec: { n: 32, layer: { add: 0.4, every: 1, bond: 'this' } }, end: { n: 10 }, p: { n: 0.5 }, value: { n: 5000, layer: { add: 50, every: 1, bond: 'this' } }, fear: { n: 3 } }] },
+    );
+    const battle = setup(rules, { units: [m, other], enemies: [a], rng: () => rolls.shift() ?? 0.99 });
+    battle.emit('battleStart');
+    const hidden = calls(battle.log, 'buff').filter((x) => /ambush/.test(x[1]));
+    assert.deepEqual(hidden.map((x) => [x[0], x[3]]), [[m.id, 36]], '开场在场的本盟约干员隐匿 32 + 10层×0.4 秒');
+    assert.equal(m.buffs.find((x) => /ambush/.test(x.key)).flags.stealth, true);
+    battle.emit('deploy', { unit: other });
+    assert.equal(calls(battle.log, 'buff').filter((x) => /ambush/.test(x[1])).length, 1, '其他干员部署不隐匿');
+    const hit = (o = {}, source = m) => battle.emit('damaged', { source, target: a, amount: 10, type: 'phys', dmg: { type: 'phys', tags: [], ...o } });
+    hit();
+    hit({ isSplash: true });
+    hit({ tags: ['addition'] });
+    hit({ tags: ['sp-editor:kaz'] });
+    hit({}, other);
+    assert.equal(calls(battle.log, 'damage').length, 0, '第 1 次尝试：0.35 ≥ c（50% 的伪随机常数约 0.302）');
+    hit();
+    assert.deepEqual(calls(battle.log, 'damage').map((x) => [x[0], x[1], x[2]]), [[a.id, 'true', 5500]], '第 2 次尝试：0.35 < 2c');
+    assert.deepEqual(calls(battle.log, 'status').map((x) => [x[0], x[1], x[2]]), [[a.id, 'fear', 3]]);
+    // 隐匿结束：之后 10 秒内仍算
+    battle.time = 20;
+    m.buffs.find((x) => /ambush/.test(x.key)).onExpire();
+    battle.time = 31;
+    hit();
+    hit();
+    assert.equal(rolls.length, 2, '脱离隐匿 10 秒后不再尝试');
+    battle.time = 29;
+    hit();
+    assert.equal(rolls.length, 1, '10 秒内仍尝试（触发后计数从 1 开始）');
+  }));

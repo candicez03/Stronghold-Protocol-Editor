@@ -1407,3 +1407,37 @@ test('官方盟约：【聚合】攻击范围内回复和庇护、第三期【�
   assert.deepEqual(burst.do[0], { t: 'abnormalBurst', who: 'members', n: 2, value: { n: 800 } });
   assert.equal(parseLine('每次攻击时有30%概率为敌人随机附加一个异常状态，持续1秒；敌人存在2种或以上异常状态时，每秒对自身及周围一定范围内的敌人造成800点真实伤害', { attach: 'trait', bondByName: () => null }), null, '特质里没有“本盟约”');
 });
+
+test('官方盟约：第二期【奥术】法术伤害提升（同一目标取最高）、第三期【奥术】法术抗性降低和隐匿失效', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const { ruleText } = await import('../src/core/rules/ir.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '奥术' ? 'this' : null), thisBond: '奥术', tierOf: (n) => (n === 3 ? 2 : null) };
+  const [vuln] = parseLine('【奥术】干员造成法术伤害时使目标受到的法术伤害提升20%，持续3秒', addon);
+  assert.deepEqual(vuln.do[0], { t: 'artsVuln', who: 'members', value: { n: 0.2 }, sec: { n: 3 } });
+  const [shred, reveal] = parseLine('<在场3名不同【奥术】干员>场上所有敌人每次受到伤害时法术抗性-1（至多-30）；【奥术】干员攻击范围内的敌人隐匿效果失效', addon);
+  assert.deepEqual([shred.tier, shred.when, shred.do[0]], [2, { t: 'battleStart' }, { t: 'resShred', step: 1, floor: { n: -30 } }]);
+  assert.deepEqual([reveal.tier, reveal.do[0]], [2, { t: 'revealStealth', who: 'members' }]);
+  assert.match(ruleText(shred, { bond: (id) => id }), /法术抗性-1（至多-30）/);
+  assert.equal(parseLine('【奥术】干员造成法术伤害时使目标受到的法术伤害提升20%，持续3秒', { attach: 'trait', bondByName: () => null }), null, '特质里找不到盟约');
+});
+
+test('官方盟约：第二期【卡西米尔】阻挡时每2秒的真实伤害和晕眩、未阻挡时攻击附带真实伤害', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '卡西米尔' ? 'this' : null), thisBond: '卡西米尔', tierOf: (n) => (n === 6 ? 2 : null) };
+  const [pulse, rider] = parseLine('<在场6名不同【卡西米尔】干员>【卡西米尔】干员阻挡敌人时每2秒对周围敌人造成120%攻击力真实伤害和0.1秒晕眩，未阻挡敌人时攻击附带30%攻击力的真实伤害', addon);
+  assert.deepEqual([pulse.tier, pulse.do[0]], [2, { t: 'blockPulse', who: 'members', every: 2, value: { n: 1.2 }, stun: { n: 0.1 }, radius: 0.8 }]);
+  assert.deepEqual([rider.tier, rider.do[0]], [2, { t: 'unblockedRider', who: 'members', value: { n: 0.3 } }]);
+});
+
+test('官方盟约：第二期【叙拉古】部署后隐匿（时长取第1档的数值），隐匿期间按概率追加真实伤害和恐惧', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const templateParams = new Map([[1, { base: 32, perStack: 0.4 }], [2, { base: 5000, perStack: 50 }]]);
+  const addon = { attach: 'addon', bondByName: (n) => (n === '叙拉古' ? 'this' : null), thisBond: '叙拉古', tierOf: (n) => (n === 6 ? 2 : null), templateParams };
+  const line = '<在场6名不同【叙拉古】干员>【叙拉古】干员部署后还会进入等时长的隐匿状态，【叙拉古】干员在隐匿状态和脱离隐匿10秒内对敌人攻击时有3%概率造成{2:0}（受层数影响）点真实伤害并恐惧目标3秒';
+  const [r] = parseLine(line, addon);
+  assert.deepEqual([r.tier, r.when, r.do[0]], [2, { t: 'battleStart' }, {
+    t: 'stealthAmbush', who: 'members', sec: { n: 32, layer: { add: 0.4, every: 1, bond: 'this' } }, end: { n: 10 }, p: { n: 0.03 },
+    value: { n: 5000, layer: { add: 50, every: 1, bond: 'this' } }, fear: { n: 3 },
+  }]);
+  assert.equal(parseLine(line, { ...addon, templateParams: new Map([[2, { base: 5000, perStack: 50 }]]) }), null, '没有第1档的时长时读不出');
+});

@@ -98,9 +98,13 @@ export function installRules(battle, RULES, hooks) {
     if (!dmg) return true;
     const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
     if (tags.indexOf('hpLoss') >= 0 || dmg.type === 'element' || dmg.type === 'elemental') return true;
+    return attackType(dmg) === 'ADDITION' || tags.indexOf('addition') >= 0 || tags.indexOf('dot') >= 0 || tags.indexOf('periodic') >= 0;
+  }
+  /** 伤害的攻击类型（与原版 attack/helpers.js 的 damageAttackType 相同）：NORMAL、SPLASH、BUFF、ADDITION 等。 */
+  function attackType(dmg) {
+    const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
     const buffLike = tags.some((x) => x === 'dot' || x === 'necrosis' || x === 'apoptosis');
-    const attackType = dmg.attackType || (dmg.isSplash ? 'SPLASH' : buffLike ? 'BUFF' : 'NORMAL');
-    return attackType === 'ADDITION' || tags.indexOf('addition') >= 0 || tags.indexOf('dot') >= 0 || tags.indexOf('periodic') >= 0;
+    return dmg.attackType || (dmg.isSplash ? 'SPLASH' : buffLike ? 'BUFF' : 'NORMAL');
   }
   function isEquipped(u) {
     return Array.isArray(u.items) && u.items.length > 0;
@@ -319,7 +323,7 @@ export function installRules(battle, RULES, hooks) {
   /** 处理器使用的接口 */
   const k = {
     battle, hooks: hooks || {}, state, edgeTiles,
-    H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, rider, alive, mine, ownOps, ownTokens, ahead, hasStatus,
+    H, tierOf, layersOf, activeBonds, isCore, playerOf, defOf, bondsOf, charOf, bondOf, isMember, isElite, isRanged, isEquipped, rider, attackType, alive, mine, ownOps, ownTokens, ahead, hasStatus,
     tileDist, inRange, anchors,
     matches, matchesOf, targets, targetsOf, actTargets, relative, perCount, value, condOk, addMods, untilSkillEnd, untilDeath, run, fire,
   };

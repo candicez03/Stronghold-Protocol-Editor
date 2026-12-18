@@ -459,6 +459,42 @@ export const ACTIONS = Object.freeze({
     hint: '整场战斗有效。与官方【叙拉古】相同：异常状态数晕眩、寒冷、恐惧、吸引、束缚、麻痹；周围为半径 1.1 格；伤害记在{who}中的第一名名下',
     params: { who: { type: 'who', def: 'members' }, n: { type: 'int', min: 1, max: 6, def: 2 }, value: { type: 'value', def: 100 } },
   },
+  artsVuln: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}造成法术伤害时，使目标受到的法术伤害提升{value}，持续{sec}秒（同一目标只保留最高的一份）',
+    hint: '整场战斗有效。与官方第二期【奥术】相同：只算干员本人造成的法术伤害（包括附加的法术伤害）；同一名敌人身上只保留最高的一份，几名玩家同场时也一样，再次施加时重新计时',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', pct: true, def: 0.2 }, sec: { type: 'value', def: 3 } },
+  },
+  resShred: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '场上所有敌人每次受到伤害时法术抗性-{step}（至多{floor}）',
+    hint: '整场战斗有效。与官方第三期【奥术】相同：元素损伤和生命流失不算；累计降低的下限不低于 -100；几名玩家同场时按其中最低的下限（层数最高的玩家），共用一份；法术抗性降到 0 以下时，受到的法术伤害按负数的法术抗性继续提升',
+    params: { step: { type: 'int', min: 1, max: 100, def: 1 }, floor: { type: 'value', def: -30, hint: '累计降低的下限，写负数' } },
+  },
+  revealStealth: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}攻击范围内的敌人隐匿效果失效',
+    hint: '整场战斗有效，每 0.2 秒检查一次，敌人获得隐匿时立即检查。与官方第三期【奥术】相同：离开范围后恢复隐匿',
+    params: { who: { type: 'who', def: 'members' } },
+  },
+  blockPulse: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}阻挡敌人时每{every}秒对周围敌人造成攻击力{value}的真实伤害和{stun}秒晕眩',
+    hint: '整场战斗有效。与官方第二期【卡西米尔】相同：周围为半径 0.8 格（可以改），不打隐匿和不可选中的敌人；这次伤害不会闪避，算作干员造成的伤害',
+    params: {
+      who: { type: 'who', def: 'members' }, every: { type: 'sec', min: 0.5, max: 60, def: 2 }, value: { type: 'value', pct: true, def: 1.2 },
+      stun: { type: 'value', def: 0.1 }, radius: { type: 'num', min: 0.1, max: 5, def: 0.8, hint: '周围的半径（格）' },
+    },
+  },
+  unblockedRider: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}未阻挡敌人时，攻击附带攻击力{value}的真实伤害',
+    hint: '整场战斗有效。与官方第二期【卡西米尔】相同：只算普通伤害（溅射、持续伤害、附加伤害和元素损伤不算）；附带的伤害没有来源，不受干员的伤害加成影响，记在这名干员名下',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', pct: true, def: 0.3 } },
+  },
+  stealthAmbush: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}部署后进入隐匿状态，持续{sec}秒；在隐匿状态和脱离隐匿{end}秒内对敌人造成伤害时，有{p}的概率使目标恐惧{fear}秒，并造成真实伤害{value}点',
+    hint: '整场战斗有效。与官方第二期【叙拉古】相同：只算普通伤害（溅射、持续伤害、附加伤害、元素损伤、装备和盟约的伤害不算）；处于其他来源的隐匿时也算；概率为伪随机，每名玩家共用一个计数，未触发时逐次提高，触发后重置',
+    params: {
+      who: { type: 'who', def: 'members' }, sec: { type: 'value', def: 32 }, end: { type: 'value', def: 10 },
+      p: { type: 'value', pct: true, def: 0.03 }, value: { type: 'value', def: 5000 }, fear: { type: 'value', def: 3 },
+    },
+  },
   shareDamage: {
     cat: 'fight', side: 'battle', run: ['script'], text: '其他我方干员受到伤害时，其中{p}由场上的{who}平均承担',
     hint: '接在“战斗开始时”后面，整场战斗有效。承担的部分作为真实伤害平均分给场上的这些干员，与官方【坚守】相同',

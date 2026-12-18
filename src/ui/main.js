@@ -10,7 +10,7 @@ import { BandAddonSection } from './bandAddon.js';
 import { TrialPanel } from './trial.js';
 import { RosterEditor } from './roster.js';
 import { artChanged } from './art.js';
-import { useAutoSave, SaveNote } from './autosave.js';
+import { useAutoSave, SaveNote, SaveStatus } from './autosave.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
@@ -338,6 +338,7 @@ function EditorScreen({ state, setState }) {
           <strong>${state.project.name}</strong>
           <span class="muted small">${state.project.gameVersionLabel} · 插件 ${state.project.pluginId}@${state.project.pluginVersion}</span>
         </div>
+        <${SaveStatus} rev=${state.project.rev} />
         <div class="spacer"></div>
         ${plan?.total > 0 &&
         html`<button onClick=${() => setPanel(panel === 'plan' ? null : 'plan')} class=${panel === 'plan' ? 'active' : ''} title="新建向导生成的待办清单">

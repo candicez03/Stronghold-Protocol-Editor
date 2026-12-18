@@ -112,9 +112,9 @@ export const SKILL_FIELDS = Object.freeze({
   ammo: { label: '每次开启装填的弹药', min: 1, max: 99, step: 1, value: 5 },
   perAttack: { label: '每次攻击消耗的弹药', min: 1, max: 50, step: 1, value: 1 },
   duration: { label: '持续时间（秒）', min: 1, max: 60, step: 1, value: 10 },
-  atkPct: { label: '技能期间攻击力提升', min: 0, max: 10, step: 0.05, value: 0, pct: true },
+  atkPct: { label: '技能期间攻击力增加', min: 0, max: 10, step: 0.05, value: 0, pct: true, plus: true, hint: '在原攻击力上增加的百分比：100% 为攻击力变为原来的 2 倍，0% 为不变' },
   bat: { label: '技能期间的攻击间隔（秒，0 = 不变）', min: 0, max: 10, step: 0.1, value: 0 },
-  scale: { label: '技能攻击的倍率', min: 0.1, max: 20, step: 0.1, value: 1 },
+  scale: { label: '技能攻击的倍率', min: 0.1, max: 20, step: 0.1, value: 1, hint: '每次技能攻击的伤害占攻击力的百分比：200% 为攻击力的 2 倍伤害' },
 });
 export const SKILL_TRIGGERS = Object.freeze({
   self: '自己的攻击范围内有敌人时开启',
@@ -189,6 +189,26 @@ export function normalizeSummon(s) {
     // 不攻击的召唤物没有攻击范围
     range: ATTACK_STYLES[style].noAttack ? null : normalizeRange(s.range),
   };
+}
+
+/**
+ * 官方召唤物记录 → 新召唤物的属性、攻击方式和攻击范围（借用官方外观时一并读入，作者可以再改）。没有记录时为 null。
+ * 攻击方式：攻击力为 0 时为“不攻击”；远程按伤害类型分为物理射击和法术攻击；其余为近战。
+ * 攻击范围：照抄记录的 rangeGrid，超出编辑器范围（向右）的行记为“延伸到地图尽头”。
+ * @param {any} rec 原版 tokens.json 中的一条记录
+ * @returns {{ stats: NewSummon['stats'], style: string, range: SummonRange | null } | null}
+ */
+export function summonFromToken(rec) {
+  if (!rec || typeof rec !== 'object' || !rec.stats || typeof rec.stats !== 'object') return null;
+  const atk = Number(rec.stats.atk);
+  const ranged = rec.attackKind === 'ranged' || rec.position === 'RANGED';
+  const style = !(atk > 0) ? 'wall' : ranged ? (rec.dmgType === 'arts' ? 'arts' : 'ranged') : 'melee';
+  const stats = normalizeSummon({ style, stats: rec.stats }).stats;
+  if (style === 'wall') return { stats, style, range: null };
+  const cells = (Array.isArray(rec.rangeGrid) ? rec.rangeGrid : []).filter((x) => Array.isArray(x));
+  const far = [...new Set(cells.filter(([, c]) => Number(c) > RANGE_VIEW.c1).map(([r]) => Number(r)))];
+  const range = normalizeRange({ cells, far });
+  return { stats, style, range: range.cells.length ? range : null };
 }
 
 /**

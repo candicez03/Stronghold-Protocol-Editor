@@ -1652,11 +1652,11 @@ body.bk-dragging .bk-gap { height: 10px; }
 .plan-wizard textarea {
   width: 100%;
 }
-.plan-goals {
+.plan-add {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 12px;
+  gap: 6px;
 }
 .plan-items {
   margin: 0;
@@ -1736,4 +1736,24 @@ body.bk-dragging .bk-gap { height: 10px; }
 .plan-note pre {
   white-space: pre-wrap;
   margin: 4px 0;
+}
+
+/* ---- 顶栏的保存状态 ---- */
+.save-status {
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background-color 0.4s, color 0.4s, border-color 0.4s;
+}
+.save-status.saved {
+  color: var(--ok);
+  border-color: var(--ok);
+  background: var(--ok-soft);
+}
+.save-status.flash {
+  color: var(--surface);
+  background: var(--ok);
 }

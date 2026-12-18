@@ -439,6 +439,26 @@ export const ACTIONS = Object.freeze({
       element: { type: 'enum', options: { random: '随机元素（神经、侵蚀、灼燃、凋亡、狂躁）', burn: '灼燃', erosion: '侵蚀', neural: '神经', apoptosis: '凋亡' }, def: 'random' },
     },
   },
+  rangeRegen: {
+    cat: 'support', side: 'battle', run: ['script'], text: '{who}攻击范围内的我方单位每秒回复其攻击力{value}的生命值，并回复其攻击力{ep}的元素损伤',
+    hint: '整场战斗有效。与官方【聚合】相同：生命回复速度按这名干员当时的攻击力，几名干员同时覆盖时相加；元素损伤每秒回复一次。元素损伤为 0 时不回复',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', pct: true, def: 0.05 }, ep: { type: 'value', pct: true, def: 0 } },
+  },
+  rangeShelter: {
+    cat: 'support', side: 'battle', run: ['script'], text: '{who}攻击范围内的所有干员获得{value}的庇护',
+    hint: '整场战斗有效，每秒检查一次。与官方【聚合】相同：几名干员同时覆盖时取最高的，不相加；离开范围后失去',
+    params: { who: { type: 'who', def: 'members' }, value: { type: 'value', pct: true, def: 0.1 } },
+  },
+  randomStatus: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}每次对敌人造成伤害时，有{p}的概率使目标随机获得一种异常状态（晕眩、恐惧、吸引、寒冷、麻痹、束缚），持续{sec}秒',
+    hint: '整场战斗有效。与官方【叙拉古】相同：元素损伤、生命流失、附加伤害和持续伤害不触发；每名干员成功一次后 0.2 秒内不再触发',
+    params: { who: { type: 'who', def: 'members' }, p: { type: 'value', pct: true, def: 0.3 }, sec: { type: 'value', def: 1 } },
+  },
+  abnormalBurst: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '敌人身上有{n}种及以上异常状态时，每秒对其自身及周围的敌人造成{value}点真实伤害',
+    hint: '整场战斗有效。与官方【叙拉古】相同：异常状态数晕眩、寒冷、恐惧、吸引、束缚、麻痹；周围为半径 1.1 格；伤害记在{who}中的第一名名下',
+    params: { who: { type: 'who', def: 'members' }, n: { type: 'int', min: 1, max: 6, def: 2 }, value: { type: 'value', def: 100 } },
+  },
   shareDamage: {
     cat: 'fight', side: 'battle', run: ['script'], text: '其他我方干员受到伤害时，其中{p}由场上的{who}平均承担',
     hint: '接在“战斗开始时”后面，整场战斗有效。承担的部分作为真实伤害平均分给场上的这些干员，与官方【坚守】相同',

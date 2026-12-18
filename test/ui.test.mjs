@@ -103,7 +103,7 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     await bond.getByText('丙').waitFor();
     await wizard.locator('.plan-items > li', { hasText: '新建召唤物' }).locator('input[maxlength="24"]').waitFor();
     // 添加一项后取消勾选
-    await wizard.getByLabel('添加一项').selectOption('roster');
+    await wizard.getByRole('group', { name: '添加一项' }).getByRole('button', { name: '＋ 调整商店和自选' }).click();
     const roster = wizard.locator('.plan-items > li', { hasText: '调整商店和自选' });
     await roster.locator('input[type=checkbox]').first().uncheck();
     await wizard.getByRole('button', { name: /^开始（3 项）$/ }).click();
@@ -719,7 +719,7 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     await page.getByRole('button', { name: '加一个技能' }).click();
     const skill = page.locator('section[data-section="skill"]');
     await skill.locator('label.field', { hasText: '名字' }).locator('input').waitFor();
-    const fields = [['名字', '打发'], ['每次攻击消耗的弹药', '5'], ['技能期间攻击力提升', '150'], ['技能期间的攻击间隔', '0.8'], ['技能攻击的倍率', '500']];
+    const fields = [['名字', '打发'], ['每次攻击消耗的弹药', '5'], ['技能期间攻击力增加', '150'], ['技能期间的攻击间隔', '0.8'], ['技能攻击的倍率', '500']];
     for (const [label, value] of fields) {
       const input = skill.locator('label.field', { hasText: label }).locator('input');
       await input.fill(value);

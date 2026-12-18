@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { addSummon, updateSummon, normalizeSummon, buildSummons, summonRecordId, ATTACK_STYLES, rangeGrid, checkSummon, RANGE_PRESETS, RANGE_FAR } from '../src/core/summons.js';
+import { addSummon, updateSummon, normalizeSummon, buildSummons, summonRecordId, ATTACK_STYLES, rangeGrid, checkSummon, RANGE_PRESETS, RANGE_FAR, summonFromToken } from '../src/core/summons.js';
 import { addBond, updateBond, buildBonds } from '../src/core/bonds.js';
 import { simScript } from '../src/core/script.js';
 import { newProject } from '../src/core/project.js';
@@ -155,4 +155,18 @@ test('接口：新建召唤物、列表、被盟约用着时不能删', async ()
   } finally {
     await editor.close();
   }
+});
+
+test('借用官方外观时读入官方召唤物的属性、攻击方式和攻击范围', () => {
+  const ranged = summonFromToken({ stats: { maxHp: 1200, atk: 350, def: 80, res: 10, blockCnt: 0, bat: 1.6 }, attackKind: 'ranged', dmgType: 'arts', rangeGrid: [[0, 0], [0, 1], [0, 15], [-1, 1]] });
+  assert.deepEqual(ranged.stats, { maxHp: 1200, atk: 350, def: 80, res: 10, blockCnt: 0, bat: 1.6 });
+  assert.equal(ranged.style, 'arts');
+  assert.deepEqual(ranged.range, { cells: [[-1, 1], [0, 0], [0, 1]], far: [0] }, '超出编辑器的行记为延伸到地图尽头');
+  assert.equal(summonFromToken({ stats: { atk: 200 }, attackKind: 'ranged', dmgType: 'phys', rangeGrid: [] }).style, 'ranged');
+  assert.deepEqual(summonFromToken({ stats: { atk: 200 }, position: 'MELEE', rangeGrid: [] }).range, null, '没有范围时用攻击方式的默认范围');
+  const wall = summonFromToken({ stats: { maxHp: 3000, atk: 0, blockCnt: 0 }, attackKind: 'melee', rangeGrid: [[0, 0]] });
+  assert.deepEqual([wall.style, wall.range, wall.stats.atk], ['wall', null, 0], '攻击力为 0 时不攻击');
+  assert.equal(wall.stats.bat, 1.2, '缺少的属性用默认值');
+  assert.equal(summonFromToken(null), null);
+  assert.equal(summonFromToken({ name: '没有属性' }), null);
 });

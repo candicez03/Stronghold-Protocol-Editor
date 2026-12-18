@@ -227,10 +227,12 @@ function SkillSection({ s, save, options, issues }) {
   const num = (f, { pct = false, int = false } = {}) => {
     const def = F[f];
     const shown = pct ? Math.round(k[f] * 1000) / 10 : k[f];
+    const sign = def.plus ? '+' : '';
     return html`<label class="field">
-      <span>${def.label}<span class="muted small">（${pct ? `${def.min * 100}%–${def.max * 100}%` : `${def.min}–${def.max}`}）</span></span>
-      <span class="input-row"><input type="number" min=${pct ? def.min * 100 : def.min} max=${pct ? def.max * 100 : def.max} step=${pct ? 5 : def.step} value=${shown}
+      <span>${def.label}<span class="muted small">（${pct ? `${sign}${def.min * 100}%–${sign}${def.max * 100}%` : `${def.min}–${def.max}`}）</span></span>
+      <span class="input-row">${sign}<input type="number" min=${pct ? def.min * 100 : def.min} max=${pct ? def.max * 100 : def.max} step=${pct ? 5 : def.step} value=${shown}
         onChange=${(e) => { const v = Number(e.currentTarget.value); set({ [f]: pct ? v / 100 : int ? Math.trunc(v) : v }); }} />${pct ? ' %' : ''}</span>
+      ${def.hint && html`<span class="muted small">${def.hint}</span>`}
     </label>`;
   };
   return html`<section data-section="skill" class="skill-box">
@@ -281,8 +283,21 @@ function LookSection({ s, save, options, issues }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(null); // 正在调整的图片：刚选择的文件，或已保存的 PNG
+  const [read, setRead] = useState(null); // 刚按官方召唤物读入的属性：{ name, prev }，prev 供“恢复原来的属性”
   const file = useRef(null);
   const current = s.look?.ref ? options.looks.find((l) => l.key === s.look.ref) : null;
+  /** 借用外观，同时读入这个官方召唤物的属性、攻击方式和攻击范围 */
+  const pick = async (l) => {
+    setOpen(false);
+    const prev = { style: s.style, stats: s.stats, range: s.range };
+    await save({ look: { ref: l.key }, ...(l.from ?? {}) });
+    setRead(l.from ? { name: l.name, prev } : null);
+  };
+  const reread = async () => {
+    const prev = { style: s.style, stats: s.stats, range: s.range };
+    await save(current.from);
+    setRead({ name: current.name, prev });
+  };
   const upload = (e) => {
     const f = e.currentTarget.files?.[0];
     e.currentTarget.value = '';
@@ -301,9 +316,12 @@ function LookSection({ s, save, options, issues }) {
       <button class="small" onClick=${() => setOpen(!open)}>借用官方召唤物外观</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
       ${s.look?.png && html`<button class="small" onClick=${() => setEditing(s.look.png)}>调整图片…</button>`}
+      ${current?.from && !read && html`<button class="small" onClick=${reread}>按这个官方召唤物重新读取属性</button>`}
       ${s.look && html`<button class="ghost small" onClick=${() => save({ look: null })}>清除</button>`}
       <input ref=${file} type="file" accept="image/*" hidden onChange=${upload} />
     </div>
+    ${read && html`<p class="member-notice small" role="status">已按官方召唤物“${read.name}”读入属性、攻击方式和攻击范围，可以在上面再改。
+      <button class="link small" onClick=${async () => { await save(read.prev); setRead(null); }}>恢复原来的属性</button></p>`}
     ${editing &&
     html`<${ImageEditor}
       target="summon"
@@ -319,12 +337,12 @@ function LookSection({ s, save, options, issues }) {
     html`<div>
       <input type="search" placeholder="搜索召唤物名字…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
       <div class="icon-grid look-grid">
-        ${looks.map((l) => html`<button class=${s.look?.ref === l.key ? 'active' : ''} title=${l.key} onClick=${() => { save({ look: { ref: l.key } }); setOpen(false); }}>
+        ${looks.map((l) => html`<button class=${s.look?.ref === l.key ? 'active' : ''} title=${l.key} onClick=${() => pick(l)}>
           <${LookImage} look=${l} /><span class="small">${l.name}</span>
         </button>`)}
       </div>
     </div>`}
-    <p class="muted small">借用官方外观时，插件中只写入引用，不包含任何官方文件。上传的图片可以缩放、拖动，并把背景色设为透明，最后存为 256×256 的 PNG 放入插件。</p>
+    <p class="muted small">借用官方外观时，同时读入这个官方召唤物的属性、攻击方式和攻击范围。插件中只写入外观的引用，不包含任何官方文件。上传的图片可以缩放、拖动，并把背景色设为透明，最后存为 256×256 的 PNG 放入插件。</p>
   </section>`;
 }
 

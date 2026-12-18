@@ -38,7 +38,7 @@ import {
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, officialTraitText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
-import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS } from '../core/summons.js';
+import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS, summonFromToken } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** 编辑器的版本号（测试版安装包为 x.y.z-dev.N），反馈问题时需要注明。 */
@@ -423,6 +423,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction, canDiy: reach.canDiy(x.charId) })),
       diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions, canShop: reach.canShop(x.charId) })),
       factions: o.factions.map((f) => ({ id: f.id, label: f.label, shop: f.shop.length, diy: f.diy.length })),
+      // 其他一期才有的干员（例如第三期中的隐现）：在向导中选择后，开始时加入这一期的商店或自选
+      others: [...otherVersionOps(project).values()]
+        .filter((x) => !o.shop.some((y) => y.charId === x.charId) && !o.diy.some((y) => y.charId === x.charId))
+        .map((x) => ({ charId: x.charId, name: x.name, from: x.from, faction: x.faction, canShop: reach.canShop(x.charId), canDiy: reach.canDiy(x.charId) }))
+        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh')),
     };
   }
 
@@ -617,6 +622,36 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
+  /**
+   * 只在其他版本出现的干员（商店干员，或者只能自选的干员）：可以加入该版本的商店或自选（“商店和自选”页、新建向导共用）。
+   * diy：该版本有其自选资料；diyOnly：哪一期的商店都没有，只有其他版本的自选资料。
+   * @returns {Map<string, any>}
+   */
+  function otherVersionOps(project) {
+    const v = project.gameVersion;
+    const here = new Set(Object.values(install.table(v, 'chess')).filter(isShopRecord).map((rec) => rec.charId));
+    const diy = install.table(v, 'backups').diy?.operators ?? {};
+    const r = normalizeRoster(project.roster);
+    const others = new Map();
+    for (const ver of install.versions) {
+      if (ver.id === v) continue;
+      for (const rec of Object.values(install.table(ver.id, 'chess'))) {
+        if (!isShopRecord(rec) || here.has(rec.charId) || others.has(rec.charId)) continue;
+        others.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: rec.nationId ?? null, official: false, inShop: r.shop[rec.charId] === true, from: ver.label, diy: !!diy[rec.charId] });
+      }
+    }
+    for (const ver of install.versions) {
+      if (ver.id === v) continue;
+      const b = install.table(ver.id, 'backups');
+      for (const [c, o] of Object.entries(b.diy?.operators ?? {})) {
+        if (here.has(c) || others.has(c) || diy[c] || !b.units?.[c]?.forms) continue;
+        const u = b.units[c];
+        others.set(c, { charId: c, name: o.name ?? u.name ?? c, tier: null, rarity: o.rarity ?? u.rarity, profession: o.profession ?? u.profession, faction: u.nationId ?? o.powers?.[0] ?? null, official: false, inShop: r.shop[c] === true, from: `${ver.label}的自选`, diy: false, diyOnly: true });
+      }
+    }
+    return others;
+  }
+
   function rosterView(project) {
     const v = project.gameVersion;
     const chess = install.table(v, 'chess');
@@ -635,24 +670,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!isShopRecord(rec) || shop.has(rec.charId)) continue;
       shop.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: true, inShop: r.shop[rec.charId] !== false, from: null });
     }
-    // 只在其他版本出现的干员（商店干员，或者只能自选的干员）：可以加入该版本的商店或自选
-    const others = new Map();
-    for (const ver of install.versions) {
-      if (ver.id === v) continue;
-      for (const rec of Object.values(install.table(ver.id, 'chess'))) {
-        if (!isShopRecord(rec) || shop.has(rec.charId) || others.has(rec.charId)) continue;
-        others.set(rec.charId, { charId: rec.charId, name: rec.name, tier: rec.tier, rarity: rec.rarity, profession: rec.profession, faction: faction(rec), official: false, inShop: r.shop[rec.charId] === true, from: ver.label, diy: !!diy[rec.charId] });
-      }
-    }
-    for (const ver of install.versions) {
-      if (ver.id === v) continue;
-      const b = install.table(ver.id, 'backups');
-      for (const [c, o] of Object.entries(b.diy?.operators ?? {})) {
-        if (shop.has(c) || others.has(c) || diy[c] || !b.units?.[c]?.forms) continue;
-        const u = b.units[c];
-        others.set(c, { charId: c, name: o.name ?? u.name ?? c, tier: null, rarity: o.rarity ?? u.rarity, profession: o.profession ?? u.profession, faction: u.nationId ?? o.powers?.[0] ?? null, official: false, inShop: r.shop[c] === true, from: `${ver.label}的自选`, diy: false, diyOnly: true });
-      }
-    }
+    const others = otherVersionOps(project);
     const nameOf = (c) => shop.get(c)?.name ?? others.get(c)?.name ?? diy[c]?.name ?? c;
     const withTier = (o) => (r.tier[o.charId] ? { ...o, officialTier: o.tier, tier: r.tier[o.charId] } : o);
     const tierFor = (o) => o.tier ?? Math.min(6, Math.max(1, Number(o.rarity) || 1));
@@ -1198,12 +1216,16 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 新召唤物 ----
 
-  /** 可借用的官方召唤物外观：原版美术清单中的 tokens，名字取任一游戏版本中的召唤物记录。 */
+  /**
+   * 可借用的官方召唤物外观：原版美术清单中的 tokens，名字取任一游戏版本中的召唤物记录（优先工程的版本）。
+   * from：这个官方召唤物的属性、攻击方式和攻击范围，借用外观时一并读入。
+   */
   function summonOptions(project) {
-    const names = {};
-    for (const v of install.versions) for (const [id, r] of Object.entries(install.table(v.id, 'tokens'))) if (r?.name && !names[id]) names[id] = r.name;
+    const recs = {};
+    const order = [project.gameVersion, ...install.versions.map((v) => v.id).filter((id) => id !== project.gameVersion)];
+    for (const v of order) for (const [id, r] of Object.entries(install.table(v, 'tokens'))) if (r?.name && !recs[id]) recs[id] = r;
     return {
-      looks: Object.keys(install.summonLooks()).map((key) => ({ key, name: names[key] ?? key })),
+      looks: Object.keys(install.summonLooks()).map((key) => ({ key, name: recs[key]?.name ?? key, from: summonFromToken(recs[key]) })),
       styles: Object.entries(ATTACK_STYLES).map(([id, st]) => ({ id, label: st.label })),
       stats: SUMMON_STATS,
       atkScale: ATK_SCALE,

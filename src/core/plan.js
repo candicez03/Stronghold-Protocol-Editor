@@ -46,20 +46,33 @@ export function tierLines(text) {
   return out;
 }
 
-/** 描述中提到的盟约名：“加个拉特兰盟约”“新建“冰雪”盟约”“拉特兰盟约”。 */
+/** 盟约名前面的动词、量词和“叫做”这类词：“改拉特兰盟约”“新建一个冰雪盟约”“名字叫冰雪盟约”。 */
+const NAME_LEAD = /^(?:想要|想|要|我|新建|新增|加个|加|做|添加|写|弄|设计|修改|改一下|改改|改|调整|顺便|再|把|给|让|将|一个|一种|两个|几个|个|新的|名字叫做|名字叫|名字是|名叫|名为|叫做|叫|称为|是)+/;
+/** 不是名字的词 */
+const NOT_NAME = /^(?:官方|新|新的|这个|那个|一个|两个|几个|这|那|该|本)?$/;
+
+/** 描述中提到的盟约名：“加个拉特兰盟约”“新建“冰雪”盟约”“新盟约叫冰雪”“冰雪盟约和火焰盟约”。 */
 function bondNamesIn(text) {
   const names = [];
-  const add = (n) => {
-    const name = n.replace(/^(?:一个|个|新的|一个新的)/, '').trim();
-    if (name && name.length <= 12 && !names.includes(name)) names.push(name);
+  const one = (raw) => {
+    let name = raw.trim().replace(NAME_LEAD, '').replace(/盟约$/, '').replace(/的$/, '').trim();
+    // “和火焰”：连接词后面还有两个字以上时去掉（“和平”不变）
+    if (/^[和与及]/.test(name) && name.length >= 3) name = name.slice(1);
+    if (!NOT_NAME.test(name) && name.length <= 12 && !names.includes(name)) names.push(name);
+  };
+  // “冰雪和火焰”：两边都有两个字以上时分开
+  const add = (raw) => {
+    const parts = raw.split(/[、，,]|(?<=[一-鿿]{2})[和与及](?=[一-鿿]{2})/);
+    for (const p of parts) one(p);
   };
   for (const m of text.matchAll(/[“"]([^”"\n]{1,12})[”"]\s*盟约/g)) add(m[1]);
+  // “新建盟约“冰雪””“新盟约：“冰雪””
+  for (const m of text.matchAll(/盟约[：:]?\s*[“"]([^”"\n]{1,12})[”"]/g)) add(m[1]);
+  // “新盟约叫“冰雪””“盟约名为冰雪”
+  for (const m of text.matchAll(/盟约[，,]?(?:名字叫做|名字叫|名字是|名叫|名为|叫做|叫|称为)\s*[“"]?([一-鿿A-Za-z0-9·]{1,12})[”"]?/g)) add(m[1]);
   for (const m of text.matchAll(/(?:新建|新增|加|做|添加|写|弄|设计)(?:一个|个)?(?:新的)?([一-鿿A-Za-z0-9·]{1,12}?)盟约/g)) add(m[1]);
-  for (const m of text.matchAll(/([一-鿿]{2,8})盟约/g)) {
-    // “改拉特兰盟约”“把拉特兰盟约”：去掉前面的动词
-    add(m[1].replace(/^(?:想|要|我|新建|新增|加个|加|做|添加|修改|改一下|改改|改|调整|顺便|再|把|给|让|将)+/, ''));
-  }
-  return names.filter((n) => !/^(?:官方|新|这个|那个|一个)$/.test(n));
+  for (const m of text.matchAll(/([一-鿿]{2,8})盟约/g)) add(m[1]);
+  return names;
 }
 
 /** 描述中提到的召唤物名字。 */
@@ -242,22 +255,35 @@ export function normalizeSwitches(raw) {
 }
 
 /**
- * 换边后的商店和自选名单（向导中挑选成员用）。
+ * 换边后的商店和自选名单（向导中挑选成员用）。其他一期才有的干员在 switches 中记为 shop / diy 时加入对应的名单。
  * @param {{ charId: string, name: string, faction?: string|null }[]} shop 工程当前的商店干员
  * @param {{ charId: string, name: string, factions?: string[] }[]} diy 工程当前的自选干员
  * @param {Record<string, 'shop'|'diy'>} switches
+ * @param {{ charId: string, name: string, faction?: string|null }[]} [others] 其他一期才有的干员
  */
-export function planPools(shop, diy, switches) {
+export function planPools(shop, diy, switches, others = []) {
   return {
     shop: [
       ...shop.filter((o) => switches[o.charId] !== 'diy'),
       ...diy.filter((o) => switches[o.charId] === 'shop').map((o) => ({ ...o, faction: o.factions?.[0] ?? null })),
+      ...others.filter((o) => switches[o.charId] === 'shop'),
     ],
     diy: [
       ...diy.filter((o) => switches[o.charId] !== 'shop'),
       ...shop.filter((o) => switches[o.charId] === 'diy').map((o) => ({ ...o, factions: o.faction ? [o.faction] : [] })),
+      ...others.filter((o) => switches[o.charId] === 'diy').map((o) => ({ ...o, factions: o.faction ? [o.faction] : [] })),
     ],
   };
+}
+
+/**
+ * 其他一期才有的干员不再出现在任何计划项的名单中时，去掉它的加入记录（否则开始时仍会加入这一期的商店或自选）。
+ * @param {{ items: any[], switches?: Record<string, 'shop'|'diy'> }} draft @param {Set<string>} otherIds
+ * @returns {Record<string, 'shop'|'diy'>}
+ */
+export function pruneOthers(draft, otherIds) {
+  const used = new Set(draft.items.flatMap((x) => [...(x.members ?? []), ...(x.diyMembers ?? []), ...(x.operators ?? [])]));
+  return Object.fromEntries(Object.entries(draft.switches ?? {}).filter(([c]) => !otherIds.has(c) || used.has(c)));
 }
 
 /**

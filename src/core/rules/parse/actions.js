@@ -328,6 +328,58 @@ const ACTIONS = [
       return w ? [{ t: 'abnormalBurst', ...w, n: Number(m[1]), value: env.value(Number(m[2])) }] : undefined;
     },
   },
+  {
+    // 第二期【奥术】：“【奥术】干员造成法术伤害时使目标受到的法术伤害提升20%，持续3秒”
+    re: /^(【[^】]+】|本盟约)干员造成法术伤害时使目标受到的法术伤害提升(\d+(?:\.\d+)?)%，持续(\d+(?:\.\d+)?)秒$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'artsVuln', ...w, value: env.value(Number(m[2]) / 100), sec: env.value(Number(m[3])) }] : undefined;
+    },
+  },
+  // 第三期【奥术】第 2 档（见 clauses.js 的 REWRITES）：“场上所有敌人每次受到伤害时法术抗性-1（至多-30）”“【奥术】干员攻击范围内的敌人隐匿效果失效”
+  {
+    re: /^场上所有敌人受到伤害后法术抗性降低(\d+)点，累计下限为(-?\d+(?:\.\d+)?)$/,
+    side: 'battle',
+    build: (m, env) => (!env.when || ['always', 'battleStart'].includes(env.when.t) ? [{ t: 'resShred', step: Number(m[1]), floor: env.value(Number(m[2])) }] : undefined),
+  },
+  {
+    re: /^(【[^】]+】|本盟约)干员攻击范围内的敌人隐匿效果失效$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'revealStealth', ...w }] : undefined;
+    },
+  },
+  // 第二期【卡西米尔】第 2 档（见 clauses.js 的 REWRITES）
+  {
+    re: /^(【[^】]+】|本盟约)干员阻挡敌人期间每(\d+(?:\.\d+)?)秒对周围敌人造成攻击力(\d+(?:\.\d+)?)%的真实伤害和(\d+(?:\.\d+)?)秒晕眩$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'blockPulse', ...w, every: Number(m[2]), value: env.value(Number(m[3]) / 100), stun: env.value(Number(m[4])), radius: 0.8 }] : undefined;
+    },
+  },
+  {
+    re: /^(【[^】]+】|本盟约)干员未阻挡敌人期间攻击附带攻击力(\d+(?:\.\d+)?)%的真实伤害$/,
+    side: 'battle',
+    build(m, env) {
+      const w = !env.when || ['always', 'battleStart'].includes(env.when.t) ? bondWho(m[1], env) : null;
+      return w ? [{ t: 'unblockedRider', ...w, value: env.value(Number(m[2]) / 100) }] : undefined;
+    },
+  },
+  {
+    // 第二期【叙拉古】第 2 档（见 clauses.js 的 REWRITES）：隐匿时长与第 1 档的“持续{1}秒”相同，按官方数据的 {1} 取数值
+    re: /^(【[^】]+】|本盟约)干员每次上场都进入与第1档等时长的隐匿状态，脱离隐匿(\d+(?:\.\d+)?)秒内仍算，期间造成伤害有(\d+(?:\.\d+)?)%概率追加(\d+(?:\.\d+)?)点真实伤害并恐惧(\d+(?:\.\d+)?)秒$/,
+    side: 'battle',
+    build(m, env) {
+      const w = env.when?.t === 'battleStart' ? bondWho(m[1], env) : null;
+      const d = env.ctx.templateParams && env.ctx.templateParams.get(1);
+      if (!w || !d || !(d.base > 0)) return undefined;
+      const sec = { n: d.base, ...(d.perStack ? { layer: { add: d.perStack, every: 1, bond: 'this' } } : {}) };
+      return [{ t: 'stealthAmbush', ...w, sec, end: { n: Number(m[2]) }, p: { n: Number(m[3]) / 100 }, value: env.value(Number(m[4])), fear: { n: Number(m[5]) } }];
+    },
+  },
   // 【炎】：“全场敌人元素损伤恢复速度增加40%”（原版的 EP_BREAK_RECOVER_SPEED：爆发后的冷却）
   { re: /^全场敌人元素损伤恢复速度增加(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { value }) => [{ t: 'burstRecover', element: 'all', value: value(Number(m[1]) / 100) }] },
   {

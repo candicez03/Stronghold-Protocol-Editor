@@ -361,6 +361,208 @@ export const BATTLE_ACTIONS = {
       if (sec > 0 && status) battle.applyStatus(t, status, { duration: sec, source: u });
     });
   },
+  // 与原版第二期【奥术】相同：干员本人造成法术伤害时，目标受到的法术伤害乘 (1 + value)；
+  // 同一名敌人只保留最高的一份（battle.applyStrongest，同名效果取最高），键按规则区分，几名玩家同场时共用
+  artsVuln(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'artsVuln:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on || !battle.applyStrongest) return;
+    k.state.used[done] = 1;
+    const key = 'sp-editor:artsVuln:' + ctx.rule.id;
+    const all = Object.assign({}, ctx, { only: null });
+    const mods = (v) => ({ artsTakenMul: v });
+    battle.on('damaged', (c) => {
+      const u = c.source;
+      const t = c.target;
+      if (!u || !t || c.type !== 'arts' || t.side !== 'enemy' || !t.alive || u.kind !== 'op') return;
+      if (k.targetsOf(a, all).indexOf(u) < 0) return;
+      const v = Number(k.value(a.value, ctx)) || 0;
+      const sec = Number(k.value(a.sec, ctx)) || 0;
+      if (v > 0 && sec > 0) battle.applyStrongest(t, key, { duration: sec, value: 1 + v, mods, source: u });
+    });
+  },
+  // 与原版第三期【奥术】第 2 档相同：敌人每次受到伤害（元素损伤和生命流失除外）后法术抗性降低 step，累计不低于下限；
+  // 几名玩家同场时共用一份，下限按其中最低的（层数最高的玩家），不低于 -100。法术抗性低于 0 的部分按原版换成受到的法术伤害倍率
+  resShred(a, ctx, k) {
+    const battle = k.battle;
+    const reg = 'resShred:' + ctx.rule.id;
+    const list = k.state.used[reg];
+    if (list) {
+      if (list.indexOf(ctx) < 0 && !list.some((c) => c.ps === ctx.ps)) list.push(ctx);
+      return;
+    }
+    if (!battle.on) return;
+    const ctxs = [ctx];
+    k.state.used[reg] = ctxs;
+    const key = 'sp-editor:resShred:' + ctx.rule.id;
+    const acc = new Map();
+    battle.on('damaged', (c) => {
+      const t = c.target;
+      const dmg = c.dmg;
+      if (!t || t.side !== 'enemy' || !t.alive || !dmg || dmg.type === 'element' || dmg.type === 'elemental') return;
+      if (Array.isArray(dmg.tags) && dmg.tags.indexOf('hpLoss') >= 0) return;
+      let floor = Infinity;
+      for (const x of ctxs) floor = Math.min(floor, Number(k.value(a.floor, x)) || 0);
+      floor = Math.max(-100, floor);
+      const prev = acc.get(t) || 0;
+      if (!(prev > floor)) return;
+      const now = Math.max(floor, prev - (Number(a.step) || 1));
+      acc.set(t, now);
+      const effective = ((t.base && Number(t.base.res)) || 0) + now;
+      const shown = Math.min(100, Math.max(0, effective));
+      const official = (100 - effective) / 100;
+      const engine = (100 - shown) / 100;
+      const mods = { resFlat: now };
+      if (engine > 0 && Math.abs(official - engine) > 1e-9) mods.artsTakenMul = official / engine;
+      battle.addBuff(t, { key, mods, persist: true, allowDead: true, refresh: 'replace' });
+    });
+  },
+  // 与原版第三期【奥术】第 2 档相同：隐匿的敌人在任一名（几名玩家同场时包括其他玩家的）这些干员的攻击范围内时隐匿失效，离开后恢复
+  revealStealth(a, ctx, k) {
+    const battle = k.battle;
+    const reg = 'reveal:' + ctx.rule.id;
+    const list = k.state.used[reg];
+    if (list) {
+      if (!list.some((c) => c.ps === ctx.ps)) list.push(ctx);
+      return;
+    }
+    if (!battle.every) return;
+    const ctxs = [ctx];
+    k.state.used[reg] = ctxs;
+    const key = 'sp-editor:reveal:' + ctx.rule.id;
+    const sync = () => {
+      const members = [];
+      for (const x of ctxs) for (const m of k.targetsOf(a, Object.assign({}, x, { only: null }))) if (m.alive) members.push(m);
+      for (const e of battle.enemies) {
+        if (!e) continue;
+        const held = (e.buffs || []).some((b) => b && b.key === key);
+        const inside = e.alive && e.s && e.s.flags && e.s.flags.stealth && members.some((m) => k.inRange(m, e));
+        if (inside) {
+          if (!held) battle.addBuff(e, { key, flags: { reveal: true }, duration: Infinity, refresh: 'replace' });
+        } else if (held) battle.removeBuff(e, key);
+      }
+    };
+    battle.every(0.2, sync);
+    if (battle.on) battle.on('statusApplied', (c) => { if (c && c.status === 'stealth' && c.target && c.target.side === 'enemy') sync(); });
+  },
+  // 与原版第二期【卡西米尔】相同：每 every 秒，正在阻挡敌人的这些干员对半径 radius 内的敌人（不含隐匿和不可选中的）造成真实伤害并晕眩
+  blockPulse(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'blockPulse:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.every || !battle.foesInRadius) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    const iv = Number(a.every) || 0;
+    if (!(iv > 0)) return;
+    battle.every(iv, () => {
+      const scale = Number(k.value(a.value, ctx)) || 0;
+      const stun = Number(k.value(a.stun, ctx)) || 0;
+      if (!(scale > 0)) return;
+      for (const m of k.targetsOf(a, all)) {
+        if (!m.alive || !m.blocking || !m.blocking.length) continue;
+        const hits = battle.foesInRadius(m.x, m.y, Number(a.radius) || 0.8);
+        const amount = scale * ((m.s && m.s.atk) || m.atk || 0);
+        for (const e of hits) {
+          if (!e.alive) continue;
+          battle.dealDamage({ source: m, target: e, amount, type: 'true', attackType: 'NORMAL', applyWay: 'NONE', dodgeMode: 'ignore', isSplash: true, tags: ['sp-editor:kaz'] });
+          if (e.alive && stun > 0) battle.applyStatus(e, 'stun', { duration: stun, source: m });
+        }
+      }
+    });
+  },
+  // 与原版第二期【卡西米尔】相同：这些干员未阻挡敌人时，每次普通伤害后追加一次无来源的真实伤害（记在干员名下）
+  unblockedRider(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'unblocked:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    battle.on('damaged', (c) => {
+      const u = c.source;
+      const t = c.target;
+      const dmg = c.dmg;
+      if (!u || !t || !dmg || t.side !== 'enemy' || !t.alive || dmg.type === 'element') return;
+      const tags = Array.isArray(dmg.tags) ? dmg.tags : [];
+      if (tags.indexOf('hpLoss') >= 0 || tags.indexOf('sp-editor:kaz') >= 0 || k.attackType(dmg) !== 'NORMAL') return;
+      if (u.blocking && u.blocking.length) return;
+      if (k.targetsOf(a, all).indexOf(u) < 0) return;
+      const scale = Number(k.value(a.value, ctx)) || 0;
+      if (!(scale > 0)) return;
+      battle.dealDamage({ source: null, credit: u, target: t, amount: scale * ((u.s && u.s.atk) || u.atk || 0), type: 'true', attackType: 'ADDITION', applyWay: 'NONE', calculation: 'precomputed', dodgeMode: 'ignore', origin: dmg, tags: ['sp-editor:kaz'] });
+    });
+  },
+  // 与原版第二期【叙拉古】第 2 档相同：这些干员每次部署后隐匿 sec 秒；隐匿中（任何来源）或这份隐匿结束 end 秒内造成普通伤害时，
+  // 按伪随机概率（原版 prdConstant：第 n 次尝试的概率为 n × c，触发后 n 归零；每名玩家共用一个 n）追加真实伤害并恐惧
+  stealthAmbush(a, ctx, k) {
+    const battle = k.battle;
+    const done = 'ambush:' + ctx.rule.id + ':' + ctx.ps.playerId;
+    if (k.state.used[done] || !battle.on) return;
+    k.state.used[done] = 1;
+    const all = Object.assign({}, ctx, { only: null });
+    const key = 'sp-editor:ambush:' + ctx.rule.id;
+    const endAt = new Map();
+    const hide = (u) => {
+      const dur = Number(k.value(a.sec, ctx)) || 0;
+      if (!(dur > 0)) return;
+      endAt.set(u, Infinity);
+      const off = () => { endAt.set(u, battle.time); };
+      battle.addBuff(u, { key, duration: dur, flags: { stealth: true }, status: 'stealth', onExpire: off, onRemove: off });
+    };
+    // 开场的部署在“战斗开始时”之前（原版 lifecycle.js），在场的干员同一时刻补上
+    for (const u of k.targetsOf(a, all)) if (u.alive) hide(u);
+    battle.on('deploy', (c) => {
+      const u = c && c.unit;
+      if (u && k.targetsOf(a, all).indexOf(u) >= 0) hide(u);
+    });
+    const prd = (p) => {
+      if (!(p > 0)) return 0;
+      if (p >= 1) return 1;
+      const rate = (c) => {
+        let exp = 0, notYet = 1;
+        const nMax = Math.ceil(1 / c) + 1;
+        for (let n = 1; n <= nMax && notYet > 0; n++) {
+          const pn = Math.min(1, n * c);
+          exp += n * notYet * pn;
+          notYet *= 1 - pn;
+        }
+        return exp > 0 ? 1 / exp : 1;
+      };
+      let lo = 0, hi = p;
+      for (let i = 0; i < 50; i++) {
+        const mid = (lo + hi) / 2;
+        if (rate(mid) < p) lo = mid;
+        else hi = mid;
+      }
+      return (lo + hi) / 2;
+    };
+    const c0 = prd(Number(k.value(a.p, ctx)) || 0);
+    if (!(c0 > 0)) return;
+    const rolls = (dmg) => {
+      if (!dmg || dmg.isSplash || dmg.sourceless || dmg.type === 'element' || dmg.type === 'elemental') return false;
+      for (const t of Array.isArray(dmg.tags) ? dmg.tags : []) {
+        if (t === 'dot' || t === 'periodic' || t === 'addition' || t === 'item' || t === 'hpLoss') return false;
+        if (typeof t === 'string' && (t.indexOf('bond:') === 0 || t.indexOf('sp-editor:') === 0)) return false;
+      }
+      return true;
+    };
+    let n = 0;
+    battle.on('damaged', (c) => {
+      const u = c.source;
+      const t = c.target;
+      if (!u || !t || t.side !== 'enemy' || !t.alive || !rolls(c.dmg)) return;
+      if (k.targetsOf(a, all).indexOf(u) < 0) return;
+      const end = Number(k.value(a.end, ctx)) || 0;
+      const hidden = (u.s && u.s.flags && u.s.flags.stealth) || battle.time <= (endAt.has(u) ? endAt.get(u) : -Infinity) + end + 1e-9;
+      if (!hidden) return;
+      n++;
+      if (!(battle.rng() < Math.min(1, c0 * n))) return;
+      n = 0;
+      const amount = Number(k.value(a.value, ctx)) || 0;
+      if (amount > 0) battle.dealDamage({ source: u, target: t, amount, type: 'true', canDodge: false, tags: ['sp-editor:ambush'] });
+      const fear = Number(k.value(a.fear, ctx)) || 0;
+      if (t.alive && fear > 0) battle.applyStatus(t, 'fear', { duration: fear, source: u });
+    });
+  },
   // 与原版【叙拉古】第三期相同：每 1 秒，身上有 n 种及以上异常状态的敌人对半径 1.1 格内的敌人（包括自己）造成无来源的真实伤害
   abnormalBurst(a, ctx, k) {
     const battle = k.battle;

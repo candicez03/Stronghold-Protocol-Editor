@@ -74,17 +74,28 @@ export function prepHandler(RULES) {
   }
   /**
    * 随机获得一名干员（“获得干员”积木的随机干员）。盟约为 'most' 时取当前人数最多的盟约，人数相同的随机排序，依次尝试；
-   * notSelf 时不会是本干员（精锐和普通算同一名）。
+   * notSelf 时不会是本干员（精锐和普通算同一名）。shopAny 与原版的 gain_bond_char_per_round 相同：先在不高于调度中心等级的
+   * 干员中随机，没有时再在任意等阶中随机。min 与原版 shopEligible 随机池的 minTier 相同。elite 时获得这名干员的精锐。
    */
   function rollChess(a, x) {
     const ctx = x.ctx;
     const opts = {};
-    if (a.tier === 'shop') opts.maxTier = ctx.shopLevel();
+    const filters = [];
+    if (a.tier === 'shop' || a.tier === 'shopAny') opts.maxTier = ctx.shopLevel();
     if (a.tier === 'same' && x.piece) opts.tier = rec(ctx, x.piece).tier;
+    if (a.tier === 'min') {
+      const min = Number(a.minTier) || 1;
+      filters.push((id) => (Number(rec(ctx, { id }).tier) || 0) >= min);
+    }
     if (a.notSelf === 'yes' && x.piece) {
       const self = String(x.piece.id).replace(/_[ab]$/, '');
-      opts.filter = (id) => String(id).replace(/_[ab]$/, '') !== self;
+      filters.push((id) => String(id).replace(/_[ab]$/, '') !== self);
     }
+    if (filters.length) opts.filter = (id) => filters.every((f) => f(id));
+    const roll = (o) => {
+      const id = ctx.rollChess(o);
+      return id && a.elite === 'yes' && ctx.gd && ctx.gd.goldenIdOf ? ctx.gd.goldenIdOf(id) || id : id;
+    };
     let list = [a.bond ? bondOf(a.bond, x.rule) : null];
     if (a.bond === 'most') {
       let best = [];
@@ -97,7 +108,8 @@ export function prepHandler(RULES) {
       list = best.length > 1 ? ctx.rng.shuffle(best.slice()) : best;
     }
     for (const bond of list) {
-      const id = ctx.rollChess(bond ? Object.assign({ bond }, opts) : opts);
+      const o = bond ? Object.assign({ bond }, opts) : opts;
+      const id = roll(o) || (a.tier === 'shopAny' ? roll(Object.assign({}, o, { maxTier: 6 })) : null);
       if (id && ctx.grantChess(id)) return;
     }
   }

@@ -40,6 +40,8 @@ export const whenOk = (def, obj) => !def?.when || Object.entries(def.when).every
 
 /** enum 选项的文字和可用阶段（选项可以是字符串或 { label, side }）。 */
 export const optionLabel = (o) => (typeof o === 'string' ? o : o?.label ?? '');
+/** enum 选项在白话里的写法：有 text 时用 text（可以带参数），否则用 label。 */
+export const optionText = (o) => (typeof o === 'string' ? o : o?.text ?? o?.label ?? '');
 export const optionSide = (o) => (typeof o === 'string' ? 'both' : o?.side ?? 'both');
 
 /** 挂载点：效果所在的位置。 */
@@ -78,6 +80,7 @@ export const WHO = Object.freeze({
   ground: { label: '我方地面干员', side: 'battle', subject: 'ally', byBond: '{bond}地面干员' },
   ranged: { label: '我方远程干员', side: 'battle', subject: 'ally', byBond: '{bond}远程干员' },
   elite: { label: '我方精锐干员', side: 'both', subject: 'ally', byBond: '{bond}精锐干员' },
+  nonElite: { label: '我方非精锐干员', side: 'battle', subject: 'ally', byBond: '{bond}非精锐干员' },
   equipped: { label: '携带装备的我方干员', side: 'battle', subject: 'ally', byBond: '携带装备的{bond}干员' },
   around4: { label: '周围4格的我方干员', side: 'battle', subject: 'ally', byBond: '周围4格的{bond}干员', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
   around8: { label: '周围8格的我方干员', side: 'battle', subject: 'ally', byBond: '周围8格的{bond}干员', hint: '作为触发者时看本干员周围；作为动作的对象时看触发者周围' },
@@ -98,6 +101,7 @@ export const WHO = Object.freeze({
   rowEnd: { label: '同一行最右边的干员', side: 'battle', byBond: '同一行最右边的{bond}干员', hint: '规则主人所在的一行中最靠右的一名干员（以本方棋盘的方向为准）；作为动作的对象时看触发者所在的一行' },
   alliesInRange: { label: '攻击范围内的我方干员', side: 'battle', subject: 'ally', byBond: '攻击范围内的{bond}干员', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
   target: { label: '目标敌人', side: 'battle', hint: '被攻击、被击中的敌人' },
+  targets: { label: '这次攻击的所有目标', side: 'battle', hint: '只在“攻击时”有效：同时攻击几个敌人时每个都算' },
   source: { label: '伤害来源', side: 'battle' },
   enemies: { label: '所有敌人', side: 'battle', subject: 'enemy' },
   enemiesInRange: { label: '攻击范围内的敌人', side: 'battle', subject: 'enemy', hint: '作为触发者时看本干员的攻击范围（盟约为任意一名本盟约干员）；作为动作的对象时看触发者的攻击范围' },
@@ -301,6 +305,7 @@ export const STATS = Object.freeze({
   blockCnt: { label: '阻挡数', pct: false, max: 4 },
   dmgPct: { label: '造成的伤害', pct: true, max: 10 },
   takenPct: { label: '受到的伤害', pct: true, max: 1 },
+  physArtsTakenPct: { label: '受到的物理和法术伤害', pct: true, max: 1 },
   ignoreDefPct: { label: '无视防御力和法术抗性', pct: true, max: 1 },
   moveSpeedPct: { label: '移动速度', pct: true, max: 1 },
   // 官方特质每场战斗的叠层上限（原版 battle._garInstances 的 cap）：在这一刻改变对象身上的官方特质，之后上场的单位不变
@@ -419,10 +424,36 @@ export const ACTIONS = Object.freeze({
   },
   burstRecover: {
     cat: 'fight', side: 'battle', run: ['script'], text: '使场上所有敌人{element}损伤冷却恢复速度{value}',
-    hint: '元素损伤爆发后的冷却时间按这个比例更快结束（与官方相同）。数值随层数变化时按当时的层数；同一条效果只生效一次',
+    hint: '元素损伤爆发后的冷却时间按这个比例更快结束（与官方相同）。数值随层数变化时按当时的层数；同一条效果只生效一次。所有元素：每0.5秒按当时的比例缩短（与官方【炎】相同）',
     params: {
-      element: { type: 'enum', options: { erosion: '侵蚀', burn: '灼燃', neural: '神经', apoptosis: '凋亡' }, def: 'erosion' },
+      element: { type: 'enum', options: { erosion: '侵蚀', burn: '灼燃', neural: '神经', apoptosis: '凋亡', all: '所有元素' }, def: 'erosion' },
       value: { type: 'value', def: 0.01, pct: true, signed: true },
+    },
+  },
+  elementRider: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}每次对敌人造成伤害时，额外造成{value}攻击力的{element}损伤',
+    hint: '接在“战斗开始时”后面，整场战斗有效。与官方【炎】相同：元素损伤、生命流失、附加伤害和持续伤害不触发',
+    params: {
+      who: { type: 'who', def: 'members' },
+      value: { type: 'value', pct: true, def: 0.06, hint: '攻击力的倍数' },
+      element: { type: 'enum', options: { random: '随机元素（神经、侵蚀、灼燃、凋亡、狂躁）', burn: '灼燃', erosion: '侵蚀', neural: '神经', apoptosis: '凋亡' }, def: 'random' },
+    },
+  },
+  shareDamage: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '其他我方干员受到伤害时，其中{p}由场上的{who}平均承担',
+    hint: '接在“战斗开始时”后面，整场战斗有效。承担的部分作为真实伤害平均分给场上的这些干员，与官方【坚守】相同',
+    params: { who: { type: 'who', def: 'members' }, p: { type: 'value', pct: true, def: 0.4 } },
+  },
+  thorns: {
+    cat: 'fight', side: 'battle', run: ['script'], text: '{who}受到伤害时，伤害来源受到{value}点{dmg}伤害',
+    hint: '接在“战斗开始时”后面，整场战斗有效。与官方【坚守】相同：元素损伤、生命流失和分摊来的伤害不触发；伤害不受干员的伤害加成影响',
+    params: {
+      who: { type: 'who', def: 'members' },
+      value: { type: 'value', def: 100 },
+      dmg: { type: 'enum', options: { phys: '物理', arts: '法术', true: '真实' }, def: 'arts' },
+      cd: { type: 'value', def: 0.2, hint: '每名干员分别计算，秒' },
+      fragile: { type: 'value', pct: true, def: 0, hint: '为 0 时不附加' },
+      fragileSec: { type: 'value', def: 5 },
     },
   },
   respawnCut: {
@@ -472,7 +503,7 @@ export const ACTIONS = Object.freeze({
   chess: {
     cat: 'gain', side: 'prep', run: ['official', 'script'],
     text: {
-      by: 'source', pick: '获得{count}名{chess}', random: '获得{count}名{bond}干员（{tier}）', list: '获得{count}名干员：从{pool}中随机',
+      by: 'source', pick: '获得{count}名{chess}', random: '获得{count}名{elite}{bond}干员（{tier}）', list: '获得{count}名干员：从{pool}中随机',
       odds: '获得{count}名干员：从{pool}中随机，每名有{chance}的概率改为从{rare}中随机',
     },
     params: {
@@ -486,7 +517,12 @@ export const ACTIONS = Object.freeze({
       rare: { type: 'chess', many: true, def: '', when: { source: 'odds' }, hint: '改为从这几名中等概率随机' },
       chance: { type: 'value', pct: true, def: 0.1, when: { source: 'odds' }, hint: '每名分别计算' },
       bond: { type: 'bond', def: '', extra: { most: '当前人数最多的盟约' }, when: { source: 'random' }, hint: '不选是任意盟约' },
-      tier: { type: 'enum', options: { shop: '不高于调度中心等级', same: '同等阶', any: '任意等阶' }, def: 'shop', when: { source: 'random' } },
+      tier: {
+        type: 'enum', def: 'shop', when: { source: 'random' },
+        options: { shop: '不高于调度中心等级', shopAny: '不高于调度中心等级，没有时任意等阶', same: '同等阶', any: '任意等阶', min: { label: '不低于某个等阶', text: '{minTier}阶及以上' } },
+      },
+      minTier: { type: 'int', min: 1, max: 6, def: 4, when: { source: 'random', tier: 'min' } },
+      elite: { type: 'enum', options: { no: { label: '普通干员', text: '' }, yes: { label: '精锐干员', text: '精锐' } }, def: 'no', when: { source: 'random' } },
       notSelf: { type: 'enum', options: { no: '可以是本干员', yes: '不会是本干员' }, def: 'no', when: { source: 'random' } },
       count: { type: 'value', def: 1 },
     },
@@ -576,6 +612,9 @@ export const VALUE_PER = Object.freeze({
   activeBonds: { label: '已激活的盟约', text: (k) => `每有${k}种已激活的盟约` },
   tiers: { label: '场上不同等阶的干员', bond: true, text: (k, b = '') => `场上每有${k}名不同阶的${b}干员` },
   equipped: { label: '携带装备的干员', text: (k) => `每有${k}名携带装备的干员` },
+  // target：每名对象分别数自己的（只用在战斗中的属性提升）
+  items: { label: '对象自己携带的装备', target: true, text: (k) => `每携带${k}件装备` },
+  advItems: { label: '对象自己携带的进阶装备', target: true, text: (k) => `每携带${k}件进阶装备` },
   roundGain: { label: '本回合获得的干员', text: (k) => `本回合每获得${k}名干员` },
   roundRefresh: { label: '本回合刷新的次数', text: (k) => `本回合每刷新${k}次` },
   roundSpend: { label: '本回合花费的资金', text: (k) => `本回合每花费${k}资金` },

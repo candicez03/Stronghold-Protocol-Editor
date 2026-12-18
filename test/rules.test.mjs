@@ -778,7 +778,9 @@ test('官方盟约说明的 {i}（受层数影响）读成随本盟约层数增�
   assert.deepEqual(one('<在场6名不同【炎】干员>精锐状态的干员技力消耗-30%', plain)[0].do[0], { t: 'buff', who: 'elite', stat: 'spCostPct', value: { n: -0.3 }, dur: 'battle', max: { n: 0 }, stack: 'auto' });
   assert.deepEqual(one('所有【谢拉格】干员攻击速度+12（至多+300），持续8秒', plain)[0].do[0], { t: 'buff', who: 'allies', stat: 'aspd', value: { n: 12 }, dur: 'sec', sec: { n: 8 }, max: { n: 300 }, stack: 'auto', whoBond: ['kj'] });
   assert.equal(one('【炎】干员及周围8格的干员攻击速度+10', plain)[0].do[0].who, 'selfAround8');
-  assert.deepEqual(one('所有干员受到的物理和法术伤害-20%', plain)[0].do[0].stat, 'takenPct');
+  // 只写“受到的伤害”时包括真实伤害；写明“物理和法术”时只算这两种（与原版【协防干员】相同）
+  assert.deepEqual(one('所有干员受到的物理和法术伤害-20%', plain)[0].do[0].stat, 'physArtsTakenPct');
+  assert.deepEqual(one('所有干员受到的伤害-20%', plain)[0].do[0].stat, 'takenPct');
   // 乌萨斯：属性和“击倒其他单位时”各成一条
   const us = one('【炎】干员攻击力+5%，【炎】干员击倒其他单位时为【炎】叠加2层临时层数', plain);
   assert.deepEqual(us.map((r) => r.when), [{ t: 'always' }, { t: 'kill', who: 'members', victim: 'unit' }]);
@@ -1042,8 +1044,8 @@ test('策略的备战写法：几个回合各一句、第N回合进入休整期�
   assert.deepEqual([spend.when, spend.do[0].bond], [{ t: 'spend', n: 20 }, '']);
   const [gang] = parseLine('【团伙行动】主动刷新6次调度中心后获得一名不高于当前调度中心等级的<叙拉古>干员（每回合至多获得2名）', band);
   assert.deepEqual([gang.when, gang.limit, gang.do[0].bond], [{ t: 'refresh' }, { every: 6, perRound: 2 }, 'syr']);
-  // 没写等阶的随机干员不认（原版的等阶范围不明）
-  assert.equal(parseLine('【人才盲盒】从第4回合开始每2回合获得1名<维多利亚>干员', band), null);
+  // 策略没写等阶的随机干员：与原版相同，先不高于调度中心等级，没有时任意等阶
+  assert.equal(parseLine('【人才盲盒】从第4回合开始每2回合获得1名<维多利亚>干员', band)[0].do[0].tier, 'shopAny');
 });
 
 test('调度中心的写法：特殊刷新、刷新时改写调度中心、复制并冻结、拿走和交换、免费特殊招募、额外的晋升奖励、装备三选一、首名干员的价格', async () => {
@@ -1324,4 +1326,71 @@ test('原版随机池：类别（“特殊维式重锤”）按池换成具体�
   assert.deepEqual([b.do[0].pool, b.do[0].rare], [['h1', 'h2'], ['top']]);
   // 只写一件、没有“小概率”时不是这种写法；类别只能和“小概率”一起用
   assert.equal(parseLine('<获得时>获得一件特殊维式重锤', ctx), null);
+});
+
+test('官方盟约：【协防干员】精锐的伤害改为140%、【独行】人数多时失效、整备区和精锐状态的激活规则', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = (name) => ({ attach: 'addon', bondByName: (n) => (n === name ? 'this' : null), thisBond: name, tierOf: (n) => (n === 1 ? 1 : null) });
+  const empty = parseLine('所有干员受到的物理和法术伤害-20%；【协防干员】伤害提升至120%，精锐【协防干员】造成伤害提升至140%', addon('协防干员'));
+  assert.deepEqual(empty.map((r) => [r.do[0].who, r.do[0].stat, r.do[0].value.n, r.do[0].whoBond]), [
+    ['allies', 'physArtsTakenPct', -0.2, undefined], ['nonElite', 'dmgPct', 0.2, ['this']], ['elite', 'dmgPct', 0.4, ['this']],
+  ]);
+  const [solo] = parseLine('<在场1名【独行】干员>【独行】干员攻击力和生命值+60%，初始技力+15（在场2名及以上【独行】干员时失效）', addon('独行'));
+  assert.deepEqual([solo.tier, solo.do.map((b) => [b.who, b.stat, b.value.n])], [1, [['members', 'atkPct', 0.6], ['members', 'hpPct', 0.6], ['members', 'initSp', 15]]]);
+  // 激活规则来自原版的盟约数据：只有官方盟约本身的说明可以这样写，新建的盟约读不出
+  assert.equal(parseLine('<在场1名【独行】干员>【独行】干员攻击力+60%（在场2名及以上【独行】干员时失效）', { ...addon('独行'), attach: 'bond' }), null);
+  assert.deepEqual(parseLine('整备区的【远见】干员也可用于激活盟约', addon('远见')), []);
+  assert.deepEqual(parseLine('（所有干员的精锐状态均可激活本盟约）', addon('绝技')), []);
+  assert.equal(parseLine('整备区的【远见】干员也可用于激活盟约', addon('奇迹')), null);
+  assert.equal(parseLine('整备区的【远见】干员也可用于激活盟约', { ...addon('远见'), attach: 'bond' }), null);
+});
+
+test('官方策略：从第N回合开始每M回合获得某盟约干员（没有时任意等阶）、累计花费后获得一名N阶及以上的精锐干员', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const band = { attach: 'band', bondByName: (n) => ({ 维多利亚: 'vic', 拉特兰: 'lat' })[n] ?? null };
+  const [vic] = parseLine('从第4回合开始每2回合获得1名【维多利亚】干员', band);
+  assert.deepEqual([vic.when, vic.if, vic.do[0].tier, vic.do[0].bond], [{ t: 'roundStart' }, [{ t: 'round', mode: 'every', n: 2, from: 4 }], 'shopAny', 'vic']);
+  const [capped] = parseLine('从第4回合开始每2回合获得1名【维多利亚】干员（等阶不高于当前调度中心）', band);
+  assert.equal(capped.do[0].tier, 'shop', '写明了等阶时没有时不发放');
+  assert.equal(parseLine('获得1名【维多利亚】干员', { ...band, attach: 'trait' }), null, '特质不写等阶时读不出');
+  assert.deepEqual(parseLine('【伊比利亚】盟约激活人数达到4时解锁', band), [], '策略指令的解锁条件不是效果');
+  assert.deepEqual(parseLine('【坚不可摧】初始目标生命值为45点', band), [], '由策略的“初始生命值”一栏实现');
+  for (const text of ['累计花费55资金后，获得1名4阶及以上随机的精锐【拉特兰】干员', '累计花费55资金后，获得1名4阶及以上随机的精锐拉特兰干员']) {
+    const [lat] = parseLine(text, band);
+    assert.deepEqual([lat.when, lat.if, lat.do[0]], [
+      { t: 'spend', n: 55 }, [{ t: 'first', per: 'match' }],
+      { t: 'chess', source: 'random', bond: 'lat', tier: 'min', minTier: 4, elite: 'yes', notSelf: 'no', count: { n: 1 } },
+    ]);
+  }
+});
+
+test('官方盟约：每携带1件装备攻击力提升，携带进阶装备改为更高（每名干员分别计算）', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const { checkRule, ruleText } = await import('../src/core/rules/ir.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '维多利亚' ? 'this' : null), thisBond: '维多利亚', tierOf: (n) => (n === 6 ? 2 : null) };
+  const [r] = parseLine('<在场6名不同【维多利亚】干员>【维多利亚】干员每携带1件装备攻击力+50%，携带进阶装备改为+80%', addon);
+  assert.deepEqual(r.do.map((b) => [b.who, b.stat, b.value.per]), [['members', 'atkPct', { what: 'items', add: 0.5 }], ['members', 'atkPct', { what: 'advItems', add: 0.3 }]]);
+  assert.match(ruleText(r), /每携带1件进阶装备\+30%/);
+  const prep = { id: 'p', when: { t: 'roundStart' }, if: [], do: [{ t: 'funds', value: { n: 0, per: { what: 'items', add: 1 } } }] };
+  assert.match(checkRule(prep, { attach: 'band' }).problems.join(), /只能用在战斗中的属性提升里/);
+});
+
+test('官方盟约：【坚守】的伤害分摊和反伤', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '坚守' ? 'this' : null), thisBond: '坚守', tierOf: (n) => (n === 3 ? 2 : null) };
+  const [share] = parseLine('<在场3名不同【坚守】干员>场上非【坚守】干员受到伤害时，所受伤害的40%由所有【坚守】干员平均承担', addon);
+  assert.deepEqual([share.tier, share.when, share.do], [2, { t: 'battleStart' }, [{ t: 'shareDamage', who: 'members', p: { n: 0.4 } }]]);
+  const both = parseLine('<在场3名不同【坚守】干员>场上非【坚守】干员受到伤害时，所受伤害的40%由【坚守】干员平均承担；【坚守】干员受到伤害时，伤害来源受到850点法术伤害（每0.2秒至多触发1次）和持续5秒的40%的脆弱效果', addon);
+  assert.deepEqual(both.map((r) => r.do[0].t), ['shareDamage', 'thorns']);
+  const th = both[1].do[0];
+  assert.deepEqual([th.who, th.value.n, th.dmg, th.cd.n, th.fragile.n, th.fragileSec.n], ['members', 850, 'arts', 0.2, 0.4, 5]);
+  assert.equal(parseLine('场上非【坚守】干员受到伤害时，所受伤害的40%由【坚守】干员平均承担', { attach: 'bond', bondByName: () => null }), null, '找不到盟约时读不出');
+});
+
+test('官方盟约：【炎】每次攻击时造成随机元素损伤、全场敌人元素损伤恢复速度增加', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const addon = { attach: 'addon', bondByName: (n) => (n === '炎' ? 'this' : null), thisBond: '炎', tierOf: (n) => (n === 6 ? 2 : null) };
+  const [rider, rec] = parseLine('<在场6名不同的【炎】干员>战斗开始时，【炎】干员每次攻击时造成攻击力6%的随机元素损伤；全场敌人元素损伤恢复速度增加40%', addon);
+  assert.deepEqual([rider.tier, rider.when, rider.do[0]], [2, { t: 'battleStart' }, { t: 'elementRider', who: 'members', value: { n: 0.06 }, element: 'random' }]);
+  assert.deepEqual([rec.tier, rec.do[0].t, rec.do[0].element, rec.do[0].value.n], [2, 'burstRecover', 'all', 0.4]);
 });

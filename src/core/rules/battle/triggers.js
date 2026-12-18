@@ -48,7 +48,7 @@ export const BATTLE_TRIGGERS = {
   attack: {
     event: 'attack',
     pick(d) {
-      return { subject: d.attacker, extra: { target: d.targets && d.targets[0] } };
+      return { subject: d.attacker, extra: { target: d.targets && d.targets[0], targets: d.targets || [] } };
     },
   },
   // 解释器自己造成的伤害不算（k.state.dealing，见动作 damage）

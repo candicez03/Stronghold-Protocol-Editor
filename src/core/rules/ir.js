@@ -9,7 +9,7 @@
 //   at：积木在画布上的位置（仅供编辑界面使用）
 //   grant：{ who, whoBond? } 把这条效果授予其他干员（vocab.js 的 GRANT），他们作为效果里的“本干员”；只用于战斗中的效果
 
-import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionSide, whenOk, MANY_MAX, GRANT } from './vocab.js';
+import { TRIGGERS, CONDITIONS, ACTIONS, WHO, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, textOf, optionLabel, optionText, optionSide, whenOk, MANY_MAX, GRANT } from './vocab.js';
 
 export const RULE_LIMITS = Object.freeze({ rules: 32, steps: 16, conds: 6, depth: 3 });
 
@@ -295,7 +295,7 @@ const bondName = (id, names) => (id === 'core' ? '核心盟约' : !id || id === 
 function fill(text, p, names, defs = {}) {
   return text.replace(/\{(\w+)\}/g, (_, k) => {
     const v = p[k];
-    if (defs[k]?.type === 'enum' && k !== 'per') return optionLabel(defs[k].options[v ?? defs[k].def]);
+    if (defs[k]?.type === 'enum' && k !== 'per') return fill(optionText(defs[k].options[v ?? defs[k].def]), p, names, defs);
     switch (k) {
       case 'who': return whoText(p, names);
       case 'status': return [v].flat().map((x) => STATUSES[x] ?? x).join('或');
@@ -388,13 +388,21 @@ export function actionText(a, names = defaultNames, when = null) {
       if (a.source === 'list' || a.source === 'odds') return `获得${n}件装备：${poolText(a, (i) => `“${N.item(i) || i}”`, '件', '（未选择装备）', N)}`;
       return `获得${n}件“${N.item(a.item) || '（未选择装备）'}”`;
     }
+    case 'thorns': {
+      const p = ACTIONS.thorns.params;
+      const base = fill(ACTIONS.thorns.text, a, N, p);
+      const cd = valueText(a.cd ?? p.cd.def, { names: N });
+      const fragile = a.fragile && (a.fragile.n || a.fragile.layer) ? `，并使其受到${valueText(a.fragile, { names: N, pct: true })}的脆弱效果，持续${valueText(a.fragileSec ?? p.fragileSec.def, { names: N })}秒` : '';
+      return `${base}（每名干员每${cd}秒至多1次）${fragile}`;
+    }
     case 'chess': {
       const n = valueText(a.count ?? 1, { names: N });
       if (a.source === 'list' || a.source === 'odds') return `获得${n}名干员：${poolText(a, (c) => N.chess(c) || c, '名', '（未选择干员）', N)}`;
       if (a.source !== 'random') return `获得${n}名${N.chess(a.chess) || '（未选择干员）'}${a.fromPool === 'yes' ? '（从补给池中取）' : ''}`;
       const p = ACTIONS.chess.params;
       const bond = a.bond === 'most' ? '当前人数最多盟约的' : a.bond ? bondName(a.bond, N) : '';
-      return `获得${n}名${bond}干员（${p.tier.options[a.tier]}${a.notSelf === 'yes' ? '，不会是本干员' : ''}）`;
+      const tier = fill('{tier}', a, N, p);
+      return `获得${n}名${a.elite === 'yes' ? '精锐' : ''}${bond}干员（${tier}${a.notSelf === 'yes' ? '，不会是本干员' : ''}）`;
     }
     case 'official': return a.text || '官方效果';
     default: {
@@ -519,6 +527,9 @@ export function checkRule(rule, ctx) {
       if (b && b !== 'this' && b !== 'ownActive' && b !== 'core' && ctx.bonds && !ctx.bonds(b)) problems.push(`找不到盟约“${b}”。`);
     }
     if (a.t === 'layers' && a.which === 'pick' && !a.bond?.length) problems.push('尚未选择要加层数的盟约。');
+    if (VALUE_PER[a.value?.per?.what]?.target && !(a.t === 'buff' && side === 'battle')) {
+      problems.push(`“${VALUE_PER[a.value.per.what].label}”只能用在战斗中的属性提升里。`);
+    }
     if (def.only && rule.when.t !== def.only.after) warnings.push(`“${def.only.name}”只在“${triggerText({ t: def.only.after })}”有效。`);
     if ((a.t === 'buff' || a.t === 'weakness') && a.dur === 'skill' && !['skillStart', 'ammoUsed', 'attack', 'hitDealt'].includes(rule.when.t)) warnings.push('“直到这名干员的技能结束”建议接在“开启技能时”或“每消耗1发弹药时”之后。');
   }

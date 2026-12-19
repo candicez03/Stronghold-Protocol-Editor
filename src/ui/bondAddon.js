@@ -80,8 +80,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
     </div>
     <h4>新效果</h4>
     <${RuleBlocks} attach="addon" rules=${a.rules ?? []} loose=${a.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${view.bond.thresholds}
-      thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon}
-      seed=${{ key: bondId, normal: view.planText ?? '', open: !!view.planText && !(a.rules ?? []).length }} />
+      thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <div data-section="addon-desc">
       <h4>盟约说明（玩家在游戏中看到的文字）</h4>
       <${Issues} list=${issues('desc')} />

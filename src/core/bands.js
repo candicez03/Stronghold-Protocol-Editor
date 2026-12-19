@@ -3,6 +3,7 @@
 import { checkRule, ruleText, splitRules } from './rules/ir.js';
 import { lowerBandRules } from './rules/lower.js';
 import { replaceLiteral } from './desc.js';
+import { summonKeys } from './summons.js';
 
 /**
  * @typedef {{ band: string, rules: any[] }} BandAddon
@@ -42,7 +43,7 @@ export function bandRuleLines(a, names) {
 /**
  * 检查一个策略的新效果。
  * @param {BandAddon} a
- * @param {{ bands: Record<string, any>, bonds?: Record<string, any>, items?: Record<string, any>, isBond?: (id: string) => boolean }} ctx
+ * @param {{ bands: Record<string, any>, bonds?: Record<string, any>, items?: Record<string, any>, summons?: any[], isBond?: (id: string) => boolean }} ctx
  */
 export function checkBandAddon(a, ctx) {
   const problems = [];
@@ -50,7 +51,7 @@ export function checkBandAddon(a, ctx) {
   if (!ctx.bands[a.band]) problems.push({ section: 'effects', message: `这一期没有策略“${a.band}”。` });
   const lowered = lowerBandRules(a.rules, { band: a.band });
   for (const r of a.rules) {
-    const c = checkRule(r, { attach: 'band', items: ctx.items, bonds: ctx.isBond ?? (ctx.bonds ? (id) => !!ctx.bonds[id] : undefined) });
+    const c = checkRule(r, { attach: 'band', items: ctx.items, tokens: summonKeys(ctx.summons), bonds: ctx.isBond ?? (ctx.bonds ? (id) => !!ctx.bonds[id] : undefined) });
     problems.push(...c.problems.map((message) => ({ section: 'effects', message })));
     warnings.push(...c.warnings.map((message) => ({ section: 'effects', message })));
   }
@@ -62,7 +63,7 @@ export function checkBandAddon(a, ctx) {
 /**
  * 工程中所有官方策略的新效果 → 插件的各部分。
  * @param {{ bandAddons?: BandAddon[] }} project
- * @param {{ bands: Record<string, any>, bonds?: Record<string, any>, items?: Record<string, any>, isBond?: (id: string) => boolean, names: any }} ctx
+ * @param {{ bands: Record<string, any>, bonds?: Record<string, any>, items?: Record<string, any>, summons?: any[], isBond?: (id: string) => boolean, names: any }} ctx
  */
 export function buildBands(project, ctx) {
   const battle = [];

@@ -321,7 +321,7 @@ test('接口：官方盟约的新效果（读取、修改、恢复）、召唤�
     assert.equal(out.state.project.changes, 2, '一个召唤物 + 一个官方盟约的新效果');
 
     s = await call('GET', `newsummon?key=${key}`);
-    assert.deepEqual(s.usedBy, [{ key: 'lateranoShip', name: '拉特兰', official: true }]);
+    assert.deepEqual(s.usedBy, [{ name: '拉特兰', note: '官方', target: { kind: 'bond', id: 'lateranoShip', focusKey: 'addon' } }]);
     assert.equal(s.spawned, true);
     assert.match(s.desc, /任意【拉特兰】干员攻击范围内存在敌人时开启/);
     await assert.rejects(call('POST', 'newsummon/remove', { key }), (e) => e.status === 409 && /“拉特兰”（官方）/.test(e.message));

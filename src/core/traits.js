@@ -22,6 +22,7 @@
  */
 import { ruleText, checkRule, splitRules } from './rules/ir.js';
 import { lowerTraitRules } from './rules/lower.js';
+import { summonKeys, summonName } from './summons.js';
 
 
 export const TRAIT_LIMITS = Object.freeze({ effects: 8, bonds: 4 });
@@ -475,9 +476,9 @@ export function checkTrait(t, ctx) {
   if (traitCount(t) > TRAIT_LIMITS.effects) problems.push(at('effects', `一名干员最多 ${TRAIT_LIMITS.effects} 个特质效果。`));
   const parts = traitParts(t, op);
   if (t.rules) {
-    const names = { bond: (id) => ctx.bonds[id]?.name ?? ctx.newBonds?.get(id) ?? id, item: (id) => ctx.items[id]?.name ?? id, thisBond: '本盟约' };
+    const names = { bond: (id) => ctx.bonds[id]?.name ?? ctx.newBonds?.get(id) ?? id, item: (id) => ctx.items[id]?.name ?? id, token: summonName(ctx.summons), thisBond: '本盟约' };
     for (const r of t.rules) {
-      const c = checkRule(r, { attach: 'trait', items: ctx.items, bonds: (id) => bondExists(id, ctx), diy: op.diy });
+      const c = checkRule(r, { attach: 'trait', items: ctx.items, tokens: summonKeys(ctx.summons), bonds: (id) => bondExists(id, ctx), diy: op.diy });
       const head = `“${ruleText(r, names)}”`;
       problems.push(...c.problems.map((m) => at('effects', `${head}：${m}`)));
       warnings.push(...c.warnings.map((m) => at('effects', `${head}：${m}`)));
@@ -672,7 +673,7 @@ export function buildTraits(project, ctx, bondTraits = []) {
     }
     // 交给通用解释器的部分：说明写在干员的特质 DSL 中（只有文字），排在后面
     if (parts.generic.length) {
-      const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
+      const rn = { bond: names.bondName, item: names.itemName, token: summonName(ctx.summons), thisBond: '本盟约' };
       for (const which of ['normal', 'elite']) formsOf(t.charId)[which].lines.push(...parts.generic.map((r) => ruleText(r, rn)));
     }
     if (op.diy) continue;

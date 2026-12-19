@@ -34,11 +34,11 @@ import { literalMentions, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
-  normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, SUMMON_PLACES, tierNumberKeys,
+  normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, summonOtherUsers, SUMMON_PLACES, tierNumberKeys,
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, officialTraitText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
-import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS, summonFromToken } from '../core/summons.js';
+import { addSummon, updateSummon, removeSummon, checkSummon, summonRecordId, summonDesc, ATTACK_STYLES, SUMMON_STATS, ATK_SCALE, SKILL_FIELDS, SKILL_TRIGGERS, SKILL_ATTACKS, RANGE_VIEW, RANGE_FAR, RANGE_PRESETS, summonFromToken, summonName } from '../core/summons.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 /** 编辑器的版本号（测试版安装包为 x.y.z-dev.N），反馈问题时需要注明。 */
@@ -578,13 +578,14 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const saved = (project.bandAddons ?? []).find((a) => a.band === bandId);
     const addon = saved ?? normalizeBandAddon({ band: bandId });
     const newBonds = new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key]));
-    const names = { bond: (id) => t.bonds[id]?.name ?? newBonds.get(id) ?? id, item: (id) => t.items[id]?.name ?? id };
+    const names = { bond: (id) => t.bonds[id]?.name ?? newBonds.get(id) ?? id, item: (id) => t.items[id]?.name ?? id, token: summonName(project.summons) };
     const official = stripRich(editedBand(project, bandId, record).desc ?? '');
-    const { problems, warnings } = checkBandAddon(addon, { bands, items: t.items, isBond: (id) => !!t.bonds[id] || newBonds.has(id) });
+    const { problems, warnings } = checkBandAddon(addon, { bands, items: t.items, summons: project.summons ?? [], isBond: (id) => !!t.bonds[id] || newBonds.has(id) });
     return {
       band: { id: bandId, name: record.name ?? bandId },
       addon,
       saved: !!saved,
+      summons: summonChoices(project),
       officialDesc: official,
       preview: [official, ...bandRuleLines(addon, names)].filter(Boolean).join('\n'),
       problems,
@@ -856,7 +857,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         });
     // 积木写的效果：可以沿用官方 / 原版 DSL 的按官方写法，交给通用解释器的用积木的白话
     const parts = traitParts(trait, op);
-    const rn = { bond: names.bondName, item: names.itemName, thisBond: '本盟约' };
+    const rn = { bond: names.bondName, item: names.itemName, token: summonName(project.summons), thisBond: '本盟约' };
     const preview = ['normal', 'elite'].map((which) => ({
       which,
       lines: [
@@ -877,6 +878,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       official,
       trait,
       saved: !!saved,
+      summons: summonChoices(project),
       preview,
       newBonds: (project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
       // 没有修改过的干员不检查：“还没有特质效果”只对开始改了的干员有意义
@@ -1253,12 +1255,27 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
+  /** 使用一个召唤物的地方：盟约、干员特质、策略，以及各自要跳转到的位置。 */
+  function summonUses(project, key) {
+    const t = projectTables(project, install).tableOf;
+    const nameIn = (file) => (id) => t(file)[id]?.name ?? id;
+    const operator = (id) => Object.values(t('chess')).find((r) => r.charId === id)?.name ?? t('backups').diy?.operators?.[id]?.name ?? id;
+    return [
+      ...summonUsers(project, key, nameIn('bonds')).map((b) => (b.official
+        ? { name: b.name, note: '官方', target: { kind: 'bond', id: b.key, focusKey: 'addon' } }
+        : { name: b.name, note: '', target: { kind: 'bond', id: `new:${b.key}`, focusKey: 'effects' } })),
+      ...summonOtherUsers(project, key, { operator, band: nameIn('bands') }).map((x) => (x.kind === 'trait'
+        ? { name: x.name, note: '特质', target: { kind: 'operator', id: x.key, focusKey: 'effects' } }
+        : { name: x.name, note: '策略', target: { kind: 'band', id: x.key, focusKey: 'band-rules' } })),
+    ];
+  }
+
   function summonView(project, key) {
     const s = (project.summons ?? []).find((x) => x.key === key);
     if (!s) throw new HttpError(404, '找不到这个新召唤物，可能已经删除了。');
-    const officialBonds = install.table(project.gameVersion, 'bonds');
-    const usedBy = summonUsers(project, key, (id) => officialBonds[id]?.name ?? id);
-    const bondName = usedBy.length === 1 ? usedBy[0].name : null;
+    const usedBy = summonUses(project, key);
+    const bonds = usedBy.filter((x) => x.target.kind === 'bond');
+    const bondName = bonds.length === 1 ? bonds[0].name : null;
     return {
       summon: s,
       recordId: summonRecordId(project.pluginId, s.key),
@@ -1755,9 +1772,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'POST /api/newsummon/remove': (body) => {
       const p = requireProject();
       const key = String(body.key);
-      const officialBonds = install.table(p.gameVersion, 'bonds');
-      const users = summonUsers(p, key, (id) => officialBonds[id]?.name ?? id);
-      if (users.length) throw new HttpError(409, `盟约${users.map((b) => `“${b.name}”${b.official ? '（官方）' : ''}`).join('、')}仍在使用这个召唤物，请先删除相应的效果。`);
+      const users = summonUses(p, key);
+      if (users.length) throw new HttpError(409, `${users.map((b) => `“${b.name}”${b.note ? `（${b.note}）` : ''}`).join('、')}仍在使用这个召唤物，请先删除相应的效果。`);
       const project = removeSummon(p, key);
       store.save(project);
       return { state: state() };
@@ -1901,13 +1917,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const todos = (p.plan?.todos ?? []).map((t) => (t.id === String(body.id) ? { ...t, done: !!body.done } : t));
       const next = { ...p, plan: { ...p.plan, todos } };
-      store.save(next);
+      store.save(next, { content: false });
       return { state: state(), view: planView(next) };
     },
     'POST /api/plan/clear': () => {
       const p = requireProject();
       const next = { ...p, plan: null };
-      store.save(next);
+      store.save(next, { content: false });
       return { state: state(), view: planView(next) };
     },
     'GET /api/newbond/options': () => {

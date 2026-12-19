@@ -14,10 +14,11 @@ const html = htm.bind(h);
 // ---- 一名干员的特质 ----
 
 /**
- * @param {{ charId: string, fromBond: string | null, onChanged: (state: any) => void, openBond: (id: string) => void }} props
+ * @param {{ charId: string, fromBond: string | null, onChanged: (state: any) => void, openBond: (id: string) => void,
+ *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
  *   fromBond：进入时所在的盟约（新效果默认选择该盟约）；focusKey：要跳转到的官方特质（garrison:<id>）
  */
-export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, openBond }) {
+export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, openBond, createSummon, openSummon }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -168,7 +169,7 @@ export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, o
         </p>
         <${Issues} list=${issuesOf(view, 'effects')} />
         <${RuleBlocks} attach="trait" rules=${t.rules ?? []} loose=${t.loose} setRules=${saveRules} thresholds=${[]}
-          thisBond="本盟约" options=${options} summons=${view.summons ?? []} diy=${view.diy} seed=${seed} />
+          thisBond="本盟约" options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} diy=${view.diy} seed=${seed} />
       </section>
       <section data-section="preview">
         <h3>游戏里显示的特质</h3>

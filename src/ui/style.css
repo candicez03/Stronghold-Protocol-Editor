@@ -567,6 +567,20 @@ a.button {
 a.button:hover {
   border-color: var(--accent);
 }
+a.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+/* 导出和试玩：三步之间用线隔开 */
+.play-steps > section + section {
+  border-top: 1px solid var(--border);
+  margin-top: 16px;
+  padding-top: 4px;
+}
+.play-steps h3 {
+  margin: 12px 0 8px;
+}
 .game-control {
   display: inline-flex;
   align-items: center;

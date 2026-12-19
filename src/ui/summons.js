@@ -16,9 +16,9 @@ export function resetSummonOptions() {
 
 /**
  * @param {{ summonKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
- *   openBond: (target: { key: string, official: boolean }) => void }} props
+ *   onJump: (target: { kind: string, id: string, focusKey: string }) => void }} props
  */
-export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, openBond }) {
+export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, onJump }) {
   const [view, setView] = useState(null);
   const [options, setOptions] = useState(optionsCache);
   const [error, setError] = useState(null);
@@ -61,7 +61,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
   const s = view.summon;
   const issues = (section) => issuesOf(view, section);
   const style = options.styles.find((x) => x.id === s.style);
-  const bondLinks = view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`);
+  const userLinks = view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => onJump(b.target)}>${b.name}${b.note ? `（${b.note}）` : ''}</button>`);
   return html`
     <article class="record newbond">
       <header>
@@ -73,10 +73,10 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       <section data-section="usage">
         <h3>出场方式</h3>
         ${view.usedBy.length
-          ? html`<p>用到它的盟约：${bondLinks}</p>`
-          : html`<p class="muted">还没有盟约使用它。在盟约页面的“效果”中添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
-        ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
-        <p class="muted small">召唤物由盟约在战斗开始时放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
+          ? html`<p>用到它的内容：${userLinks}</p>`
+          : html`<p class="muted">还没有内容使用它。在盟约、干员特质或策略的积木中添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
+        ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有效果让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
+        <p class="muted small">召唤物由积木效果放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
       </section>
       <section data-section="basic">
         <h3>基本</h3>
@@ -119,7 +119,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
       <${LookSection} s=${s} save=${save} options=${options} issues=${issues('look')} />
       <section class="danger-zone">
         <button class="ghost" onClick=${remove} disabled=${view.usedBy.length > 0}>删除这个新召唤物</button>
-        ${view.usedBy.length > 0 && html`<p class="muted small">以下盟约仍在使用这个召唤物，无法删除：${bondLinks}。请先在这些盟约中删除用到它的效果。</p>`}
+        ${view.usedBy.length > 0 && html`<p class="muted small">以下内容仍在使用这个召唤物，无法删除：${userLinks}。请先删除用到它的效果。</p>`}
         ${removeError && html`<div class="error">${removeError}</div>`}
       </section>
     </article>`;

@@ -249,6 +249,17 @@ const ACTIONS = [
   { re: /^本干员的特质与其相同$/, side: 'prep', build: (m, { when }) => (when?.t === 'prepStart' || when?.t === 'prepEnd' ? [{ t: 'triggerTrait', dir: 'front', kind: when.t, as: 'self' }] : null) },
   { re: /^使下次刷新不消耗资金$/, side: 'prep', build: () => [{ t: 'freeRefresh', value: { n: 1 } }] },
   { re: /^吹过一阵寒风(?:，)?使(?:所有)?敌人(?:受到)?寒冷(\d+(?:\.\d+)?)秒$/, side: 'battle', build: (m) => [{ t: 'wind', sec: { n: Number(m[1]) } }] },
+  // 工程里的召唤物：“在场上放一台冰淇淋机”“召唤2个“冰淇淋机””，以及积木自己的写法“场上出现2个“冰淇淋机””
+  {
+    re: re('^(?:在)?(?:(场上|地图最左侧|触发者周围))?(?:放置?|召唤|出现|部署|摆放?|生成)出?(?:{N}[台个架只座名具辆])?[“"]?([^“”"，、。；]+)[”"]?$'),
+    side: 'battle',
+    build: (m, { when, ctx }) => {
+      const token = ctx.tokenByName?.(m[3]);
+      const count = m[2] ? int(m[2]) : 1;
+      if (!token) return undefined;
+      return when && count >= 1 && count <= 8 ? [{ t: 'summon', token, count, place: { 地图最左侧: 'left', 触发者周围: 'around' }[m[1]] ?? 'near' }] : null;
+    },
+  },
   // 只在“开启技能时”有效（vocab.js 的 ACTIONS.ammo.only）
   { re: /^获得的弹药量\+(\d+(?:\.\d+)?)%$/, side: 'battle', build: (m, { when, value }) => (when?.t === 'skillStart' ? [{ t: 'ammo', who: 'self', value: value(Number(m[1]) / 100) }] : undefined) },
   // “回复数次1.5%最大生命值”：官方按3次（立即一次，之后每秒一次）

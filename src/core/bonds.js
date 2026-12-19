@@ -550,6 +550,16 @@ export function spawnedSummons(project) {
   return new Set([...[...(project.bonds ?? []), ...(project.bondAddons ?? [])].flatMap(actsOf), ...blocks].filter((a) => a.t === 'summon').map((a) => a.token));
 }
 
+const usesToken = (rules, key) => (rules ?? []).some((r) => flatten(r).some((f) => f.act.token === key));
+
+/** 召唤物被哪些干员特质和策略使用。 */
+export function summonOtherUsers(project, key, { operator = (id) => id, band = (id) => id } = {}) {
+  return [
+    ...(project.traits ?? []).filter((t) => usesToken(t.rules, key)).map((t) => ({ kind: 'trait', key: t.charId, name: operator(t.charId) })),
+    ...(project.bandAddons ?? []).filter((a) => usesToken(a.rules, key)).map((a) => ({ kind: 'band', key: a.band, name: band(a.band) })),
+  ];
+}
+
 /** 召唤物被哪些盟约使用（新盟约和官方盟约）。 */
 export function summonUsers(project, key, officialName = (id) => id) {
   const uses = (b) => actsOf(b).some((a) => a.token === key);

@@ -10,10 +10,10 @@ import { useBondOptions } from './options.js';
 const html = htm.bind(h);
 
 /**
- * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, recordRev?: any }} props
+ * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void, recordRev?: any }} props
  *   recordRev：记录的描述文字修改后变化，用于重新读取说明
  */
-export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null }) {
+export function BandAddonSection({ bandId, focusKey, onChanged, createSummon, openSummon, recordRev = null }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -47,7 +47,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
     ${error && html`<div class="error">${error}</div>`}
     <${Issues} list=${issuesOf(view)} />
     <${RuleBlocks} attach="band" rules=${view.addon.rules} loose=${view.addon.loose} setRules=${(rules, loose) => save({ rules, loose })} thresholds=${[]}
-      thisBond="本盟约" options=${options} summons=${[]} />
+      thisBond="本盟约" options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} />
     <h4>游戏中显示的说明</h4>
     <pre class="desc-preview">${view.preview || '（没有说明）'}</pre>
     <p class="muted small">新效果的说明接在官方说明之后，随积木自动更新。</p>

@@ -14,7 +14,7 @@
 import { summonRecordId, ATTACK_STYLES } from './summons.js';
 import { stripRich, replaceLiteral, literalMentions } from './desc.js';
 import { isShopRecord } from './roster.js';
-import { ruleText, checkRule, flatten, sideOf, splitRules } from './rules/ir.js';
+import { ruleText, checkRule, flatten, sideOf, splitRules, newRuleId, RULE_LIMITS } from './rules/ir.js';
 import { bondEffectToRule } from './rules/presets.js';
 import { lowerBondRules } from './rules/lower.js';
 import { PLACES, PLACE_HINTS } from './rules/vocab.js';
@@ -536,6 +536,21 @@ export function setAddon(project, bond, patch) {
   const next = normalizeAddon({ ...(i >= 0 ? list[i] : { bond }), ...patch, bond });
   const bondAddons = !addonUsed(next) ? list.filter((a) => a.bond !== bond) : i >= 0 ? list.map((a, k) => (k === i ? next : a)) : [...list, next];
   return { ...project, bondAddons, updatedAt: new Date().toISOString() };
+}
+
+/**
+ * 把召唤物放入一个盟约：第一档添加“战斗开始时，场上出现1个召唤物”。
+ * @param {any} project @param {string} key 召唤物 @param {string} bond 官方盟约的 id，或 new:<新盟约的 key>
+ */
+export function placeSummon(project, key, bond) {
+  const own = bond.startsWith('new:') ? bond.slice(4) : null;
+  const at = own ? (project.bonds ?? []).find((b) => b.key === own) : (project.bondAddons ?? []).find((a) => a.bond === bond);
+  if (own && !at) throw new Error('找不到这个新盟约。');
+  const rules = at ? rulesOf(at) : [];
+  if (rules.length + (at?.loose?.length ?? 0) >= RULE_LIMITS.rules) throw new Error(`这个盟约已有 ${RULE_LIMITS.rules} 条效果，请先删除一些。`);
+  const rule = { id: newRuleId([...rules, ...(at?.loose ?? [])]), tier: 1, when: { t: 'battleStart' }, if: [], do: [{ t: 'summon', token: key, count: 1 }] };
+  const patch = { rules: [...rules, rule], effects: [] };
+  return own ? updateBond(project, own, patch) : setAddon(project, bond, patch);
 }
 
 /** 盟约的效果以积木表示（旧写法临时换算）。 */

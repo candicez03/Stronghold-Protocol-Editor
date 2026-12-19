@@ -1,4 +1,5 @@
-// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。召唤物不会自行出场，需要在盟约（新盟约或官方盟约）的效果中选择“战斗开始时出现召唤物”。
+// 新召唤物：名字、攻击方式、属性、普通攻击倍率、技能、外观。召唤物不会自行出场，由盟约、特质或策略的积木放到场上。
+// 同一个编辑器用在两处：从积木打开时为当前页面上的对话框（SummonDialog），从左侧“召唤物”列表打开时为单独的页面。
 import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
@@ -15,10 +16,45 @@ export function resetSummonOptions() {
 }
 
 /**
- * @param {{ summonKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
- *   onJump: (target: { kind: string, id: string, focusKey: string }) => void }} props
+ * 在当前页面上编辑召唤物：关闭后回到原来的效果，画布不变。
+ * @param {{ summonKey: string, onChanged: (state: any) => void, onClose: () => void, onCopied?: (key: string) => void }} props
+ *   onCopied：复制了一份，把打开它的那块积木换成新的召唤物
  */
-export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, onJump }) {
+export function SummonDialog({ summonKey, onChanged, onClose, onCopied }) {
+  const saving = useRef(Promise.resolve()); // 最近一次保存：关闭前等它完成，页面才能读到新的内容
+  const box = useRef(null);
+  const close = async () => {
+    // 正在输入的内容在失去焦点时保存
+    if (box.current?.contains(document.activeElement)) document.activeElement.blur();
+    await saving.current;
+    onClose();
+  };
+  useEffect(() => box.current?.focus(), []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !document.querySelector('.image-editor')) close();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+  return html`<div class="modal-backdrop">
+    <div class="modal summon-dialog" role="dialog" aria-modal="true" aria-label="编辑召唤物" tabindex="-1" ref=${box}>
+      <header><h2>编辑召唤物</h2><button class="ghost" onClick=${close} aria-label="关闭">✕</button></header>
+      <div class="modal-body">
+        <${SummonEditor} summonKey=${summonKey} focusSection=${null} onChanged=${onChanged} inPlace=${{ saving, onCopied }} />
+      </div>
+      <footer class="actions"><button class="primary" onClick=${close}>完成，返回效果</button></footer>
+    </div>
+  </div>`;
+}
+
+/**
+ * @param {{ summonKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted?: (state: any) => void,
+ *   onJump?: (target: { kind: string, id: string, focusKey: string }) => void,
+ *   inPlace?: { saving: { current: Promise<any> }, onCopied?: (key: string) => void } | null }} props
+ *   inPlace：在对话框中编辑；没有时为单独的页面，可以删除和跳转到使用它的内容
+ */
+export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, onJump, inPlace = null }) {
   const [view, setView] = useState(null);
   const [options, setOptions] = useState(optionsCache);
   const [error, setError] = useState(null);
@@ -32,7 +68,12 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, on
     document.querySelector(`[data-section="${CSS.escape(focusSection)}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }, [!!view, focusSection]);
 
-  const save = async (patch) => {
+  const save = (patch) => {
+    const done = send(patch);
+    if (inPlace) inPlace.saving.current = done;
+    return done;
+  };
+  const send = async (patch) => {
     setSaving(true);
     setError(null);
     try {
@@ -70,14 +111,15 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, on
         <div class="muted small mono">tokens / ${view.recordId}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
-      <section data-section="usage">
+      ${inPlace && html`<${SharedNote} view=${view} onChanged=${onChanged} onCopied=${inPlace.onCopied} />`}
+      ${!inPlace && html`<section data-section="usage">
         <h3>出场方式</h3>
         ${view.usedBy.length
           ? html`<p>用到它的内容：${userLinks}</p>`
-          : html`<p class="muted">还没有内容使用它。在盟约、干员特质或策略的积木中添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
+          : html`<${PlaceSummon} summonKey=${summonKey} bonds=${view.bonds} onPlaced=${(state, target) => { onChanged(state); onJump(target); }} />`}
         ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有效果让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
         <p class="muted small">召唤物由积木效果放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
-      </section>
+      </section>`}
       <section data-section="basic">
         <h3>基本</h3>
         <${Issues} list=${issues('basic')} />
@@ -117,12 +159,55 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, on
       ${s.style !== 'wall' && html`<${RangeSection} s=${s} save=${save} options=${options} issues=${issues('range')} />`}
       <${SkillSection} s=${s} save=${save} options=${options} issues=${issues('skill')} />
       <${LookSection} s=${s} save=${save} options=${options} issues=${issues('look')} />
-      <section class="danger-zone">
+      ${!inPlace && html`<section class="danger-zone">
         <button class="ghost" onClick=${remove} disabled=${view.usedBy.length > 0}>删除这个新召唤物</button>
         ${view.usedBy.length > 0 && html`<p class="muted small">以下内容仍在使用这个召唤物，无法删除：${userLinks}。请先删除用到它的效果。</p>`}
         ${removeError && html`<div class="error">${removeError}</div>`}
-      </section>
+      </section>`}
     </article>`;
+}
+
+/** 对话框开头：这里编辑什么、出场方式在哪里编辑；多处使用时说明影响范围，可以复制一份。 */
+function SharedNote({ view, onChanged, onCopied }) {
+  const [error, setError] = useState(null);
+  const copy = async () => {
+    try {
+      const { key: _key, ...rest } = view.summon;
+      const out = await api.newSummon({ ...rest, name: `${rest.name.slice(0, 21)} 副本` });
+      onChanged(out.state);
+      onCopied(out.view.summon.key);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return html`<p class="muted small">这里编辑召唤物本身：外观、属性、攻击范围和技能。何时出现、出现几个、出现在哪里，在积木中设置。</p>
+    ${view.usedBy.length > 1 && html`<div class="warn-box small">有 ${view.usedBy.length} 处使用这个召唤物：${view.usedBy.map((b) => `${b.name}${b.note ? `（${b.note}）` : ''}`).join('、')}。修改会同时影响这些内容。
+      ${onCopied && html` <button class="small" onClick=${copy}>复制一份单独修改</button>`}</div>`}
+    ${error && html`<div class="error">${error}</div>`}`;
+}
+
+/** 还没有内容使用的召唤物：选择盟约，添加“战斗开始时场上出现召唤物”并打开那条效果。 */
+function PlaceSummon({ summonKey, bonds, onPlaced }) {
+  const [bond, setBond] = useState('');
+  const [error, setError] = useState(null);
+  const place = async () => {
+    try {
+      const out = await api.placeSummon(summonKey, bond);
+      onPlaced(out.state, out.target);
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+  return html`<p>还没有内容使用它，不会在游戏中出现。放入一个盟约后，在战斗开始时出现，之后可以在积木中修改时机、数量和位置。</p>
+    <div class="input-row">
+      <select aria-label="放入哪个盟约" value=${bond} onChange=${(e) => setBond(e.currentTarget.value)}>
+        <option value="">选择盟约…</option>
+        ${bonds.map((b) => html`<option value=${b.id}>${b.name}${b.isNew ? '（新）' : ''}</option>`)}
+      </select>
+      <button class="small" disabled=${!bond} onClick=${place}>放入盟约</button>
+    </div>
+    ${error && html`<div class="error">${error}</div>`}
+    <p class="muted small">干员特质和策略也可以使用：在它们的积木中添加“场上出现召唤物”。</p>`;
 }
 
 

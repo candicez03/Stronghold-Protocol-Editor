@@ -1737,6 +1737,13 @@ body.bk-dragging .bk-gap { height: 10px; }
 .plan-wizard {
   width: 720px;
 }
+.summon-dialog {
+  width: 900px;
+}
+.summon-dialog:focus {
+  outline: none;
+}
+.summon-dialog .modal-body,
 .plan-wizard .modal-body {
   padding: 16px;
   overflow: auto;

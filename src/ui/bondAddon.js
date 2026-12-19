@@ -11,13 +11,13 @@ import { useBondOptions } from './options.js';
 const html = htm.bind(h);
 
 /**
- * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void,
- *   fields?: any[], applyField: (change: any) => Promise<void>, recordRev?: any }} props
+ * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: import('./bonds.js').OpenSummon,
+ *   fields?: any[], applyField: (change: any) => Promise<void>, recordRev?: any, refresh?: number }} props
  *   focusKey：要跳转到的部分（addon、addon-desc）；该部分晚于记录读取，读取后再滚动
  *   fields / applyField：官方记录的数值和修改方法，各档用到的放在该档旁，其余列在最后
- *   recordRev：记录修改后变化，用于重新读取说明
+ *   recordRev：记录修改后变化；refresh：召唤物改过后变化。两者都用于重新读取
  */
-export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], applyField, recordRev = null }) {
+export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], applyField, recordRev = null, refresh = 0 }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -25,7 +25,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const options = useBondOptions();
   useEffect(() => {
     api.bondAddon(bondId).then(setView).catch((e) => setError(e.message));
-  }, [bondId, recordRev]);
+  }, [bondId, recordRev, refresh]);
   useFocus(!!view, focusKey);
 
   const save = async (patch, reset = false) => {

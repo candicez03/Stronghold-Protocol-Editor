@@ -10,17 +10,17 @@ import { useBondOptions } from './options.js';
 const html = htm.bind(h);
 
 /**
- * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void, recordRev?: any }} props
- *   recordRev：记录的描述文字修改后变化，用于重新读取说明
+ * @param {{ bandId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: import('./bonds.js').OpenSummon, recordRev?: any, refresh?: number }} props
+ *   recordRev：记录的描述文字修改后变化；refresh：召唤物改过后变化。两者都用于重新读取
  */
-export function BandAddonSection({ bandId, focusKey, onChanged, createSummon, openSummon, recordRev = null }) {
+export function BandAddonSection({ bandId, focusKey, onChanged, createSummon, openSummon, recordRev = null, refresh = 0 }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const options = useBondOptions();
   useEffect(() => {
     api.bandAddon(bandId).then(setView).catch((e) => setError(e.message));
-  }, [bandId, recordRev]);
+  }, [bandId, recordRev, refresh]);
   useFocus(!!view, focusKey);
 
   const save = async (patch, reset = false) => {

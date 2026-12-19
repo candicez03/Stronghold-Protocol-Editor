@@ -67,6 +67,7 @@ export const api = {
   summon: (key) => request('GET', `newsummon?key=${encodeURIComponent(key)}`),
   newSummon: (init) => request('POST', 'newsummon', { init }),
   updateSummon: (key, patch) => request('POST', 'newsummon/update', { key, patch }),
+  placeSummon: (key, bond) => request('POST', 'newsummon/place', { key, bond }),
   removeSummon: (key) => request('POST', 'newsummon/remove', { key }),
   aiSettings: () => request('GET', 'ai'),
   saveAiSettings: (s) => request('POST', 'ai/settings', s),

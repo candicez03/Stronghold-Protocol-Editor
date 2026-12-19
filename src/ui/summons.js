@@ -129,12 +129,29 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, on
 // ---- 攻击范围：在格子上点击或按住刷选，每行可以延伸到地图尽头 ----
 
 const cellKey = (r, c) => `${r},${c}`;
+// 格子相对召唤物的位置（召唤物朝右，右侧为前方）
+const rowName = (r) => (r === 0 ? '同一行' : r < 0 ? `上方第 ${-r} 行` : `下方第 ${r} 行`);
+const colName = (c) => (c === 0 ? '同一列' : c > 0 ? `前方第 ${c} 格` : `后方第 ${-c} 格`);
+
+/** 指针所在格子的说明：位置、现在能否攻击到、点击的结果 */
+function cellHint(at, on, far) {
+  if (!at) return '把指针移到格子上，可以查看这一格的位置和作用。';
+  const { r, c } = at;
+  if (c === null) {
+    return far.has(r)
+      ? `${rowName(r)}的最右侧：这一行已延伸到地图尽头。点击取消延伸。`
+      : `${rowName(r)}的最右侧：点击后，这一行从格子图右侧直到地图尽头都能攻击到。`;
+  }
+  const where = r === 0 && c === 0 ? '召唤物所在的格子' : `${colName(c)}，${rowName(r)}`;
+  return on.has(cellKey(r, c)) ? `${where}：能攻击到这一格的敌人。点击移除。` : `${where}：攻击不到这一格的敌人。点击添加。`;
+}
 
 function RangeSection({ s, save, options, issues }) {
   const V = options.rangeView;
   // 未绘制时显示攻击方式的默认范围（绘制后变为自定义范围）
   const base = s.range ?? { cells: options.styleRanges[s.style] ?? [], far: [] };
   const [draft, setDraft] = useState(null);
+  const [at, setAt] = useState(null); // 指针或键盘所在的格子：{ r, c }，c 为 null 表示最右侧的“→”
   const paint = useRef(null); // { on: true / false }：按下时该格为添加还是移除
   const cur = draft ?? base;
   const on = new Set(cur.cells.map(([r, c]) => cellKey(r, c)));
@@ -161,6 +178,10 @@ function RangeSection({ s, save, options, issues }) {
     window.addEventListener('pointerup', commit);
     return () => window.removeEventListener('pointerup', commit);
   });
+  const cellAt = (el) => {
+    const b = el.closest?.('.range-cell, .range-far');
+    return b ? { r: Number(b.dataset.r), c: b.dataset.c === undefined ? null : Number(b.dataset.c) } : null;
+  };
   const rows = [];
   for (let r = V.r0; r <= V.r1; r++) rows.push(r);
   const cols = [];
@@ -168,14 +189,20 @@ function RangeSection({ s, save, options, issues }) {
   return html`<section data-section="range">
     <h3>攻击范围</h3>
     <${Issues} list=${issues} />
-    <p class="muted small">召唤物朝右，敌人从右侧来。◆ 是召唤物所在的格子。点击格子可以添加或移除，按住拖动可以一次刷一片。
-      每行最右侧的“→”让这一行一直延伸到地图尽头。出现在地图最左侧的召唤物配合“前方整行”，可以覆盖整个地图。</p>
+    <p class="muted small">每个小格代表战场上的一格。敌人走进蓝色的格子时，召唤物可以攻击它。点击格子可以添加或移除，按住拖动可以一次刷一片。</p>
+    <ul class="range-legend small" aria-label="图例">
+      <li><span class="range-key on"></span>能攻击到</li>
+      <li><span class="range-key"></span>攻击不到</li>
+      <li><span class="range-key self">◆</span>召唤物的位置（朝右）</li>
+      <li><span class="range-key far on">→</span>这一行延伸到地图尽头</li>
+    </ul>
     <div class="input-row">
       ${options.rangePresets.map((p) => html`<button class="small" onClick=${() => save({ range: p.range })}>${p.label}</button>`)}
       <button class="small ghost" onClick=${() => save({ range: { cells: [], far: [] } })}>清空</button>
       ${s.range && html`<button class="small ghost" onClick=${() => save({ range: null })}>用攻击方式的默认范围</button>`}
     </div>
-    <div class="range-grid" role="grid" aria-label="攻击范围" style=${`grid-template-columns: repeat(${cols.length}, 26px) 34px`}
+    <div class="range-grid" role="grid" aria-label="攻击范围" style=${`grid-template-columns: max-content repeat(${cols.length}, 26px) 34px`}
+      onPointerOver=${(e) => setAt(cellAt(e.target))} onPointerLeave=${() => setAt(null)} onFocusIn=${(e) => setAt(cellAt(e.target))}
       onPointerMove=${(e) => {
         // 按住刷选（触屏的指针始终落在按下的那一格上，因此按位置查找格子）
         if (!paint.current) return;
@@ -186,22 +213,29 @@ function RangeSection({ s, save, options, issues }) {
         const now = (latest.current ?? cur).cells.some(([a, b]) => a === r && b === c);
         if (now !== paint.current.on) setCell(r, c, paint.current.on);
       }}>
+      <span></span>
+      <span class="range-axis" style=${`grid-column: span ${-V.c0}`}>后方</span>
+      <span></span>
+      <span class="range-axis" style=${`grid-column: span ${V.c1}`}>前方 · 敌人从右侧来 ←</span>
+      <span class="range-axis">尽头</span>
       ${rows.map((r) => html`
+        <span class="range-row">${r === 0 ? '同一行' : r < 0 ? `上 ${-r} 行` : `下 ${r} 行`}</span>
         ${cols.map((c) => {
           const lit = on.has(cellKey(r, c));
           const self = r === 0 && c === 0;
           return html`<button type="button" role="gridcell" class=${`range-cell${lit ? ' on' : ''}${self ? ' self' : ''}`} data-r=${r} data-c=${c}
-            aria-label=${`${r === 0 ? '同一行' : r < 0 ? `上方第 ${-r} 行` : `下方第 ${r} 行`}，${c === 0 ? '同一列' : c > 0 ? `前方第 ${c} 格` : `后方第 ${-c} 格`}`}
+            aria-label=${`${rowName(r)}，${colName(c)}`}
             aria-pressed=${lit ? 'true' : 'false'}
             onPointerDown=${(e) => { e.preventDefault(); paint.current = { on: !lit }; setCell(r, c, !lit); }}
           >${self ? '◆' : ''}</button>`;
         })}
-        <button type="button" class=${`range-far${far.has(r) ? ' on' : ''}`} aria-pressed=${far.has(r) ? 'true' : 'false'}
-          title="这一行一直延伸到地图尽头" aria-label=${`${r === 0 ? '同一行' : r < 0 ? `上方第 ${-r} 行` : `下方第 ${r} 行`}一直延伸到地图尽头`}
+        <button type="button" class=${`range-far${far.has(r) ? ' on' : ''}`} data-r=${r} aria-pressed=${far.has(r) ? 'true' : 'false'}
+          aria-label=${`${rowName(r)}一直延伸到地图尽头`}
           onClick=${() => save({ range: { cells: cur.cells, far: far.has(r) ? cur.far.filter((x) => x !== r) : [...cur.far, r] } })}>→</button>
       `)}
     </div>
-    <p class="muted small">${s.range ? `自定义范围，共 ${total} 格${cur.far.length ? '（包括延伸到地图尽头的行）' : ''}。` : '当前使用攻击方式的默认范围。点击格子或上方的按钮可以改为自定义范围。'}</p>
+    <p class="range-hint small">${cellHint(at, on, far)}</p>
+    <p class="muted small">出现在地图最左侧的召唤物配合“前方整行”，可以从左到右覆盖一整行。${s.range ? `自定义范围，共 ${total} 格${cur.far.length ? '（包括延伸到地图尽头的行）' : ''}。` : '当前使用攻击方式的默认范围。点击格子或上方的按钮可以改为自定义范围。'}</p>
   </section>`;
 }
 

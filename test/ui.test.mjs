@@ -681,6 +681,14 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
     const savedRange = async () => (await t.api('GET', `newsummon?key=${summonKey}`)).summon.range;
     const settledSummon = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
     await range.getByText('当前使用攻击方式的默认范围').waitFor();
+    // 图例和格子说明：位置、能否攻击到、点击的结果
+    assert.match((await range.getByRole('list', { name: '图例' }).textContent()), /能攻击到.*攻击不到.*召唤物的位置.*延伸到地图尽头/);
+    await range.getByRole('gridcell', { name: '上方第 3 行，前方第 9 格' }).hover();
+    await range.getByText('前方第 9 格，上方第 3 行：攻击不到这一格的敌人。点击添加。').waitFor();
+    await range.getByRole('gridcell', { name: '同一行，前方第 1 格' }).focus();
+    await range.getByText('前方第 1 格，同一行：能攻击到这一格的敌人。点击移除。').waitFor();
+    await range.getByRole('button', { name: '下方第 2 行一直延伸到地图尽头' }).hover();
+    await range.getByText(/下方第 2 行的最右侧：点击后/).waitFor();
     await range.getByRole('button', { name: '前方整行（到地图尽头）' }).click();
     await range.getByText(/自定义范围，共 21 格/).waitFor();
     assert.deepEqual((await savedRange()).far, [0]);

@@ -7,9 +7,8 @@ import { resetBondOptions } from './options.js';
 import { OperatorEditor } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
 import { RecordView } from './record.js';
-import { TrialPanel } from './trial.js';
+import { GameStatus, PlayPanel } from './play.js';
 import { RosterEditor } from './roster.js';
-import { artChanged } from './art.js';
 import { useAutoSave, SaveNote, SaveStatus } from './autosave.js';
 import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
@@ -268,11 +267,14 @@ function ProjectScreen({ state, onDone, onChangeOriginal }) {
 // ---------------------------------------------------------------------------------------------------------------------
 // 编辑器
 
+// 都打开“导出和试玩”面板，区别是停在哪一步（旧工程的待办中也有 trial）
+const PLAY_PANELS = ['export', 'trial', 'game'];
+
 function EditorScreen({ state, setState }) {
   const [kind, setKind] = useState('bond');
   const [selected, setSelected] = useState(null); // { kind, id }
   const [focusKey, setFocusKey] = useState(null);
-  const [panel, setPanel] = useState(null); // 'changes' | 'export' | 'settings'
+  const [panel, setPanel] = useState(null); // plan | changes | proposals | PLAY_PANELS | plugins | room | settings
   const [exportResult, setExportResult] = useState(null);
   const [returnTo, setReturnTo] = useState(null); // { panel, label }
   const [step, setStep] = useState(null); // 步骤条正在处理的待办 id
@@ -311,6 +313,8 @@ function EditorScreen({ state, setState }) {
     return out.view.summon.key;
   };
   const newSummon = async () => go({ kind: 'token', id: `new:${await createSummon()}`, focusKey: 'basic' });
+  /** 从积木中打开召唤物页面，之后可以返回原来的效果（focusKey） */
+  const openSummon = (focusKey) => (key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { ...selected, focusKey } });
   const openRoster = () => go({ kind: 'operator', id: 'roster' });
 
   const plan = state.project.plan;
@@ -378,10 +382,8 @@ function EditorScreen({ state, setState }) {
         html`<button onClick=${() => setPanel(panel === 'proposals' ? null : 'proposals')} class=${panel === 'proposals' ? 'active' : ''} title="等待处理的 AI 方案和朋友的建议">
           待批准 <span class="badge">${state.project.pending}</span>
         </button>`}
-        <button onClick=${() => setPanel(panel === 'trial' ? null : 'trial')} class=${panel === 'trial' ? 'active' : ''} title="在原版中对改过的内容各模拟几场，检查效果是否生效">自动试一下</button>
-        <button class="primary" onClick=${() => setPanel('export')}>导出到游戏</button>
-        <${GameControl} onShowLog=${() => setPanel('game')} />
-        <button class=${`ghost small${panel === 'plugins' ? ' active' : ''}`} onClick=${() => setPanel(panel === 'plugins' ? null : 'plugins')} title="查看、删除、恢复原版 plugins 文件夹中的插件">插件…</button>
+        <${GameStatus} onShow=${() => setPanel('game')} />
+        <button class="primary" onClick=${() => setPanel('export')} title="导出插件并检查，自动试几场，然后进入游戏">导出和试玩</button>
         <button onClick=${() => setPanel(panel === 'room' ? null : 'room')} class=${panel === 'room' ? 'active' : ''} title="把游戏分享给朋友">开房</button>
         <button onClick=${() => setPanel(panel === 'settings' ? null : 'settings')}>工程设置</button>
         <button class="ghost" onClick=${async () => { resetBondOptions(); resetSummonOptions(); setState(await api.closeProject()); }}>切换工程</button>
@@ -404,7 +406,7 @@ function EditorScreen({ state, setState }) {
           html`<div class="return-bar">
             <span>正在处理：${returnTo.label}</span>
             ${returnTo.back
-              ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ focusKey: 'effects', ...back }); }}>返回盟约</button>`
+              ? html`<button onClick=${() => { const { back } = returnTo; setReturnTo(null); go(back); }}>返回刚才的效果</button>`
               : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
@@ -417,7 +419,7 @@ function EditorScreen({ state, setState }) {
                 onChanged=${onChanged}
                 onDeleted=${(next) => { onChanged(next); setSelected(null); }}
                 createSummon=${createSummon}
-                openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id } })}
+                openSummon=${openSummon('effects')}
                 openOperator=${(c, bondId) => go({ kind: 'operator', id: c, focusKey: `bond:${bondId}` })} />`
             : selected && selected.kind === 'token' && selected.id.startsWith('new:')
               ? html`<${SummonEditor}
@@ -426,7 +428,7 @@ function EditorScreen({ state, setState }) {
                   focusSection=${focusKey}
                   onChanged=${onChanged}
                   onDeleted=${(next) => { onChanged(next); setSelected(null); }}
-                  openBond=${(b) => go(b.official ? { kind: 'bond', id: b.key, focusKey: 'addon' } : { kind: 'bond', id: `new:${b.key}`, focusKey: 'effects' })} />`
+                  onJump=${(target) => go(target)} />`
             : selected && (selected.kind === 'roster' || (selected.kind === 'operator' && selected.id === 'roster'))
               ? html`<${RosterEditor} onChanged=${onChanged} />`
             : selected && selected.kind === 'operator'
@@ -436,26 +438,30 @@ function EditorScreen({ state, setState }) {
                   fromBond=${focusKey?.startsWith('bond:') ? focusKey.slice(5) : null}
                   focusKey=${focusKey}
                   onChanged=${onChanged}
-                  openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })} />`
+                  openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })}
+                  createSummon=${createSummon}
+                  openSummon=${openSummon('effects')} />`
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged}
                   openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })}
                   createSummon=${createSummon}
-                  openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id, focusKey: 'addon' } })} />`
+                  openSummon=${openSummon(selected.kind === 'band' ? 'band-rules' : 'addon')} />`
               : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onPlan=${planMore} onNewBond=${newBond} onNewSummon=${newSummon} onRoster=${openRoster} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
-        ${panel === 'export' &&
-        html`<${ExportPanel}
+        ${PLAY_PANELS.includes(panel) &&
+        html`<${PlayPanel}
+          Panel=${Panel}
+          focus=${panel === 'export' ? null : panel}
           result=${exportResult}
           setResult=${(r) => { setExportResult(r); if (r.ok) finishStep('export'); }}
+          rev=${state.project.rev}
+          pluginName=${state.project.name}
           onClose=${() => setPanel(null)}
           onJump=${(t, label) => go(t, { panel: 'export', label })}
           onSettings=${() => setPanel('settings')}
-          rev=${state.project.rev}
-        />`}
-        ${panel === 'game' && html`<${GamePanel} onClose=${() => setPanel(null)} />`}
-        ${panel === 'trial' && html`<${TrialPanel} Panel=${Panel} onClose=${() => setPanel(null)} onExport=${() => setPanel('export')} />`}
+          onPlugins=${() => setPanel('plugins')}
+          onRoom=${() => setPanel('room')} />`}
         ${panel === 'room' && html`<${RoomPanel} Panel=${Panel} onClose=${() => setPanel(null)} />`}
         ${panel === 'plugins' &&
         html`<${PluginsPanel}
@@ -509,7 +515,7 @@ function Welcome({ version, next, onGo, onPlan, onNewBond, onNewSummon, onRoster
       ${start('商店和自选', '撤下或加入干员，包括其他一期的干员', onRoster)}
     </div>
     <p>修改官方内容：在左侧选择类别，再选择一项。每个数值旁边都显示官方值，改过的数值可以单独恢复。</p>
-    <p>修改完成后点击“导出到游戏”。编辑器会生成插件，放入原版的 <code>plugins/</code>，并用原版的检查器检查。</p>
+    <p>修改完成后点击右上角的“导出和试玩”：导出插件并检查，自动试几场，然后进入游戏。</p>
     <p class="muted small">
       ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请注明此版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>
     </p>
@@ -614,282 +620,6 @@ function ChangesPanel({ onClose, onJump, onChanged, version }) {
 function fieldKeyOf(changeKey) {
   const parts = changeKey.split('|');
   return parts[2] && parts[2] !== 'text' ? parts.slice(2).join('|') : null;
-}
-
-/**
- * rev：工程的当前版本（每保存一次加一）。上次的检查结果基于其他版本（例如点击“去修改”后做了修改）时，
- * 打开面板会自动重新导出并检查，不显示过时的问题。
- */
-function ExportPanel({ result, setResult, onClose, onJump, onSettings, rev }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      setResult(await api.exportPlugin());
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const stale = !!result && result.rev !== rev;
-  useEffect(() => {
-    if (!result || stale) run();
-  }, []);
-  const issues = result ? [...result.problems, ...result.warnings] : [];
-  return html`<${Panel} title="导出到游戏" onClose=${onClose}>
-    ${busy && html`<p class="muted">${stale ? '工程已修改，正在重新导出并检查…' : '正在生成插件并用原版检查器检查…'}</p>`}
-    ${error && html`<div class="error">${error}</div>`}
-    ${result && !busy &&
-    html`<div>
-      ${stale && html`<div class="warn-box small">检查后工程又有修改，下面的结果可能已过时。<button class="small" onClick=${run}>重新导出并检查</button></div>`}
-      ${result.ok
-        ? html`<div class="ok-box">
-            <strong>导出成功，原版检查通过。</strong>
-            <p class="small">插件位于原版的 <code>plugins/${result.pluginId}</code>。点击顶部的“启动游戏”或“打开游戏”，创建房间后在房间的“插件”面板中启用它。原版会自动发现新插件，无需重启。</p>
-          </div>`
-        : html`<div class="error-box"><strong>${result.written ? '插件已写入，但未通过原版检查' : '没有导出'}</strong><p class="small">请按下面的问题逐条修改，然后重新导出。</p></div>`}
-      ${issues.length > 0 &&
-      html`<ol class="issues">
-        ${issues.map((p, i) => {
-          const target = targetOf(p.where);
-          return html`<li class=${p.level}>
-            <div><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</div>
-            ${p.fix && html`<div class="muted small">改法：${p.fix}</div>`}
-            ${target && html`<button class="small" onClick=${() => onJump(target, `问题 ${i + 1}/${issues.length}`)}>去修改</button>`}
-            ${p.where === 'settings' && html`<button class="small" onClick=${onSettings}>打开工程设置</button>`}
-          </li>`;
-        })}
-      </ol>`}
-      <div class="actions"><button onClick=${run} disabled=${busy}>重新导出并检查</button></div>
-    </div>`}
-  </${Panel}>`;
-}
-
-const FILE_KIND = { bonds: 'bond', bands: 'band', enemies: 'enemy', items: 'item', garrisons: 'garrison', tokens: 'token' };
-
-/** 检查结果中的位置（bonds.yanShip.buffs[0].bb.atk_base）→ 可跳转的记录。 */
-function targetOf(where) {
-  const m = /^([a-z]+)\.([A-Za-z0-9_@-]+)(?:\.(.*))?$/.exec(String(where || ''));
-  if (!m) return null;
-  // 编辑器自行检查新盟约、新召唤物：newbond.<key>.<部分>、newsummon.<key>.<部分>
-  if (m[1] === 'newbond') return { kind: 'bond', id: `new:${m[2]}`, focusKey: m[3] ?? null };
-  if (m[1] === 'newsummon') return { kind: 'token', id: `new:${m[2]}`, focusKey: m[3] ?? null };
-  // 干员特质、加入官方盟约：trait.<charId>.<部分>、join.<盟约>.join
-  if (m[1] === 'trait') return { kind: 'operator', id: m[2], focusKey: null };
-  if (m[1] === 'join') return { kind: 'bond', id: m[2], focusKey: 'join' };
-  // 商店和自选：roster.shop.<干员>、roster.diy.<干员>
-  if (m[1] === 'roster') return { kind: 'operator', id: 'roster', focusKey: m[2] };
-  // 官方盟约的新效果：addon.<盟约>.<部分>
-  if (m[1] === 'addon') return { kind: 'bond', id: m[2], focusKey: m[3] === 'desc' ? 'addon-desc' : 'addon' };
-  // 官方策略的新效果：band.<策略>.effects
-  if (m[1] === 'band') return { kind: 'band', id: m[2], focusKey: 'band-rules' };
-  if (!FILE_KIND[m[1]]) return null;
-  // 原版检查器报告的新盟约记录：bond_x_<插件>_<key>
-  if (m[1] === 'bonds' && m[2].startsWith('bond_x_')) return { kind: 'bond', id: `new:${m[2].split('_').pop()}`, focusKey: null };
-  if (m[1] === 'tokens' && m[2].startsWith('token_x_')) return { kind: 'token', id: `new:${m[2].split('_').pop()}`, focusKey: null };
-  return { kind: FILE_KIND[m[1]], id: m[2], focusKey: null };
-}
-
-// 原版游戏服务器：启动、停止、打开
-
-// 点击“启动游戏”后，游戏一旦可以打开，就自动在浏览器中打开一次（可以在设置中关闭；只保存在本机的当前浏览器中）
-const AUTO_OPEN_KEY = 'sp-editor.autoOpenGame';
-function autoOpenGame() {
-  try {
-    return localStorage.getItem(AUTO_OPEN_KEY) !== 'off';
-  } catch {
-    return true;
-  }
-}
-function setAutoOpenGame(on) {
-  try {
-    localStorage.setItem(AUTO_OPEN_KEY, on ? 'on' : 'off');
-  } catch {
-    /* 无法保存时只在本次有效 */
-  }
-}
-/** 等待自动打开：只有用户主动点击启动时才打开，状态刷新或其他途径启动的游戏都不会触发。 */
-let openWhenReady = false;
-function gameStarted(info) {
-  if (info?.status === 'running' || info?.status === 'external') openGame(info);
-  else openWhenReady = autoOpenGame();
-}
-function openGame(info) {
-  openWhenReady = false;
-  if (!autoOpenGame()) return;
-  // 桌面版中新窗口交给系统浏览器打开（electron/main.js）
-  window.open(info.url, '_blank', 'noopener');
-}
-
-function useGameInfo() {
-  const [info, setInfo] = useState(null);
-  // 启动过程中（原版首次准备素材可能需要几分钟）每秒刷新，其余时间降低频率
-  const starting = info?.status === 'starting';
-  useEffect(() => {
-    let alive = true;
-    const tick = () => api.game().then((i) => alive && setInfo(i)).catch(() => {});
-    tick();
-    const t = setInterval(tick, starting ? 1000 : 4000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, [starting]);
-  return [info, setInfo];
-}
-
-function GameControl({ onShowLog }) {
-  const [info, setInfo] = useGameInfo();
-  const [busy, setBusy] = useState(false);
-  const start = async () => {
-    setBusy(true);
-    try {
-      // 尚无美术和音频：先在“原版游戏”面板中选择下载或直接启动
-      const assets = await api.assets().catch(() => null);
-      if (assets && (!assets.hasAssets || assets.task.state === 'running')) {
-        onShowLog();
-        return;
-      }
-      setInfo((i) => ({ ...(i ?? {}), status: 'starting' }));
-      const next = await api.startGame();
-      gameStarted(next);
-      setInfo(next);
-    } catch (err) {
-      setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const stop = async () => setInfo(await api.stopGame());
-  useEffect(() => {
-    if (openWhenReady && info?.status === 'running') openGame(info);
-    if (info?.status === 'error' || info?.status === 'stopped') openWhenReady = false;
-  }, [info?.status]);
-  if (!info) return null;
-  const more = html`<button class="ghost small" onClick=${onShowLog} title="原版游戏的状态、美术和音频">原版…</button>`;
-  if (info.status === 'running' || info.status === 'external') {
-    return html`<span class="game-control">
-      <a class="button" href=${info.url} target="_blank" rel="noopener" title=${info.status === 'external' ? '使用已在运行的原版' : '在浏览器中打开游戏'}>打开游戏 ↗</a>
-      ${info.runtimeWarning && html`<button class="error-button small" onClick=${onShowLog} title=${info.runtimeWarning}>脚本插件无法进入房间</button>`}
-      ${info.status === 'running' && html`<button class="ghost small" onClick=${stop} title="停止编辑器启动的游戏服务器">停止</button>`}
-      ${more}
-    </span>`;
-  }
-  if (info.status === 'error') return html`<span class="game-control"><button class="error-button" onClick=${onShowLog}>游戏启动失败</button></span>`;
-  if (info.status === 'starting') {
-    return html`<span class="game-control"><button class="ghost" onClick=${onShowLog} title=${info.log?.at(-1) ?? ''}>游戏启动中…</button></span>`;
-  }
-  return html`<span class="game-control"><button onClick=${start} disabled=${busy}>启动游戏</button>${more}</span>`;
-}
-
-function GamePanel({ onClose }) {
-  const [info, setInfo] = useGameInfo();
-  const [autoOpen, setAutoOpen] = useState(autoOpenGame);
-  const start = async () => {
-    try {
-      const next = await api.startGame();
-      gameStarted(next);
-      setInfo(next);
-    } catch (err) {
-      setInfo((i) => ({ ...(i ?? {}), status: 'error', error: err.message }));
-    }
-  };
-  return html`<${Panel} title="原版游戏" onClose=${onClose}>
-    ${info &&
-    html`<div>
-      <p>状态：${{ stopped: '没有运行', starting: '启动中', running: '运行中（编辑器启动）', external: '运行中（已在运行的原版）', error: '出错' }[info.status]}</p>
-      ${info.error && html`<div class="error-box"><strong>${info.error}</strong></div>`}
-      ${info.runtimeWarning && html`<div class="error-box"><strong>${info.runtimeWarning}</strong></div>`}
-      <p class="muted small">地址：${info.url}。编辑器启动的游戏会开启沙箱脚本（召唤物等功能需要）和测试模式（可以创建测试房间，对局中按 ${"`"} 键打开测试面板）。端口被其他程序占用时，请先关闭该程序。${info.runtime ? ` 运行环境：${info.runtime}。` : ''}</p>
-      <label class="check"><input type="checkbox" checked=${autoOpen} onChange=${(e) => { setAutoOpenGame(e.target.checked); setAutoOpen(e.target.checked); }} /> 启动游戏后自动在浏览器中打开</label>
-      <div class="actions">
-        <button onClick=${start}>启动</button>
-        <button onClick=${async () => setInfo(await api.stopGame())}>停止</button>
-      </div>
-      <${AssetsSection} gameBusy=${info.status === 'running' || info.status === 'starting'} onStart=${start} />
-      ${info.log?.length > 0 && html`<h3>游戏的输出</h3><pre class="log">${info.log.join('\n')}</pre>`}
-    </div>`}
-  </${Panel}>`;
-}
-
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleString() : '');
-
-/** 美术和音频：是否缺失、上次补全的结果、下载进度。 */
-function AssetsSection({ gameBusy, onStart }) {
-  const [a, setA] = useState(null);
-  const [error, setError] = useState(null);
-  const running = a?.task.state === 'running';
-  const load = () => api.assets().then(setA).catch((err) => setError(err.message));
-  useEffect(() => {
-    load();
-  }, []);
-  useEffect(() => {
-    if (!running) return undefined;
-    const t = setInterval(load, 1000);
-    return () => {
-      clearInterval(t);
-      // 下载结束：重新读取预览图
-      artChanged();
-    };
-  }, [running]);
-  if (!a) return error ? html`<div class="error">${error}</div>` : null;
-  const run = async (mirror) => {
-    setError(null);
-    try {
-      setA({ ...a, mirror, task: await api.startAssets(mirror) });
-    } catch (err) {
-      setError(err.message);
-    }
-  };
-  const result = a.task.state === 'done' ? a.task.result : a.lastRun ?? a.report;
-  const p = a.task.progress;
-  return html`<section class="assets">
-    <h3>美术和音频</h3>
-    ${!a.hasAssets && !running &&
-    html`<div class="warn-box">
-      <p><strong>这份原版还没有美术和音频</strong>（约 1 GB，从原版使用的社区素材来源下载）。不下载也可以游玩，但游戏中会显示占位图，并且没有声音。</p>
-      <div class="actions">
-        <button class="primary" onClick=${() => run(a.mirror)} disabled=${gameBusy}>下载美术和音频</button>
-        <button onClick=${onStart} disabled=${gameBusy}>先不下载，直接启动游戏</button>
-      </div>
-    </div>`}
-    ${a.hasAssets && !running && html`<${AssetResult} result=${result} />`}
-    ${running &&
-    html`<div>
-      <p>正在下载${p ? `：${p.label} ${p.done} / ${p.total}` : '…'}</p>
-      ${p && html`<progress max=${p.total || 1} value=${p.done}></progress>`}
-      <p class="muted small">${p ? `已下载 ${p.mb} MB · ${p.speed} MB/秒 · 跳过已有 ${p.skip} 个${p.miss ? ` · 来源中缺少 ${p.miss} 个` : ''}${p.err ? ` · 网络错误 ${p.err} 个` : ''}` : '正在检查哪些文件需要下载…'}</p>
-      <div class="actions"><button onClick=${async () => setA({ ...a, task: await api.cancelAssets() })}>取消</button></div>
-      <p class="muted small">取消后已下载的文件会保留，下次只下载缺少的文件。</p>
-    </div>`}
-    ${a.task.state === 'error' && html`<div class="error-box"><strong>${a.task.error}</strong><pre class="log">${a.task.log.join('\n')}</pre></div>`}
-    ${error && html`<div class="error">${error}</div>`}
-    ${!running &&
-    html`<div class="actions">
-      ${a.hasAssets && html`<button onClick=${() => run(a.mirror)} disabled=${gameBusy} title=${gameBusy ? '请先停止游戏' : ''}>重新检查并补全</button>`}
-      <label class="choice inline"><input type="checkbox" checked=${a.mirror} onChange=${(e) => setA({ ...a, mirror: e.currentTarget.checked })} /> 使用国内加速</label>
-    </div>
-    ${gameBusy && html`<p class="muted small">补全素材前需要先停止游戏。</p>`}`}
-  </section>`;
-}
-
-function AssetResult({ result }) {
-  if (!result) return html`<p class="ok">已有美术和音频。</p>`;
-  if (result.requiredMisses > 0) {
-    return html`<p class="error">缺 ${result.requiredMisses} 个必需的文件，游戏可能显示异常。可以开启国内加速后重新补全。</p>`;
-  }
-  return html`<div>
-    <p class="ok">美术和音频可以正常使用。</p>
-    ${result.misses > 0 &&
-    html`<p class="muted small">
-      有 ${result.misses} 个文件在原版使用的素材来源中本来就不存在（多为个别干员的背面模型和部分音效）。这些文件不影响游玩，也无法补全，启动游戏时不会再自动下载。
-    </p>`}
-    ${result.downloadErrors > 0 && html`<p class="warn">有 ${result.downloadErrors} 个文件因网络问题下载失败，可以稍后点击“重新检查并补全”。</p>`}
-    ${result.at && html`<p class="muted small">上次检查：${fmtDate(result.at)}</p>`}
-  </div>`;
 }
 
 const LICENSES = [

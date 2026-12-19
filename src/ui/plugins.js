@@ -40,7 +40,7 @@ export function PluginsPanel({ Panel, onClose, currentPluginId, currentProjectId
   const remove = (p) => {
     const mine = p.id === currentPluginId;
     const ask = mine
-      ? `删除“${p.name}”？这是当前工程导出的插件，删除后再点击“导出到游戏”会重新生成。`
+      ? `删除“${p.name}”？这是当前工程导出的插件，下次打开“导出和试玩”时会重新生成。`
       : `删除“${p.name}”（${p.id}）？插件会移到 plugins/_removed/，可以在“最近删除”中恢复。`;
     if (!confirm(ask)) return;
     run(`rm:${p.id}`, () => api.removePlugin(p.id), (out) => {

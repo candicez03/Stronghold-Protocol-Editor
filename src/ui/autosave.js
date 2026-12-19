@@ -64,5 +64,5 @@ export function SaveStatus({ rev }) {
   const pad = (n) => String(n).padStart(2, '0');
   const time = at ? `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}` : '';
   return html`<span class=${`save-status${at ? ' saved' : ''}${flash ? ' flash' : ''}`} role="status" aria-live="polite"
-    title="所有修改都会立即自动保存到工程中，不需要手动保存。导出到游戏后在游戏中生效。">${at ? `✓ 已自动保存 ${time}` : '修改会自动保存'}</span>`;
+    title="所有修改都会立即自动保存到工程中，不需要手动保存。导出后在游戏中生效。">${at ? `✓ 已自动保存 ${time}` : '修改会自动保存'}</span>`;
 }

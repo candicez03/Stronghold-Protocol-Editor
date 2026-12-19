@@ -110,7 +110,7 @@ export function RoomPanel({ Panel, onClose }) {
 function GameLine({ game }) {
   if (game.status === 'running' || game.status === 'external') return html`<p class="small"><span class="dot ok"></span> 游戏服务器在运行。</p>`;
   if (game.status === 'starting') return html`<p class="small">游戏服务器启动中…</p>`;
-  if (game.status === 'error') return html`<div class="error-box small">游戏服务器出错了：${game.error}。可以在“原版…”面板中查看输出。</div>`;
+  if (game.status === 'error') return html`<div class="error-box small">游戏服务器出错了：${game.error}。可以在“导出和试玩”中查看输出。</div>`;
   return html`<p class="small muted">游戏服务器未运行，打开任意入口时会自动启动。</p>`;
 }
 

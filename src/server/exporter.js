@@ -16,7 +16,7 @@ import { toPatchOps, pluginMeta } from '../core/project.js';
 import { buildBonds, bondRecordId, summonUsers } from '../core/bonds.js';
 import { buildTraits } from '../core/traits.js';
 import { buildBands } from '../core/bands.js';
-import { buildSummons, summonRecordId } from '../core/summons.js';
+import { buildSummons, summonRecordId, summonName } from '../core/summons.js';
 import { simScript, metaScript } from '../core/script.js';
 import { applyRoster, isShopRecord, rosterUsed, normalizeRoster } from '../core/roster.js';
 
@@ -175,9 +175,9 @@ export function buildPlugin(project, install) {
   const newBondNames = new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name]));
   const bands = (project.bandAddons ?? []).length
     ? buildBands(project, {
-        bands: tableOf('bands'), items: tableOf('items'), bonds: officialBonds,
+        bands: tableOf('bands'), items: tableOf('items'), bonds: officialBonds, summons: project.summons ?? [],
         isBond: (id) => !!officialBonds[id] || newBondNames.has(id),
-        names: { bond: (id) => officialBonds[id]?.name ?? newBondNames.get(id) ?? id, item: (id) => tableOf('items')[id]?.name ?? id },
+        names: { bond: (id) => officialBonds[id]?.name ?? newBondNames.get(id) ?? id, item: (id) => tableOf('items')[id]?.name ?? id, token: summonName(project.summons) },
       })
     : { battle: [], prep: [], ops: [], problems: [], warnings: [] };
   const bondKey = (p) => (p.official ? `addon|${p.bond}|${p.section}` : `newbond|${p.bond}|${p.section}`);
@@ -324,6 +324,7 @@ export function traitContext(project, tableOf, backups = tableOf('backups'), ins
     items: tableOf('items'),
     bonds: tableOf('bonds'),
     garrisons: tableOf('garrisons'),
+    summons: project.summons ?? [],
     newBonds: new Map((project.bonds ?? []).map((b) => [bondRecordId(project.pluginId, b.key), b.name || b.key])),
   };
 }

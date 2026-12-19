@@ -396,3 +396,7 @@ export function updateSummon(project, key, patch) {
 export function removeSummon(project, key) {
   return { ...project, summons: (project.summons ?? []).filter((s) => s.key !== key), updatedAt: new Date().toISOString() };
 }
+
+/** 工程中的召唤物：积木检查用的 key 集合（没有提供名单时为 undefined，不检查是否存在），和显示用的名字。 */
+export const summonKeys = (list) => (list ? new Set(list.map((s) => s.key)) : undefined);
+export const summonName = (list) => (key) => (list ?? []).find((s) => s.key === key)?.name || key;

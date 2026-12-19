@@ -471,8 +471,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
   if (items.some((i) => i.kind === 'numbers')) todos.push(todo('numbers', '', '修改官方数值', '在左侧选择类别和项目，修改数值旁的输入框。每个数值旁都显示官方值。', null));
   if (todos.length) {
     todos.push(
-      todo('export', '', '导出到游戏并通过原版检查', '点击顶栏的“导出到游戏”。有问题时按提示逐条修改。', { panel: 'export' }),
-      todo('trial', '', '试玩', '点击“自动试一下”快速检查效果是否生效，再开测试房间试玩。', { panel: 'trial' }),
+      todo('export', '', '导出和试玩', '导出并通过原版检查，有问题时按提示逐条修改；然后自动试几场，或者启动游戏在测试房间中试玩。', { panel: 'export' }),
     );
   }
   return { project: p, todos: todos.slice(0, PLAN_LIMITS.todos) };

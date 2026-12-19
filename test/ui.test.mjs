@@ -112,13 +112,13 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
 
     // 直接进入第一步，步骤条逐项往下；顶栏显示未完成的数量
     const steps = page.getByRole('navigation', { name: '当前步骤' });
-    await steps.getByText('第 1 / 7 步：设置召唤物“冰淇淋机”').waitFor();
+    await steps.getByText('第 1 / 6 步：设置召唤物“冰淇淋机”').waitFor();
     await page.getByRole('heading', { name: '冰淇淋机' }).waitFor();
-    await page.getByRole('button', { name: /待办\s*7/ }).waitFor();
+    await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
     await steps.getByRole('button', { name: '下一步' }).click();
-    await steps.getByText('第 2 / 7 步：检查“拉特兰”的成员').waitFor();
+    await steps.getByText('第 2 / 6 步：检查“拉特兰”的成员').waitFor();
     await steps.getByRole('button', { name: '下一步' }).click();
-    await steps.getByText('第 3 / 7 步：编辑“拉特兰”各档的效果').waitFor();
+    await steps.getByText('第 3 / 6 步：编辑“拉特兰”各档的效果').waitFor();
     // 描述已填入积木上方唯一的文字框：不用 AI 也能按规则读成积木
     const effects = page.locator('section[data-section="effects"]');
     assert.match(await effects.getByLabel('说明文字').inputValue(), /3人：所有成员攻击力\+20%/);
@@ -126,13 +126,13 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     await effects.getByText('读出 1 条效果').waitFor();
     await effects.getByText('还有 1 行未识别').waitFor();
     await effects.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await steps.getByText('✓ 第 3 / 7 步').waitFor();
+    await steps.getByText('✓ 第 3 / 6 步').waitFor();
     await steps.getByRole('button', { name: '全部步骤' }).click();
     // 已有效果：“编辑各档的效果”自动打勾
-    await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
+    await page.getByRole('button', { name: /待办\s*5/ }).waitFor();
     // 手动勾选一项
     await page.locator('.plan-todos > li', { hasText: '给“拉特兰”设置图标' }).locator('input[type=checkbox]').check();
-    await page.getByRole('button', { name: /待办\s*5/ }).waitFor();
+    await page.getByRole('button', { name: /待办\s*4/ }).waitFor();
     const list = await t.api('GET', 'list?kind=bond');
     assert.ok(list.rows.some((x) => x.name === '拉特兰'));
     assert.deepEqual(t.errors, []);
@@ -486,6 +486,45 @@ test('官方盟约和新盟约用同一个成员列表：搜到其他一期的�
   }
 });
 
+test('干员特质和策略的积木也能使用工程里的召唤物：可以选择、跳到召唤物再返回，召唤物页列出使用它的内容', { skip }, async () => {
+  const t = await open('summon-everywhere');
+  const { page } = t;
+  try {
+    await newProject(page, '召唤物通用');
+    const { view } = await t.api('POST', 'newsummon', {});
+    const key = view.summon.key;
+    await t.api('POST', 'newsummon/update', { key, patch: { name: '通用炮台' } });
+    const rule = [{ id: 'r', when: { t: 'battleStart' }, do: [{ t: 'summon', token: key, count: 1 }] }];
+    const op = await t.api('POST', 'operator/update', { charId: 'char_b', patch: { rules: rule } });
+    assert.match(op.view.preview[0].lines.map((l) => l.desc).join(), /通用炮台/);
+    const band = await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: rule } });
+    assert.match(band.view.preview, /通用炮台/);
+    // 召唤物已删除时两处都有说明，且仍在使用时不能删除
+    const gone = [{ ...rule[0], do: [{ t: 'summon', token: 'nope', count: 1 }] }];
+    const bad = await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: gone } });
+    assert.match(bad.view.problems.map((p) => p.message).join(), /已经被删掉了/);
+    await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: rule } });
+    await page.reload();
+
+    await page.getByRole('button', { name: '策略', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
+    const sec = page.locator('section[data-section="band-rules"]');
+    const pick = sec.getByLabel('召唤物').first();
+    await pick.waitFor();
+    assert.match(await pick.locator('option:checked').innerText(), /通用炮台/);
+
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '通用炮台' }).click();
+    const usage = page.locator('section[data-section="usage"]');
+    await usage.getByRole('button', { name: '测试策略（策略）' }).waitFor();
+    await usage.getByRole('button', { name: '乙（特质）' }).click();
+    await page.getByRole('heading', { name: '乙' }).waitFor();
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('官方特质的数值在干员页修改；改动清单跳转到这条特质；换类别时清空搜索', { skip }, async () => {
   const t = await open('trait-numbers');
   const { page } = t;
@@ -529,12 +568,12 @@ test('导出的检查结果过时了：改完再打开导出，自动重新检�
   });
   try {
     await newProject(page, '重新检查');
-    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
     await page.locator('aside.panel .ok-box, aside.panel .error-box, aside.panel .error').first().waitFor();
     assert.equal(exports, 1);
     await page.locator('aside.panel header button').click();
     // 未修改时再次打开不会重新检查
-    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
     await page.locator('aside.panel header button').waitFor();
     assert.equal(exports, 1);
     await page.locator('aside.panel header button').click();
@@ -546,7 +585,7 @@ test('导出的检查结果过时了：改完再打开导出，自动重新检�
     await input.press('Enter');
     await page.getByRole('button', { name: /改动清单\s*1/ }).waitFor();
     const rerun = page.waitForResponse((r) => r.request().method() === 'POST' && r.url().endsWith('/api/export'));
-    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
     await rerun;
     await page.waitForFunction(() => !document.body.textContent.includes('正在重新导出并检查'));
     await page.locator('aside.panel .ok-box, aside.panel .error-box, aside.panel .error').first().waitFor();
@@ -908,7 +947,7 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     // 从积木跳转到召唤物，再返回盟约
     await spawn.getByRole('button', { name: '编辑', exact: true }).click();
     await page.locator('section[data-section="usage"]').getByRole('button', { name: '拉特兰（官方）' }).waitFor();
-    await page.getByRole('button', { name: '返回盟约' }).click();
+    await page.getByRole('button', { name: '返回刚才的效果' }).click();
     await page.locator('section[data-section="addon"] .chip', { hasText: '已修改' }).waitFor();
 
     // 改动清单
@@ -1374,7 +1413,7 @@ test('自动试一下：没有能试的时说明试什么；原版没带战斗�
   const { page } = t;
   try {
     await newProject(page, '自动试');
-    await page.getByRole('button', { name: '自动试一下' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
     await page.getByRole('button', { name: '开始试' }).click();
     await page.getByText('这个工程中还没有可以自动试用的内容').waitFor();
     // 给策略添加一条战斗效果后试玩：测试用的原版没有战斗测试工具
@@ -1486,7 +1525,8 @@ test('插件管理：删除、撤销、恢复、彻底删除', { skip }, async (
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'plugin.json'), JSON.stringify({ manifest: 2, id: 'marathon', name: { zh: '马拉松模式' }, version: '0.2.0', class: 'content', authors: ['小明'], license: 'CC-BY-4.0', versions: ['demo@B'] }));
     await newProject(page, '插件管理测试');
-    await page.getByRole('button', { name: '插件…' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
+    await page.getByRole('button', { name: '管理已导出的插件…' }).click();
     const row = page.locator('.plugin-row', { hasText: '马拉松模式' });
     await row.waitFor();
     await row.getByText('作者 小明').waitFor();
@@ -1704,7 +1744,7 @@ test('完整流程（真的原版）：拉特兰干员放回商店 + 新召唤�
     await settled();
     await page.locator('pre.desc-preview', { hasText: /场上出现“冰淇淋机”/ }).waitFor();
 
-    await page.getByRole('button', { name: '导出到游戏' }).click();
+    await page.getByRole('button', { name: '导出和试玩' }).click();
     await page.getByText(/导出成功，原版检查通过|没有导出|未通过原版检查/).first().waitFor({ timeout: 120_000 });
     const panel = await page.locator('.panel').last().innerText();
     const state = await t.api('GET', 'state');

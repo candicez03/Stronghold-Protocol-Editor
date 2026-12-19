@@ -1,4 +1,4 @@
-// “自动试一下”面板：逐步显示进度，试完后用白话列出每项改动的效果。
+// “导出和试玩”中的“自动试一下”：逐步显示进度，试完后用白话列出每项改动的效果。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -20,7 +20,7 @@ function summary(info) {
   return bits.join(bits.length > 2 ? '，' : '');
 }
 
-export function TrialPanel({ Panel, onClose, onExport }) {
+export function TrialSection() {
   const [info, setInfo] = useState(null);
   const [error, setError] = useState(null);
   const timer = useRef(null);
@@ -50,8 +50,7 @@ export function TrialPanel({ Panel, onClose, onExport }) {
   const stop = async () => setInfo(await api.stopTrial());
 
   const running = info?.status === 'running';
-  return html`<${Panel} title="自动试一下" onClose=${onClose} wide=${true}>
-    <div class="trial" aria-live="polite">
+  return html`<div class="trial" aria-live="polite">
       <p class="muted small">
         用原版的引擎对工程中改过的内容各模拟几场：新盟约和改过效果的官方盟约，逐档与未激活时对比；加了效果的策略，对比选与不选；用积木写的干员特质，观察干员上场时的变化。
         每场模拟 40 秒，通常十几秒到一分钟完成。试用期间会在原版的 plugins 中临时放一份试用插件，结束后删除，不影响已导出的插件。
@@ -75,7 +74,7 @@ export function TrialPanel({ Panel, onClose, onExport }) {
         ${info.status === 'stopped' && html`<p class="muted small">已停止，试用插件已删除。</p>`}
         ${info.status === 'failed' && html`<div class="error-box small">
           <strong>没试成：</strong>${info.error}
-          ${/导出/.test(info.error ?? '') && html` <button class="link" onClick=${onExport}>打开“导出到游戏”看问题</button>`}
+          ${/导出/.test(info.error ?? '') && ' 具体问题列在上方的“导出并检查”中。'}
         </div>`}
         ${info.status === 'done' && info.empty && html`<p class="small">${info.empty}</p>`}
         ${info.status === 'done' && !info.empty && html`<p class="small"><strong>${summary(info)}</strong></p>`}
@@ -92,6 +91,5 @@ export function TrialPanel({ Panel, onClose, onExport }) {
         </details>`}
         ${info.status === 'done' && !info.empty && html`<p class="muted small">自动试用只检查战斗开始后 40 秒、回合开始和休整期结束时。其他时机（被击倒、购买、刷新、升级等）和真人对局的手感，请导出后在测试房间中确认。</p>`}
       `}
-    </div>
-  </${Panel}>`;
+    </div>`;
 }

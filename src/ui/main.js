@@ -15,7 +15,7 @@ import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
 import { VersionSwitch } from './version.js';
-import { PlanWizard, PlanPanel } from './plan.js';
+import { PlanWizard, PlanPanel, StepBar, liveSteps } from './plan.js';
 
 const html = htm.bind(h);
 
@@ -275,6 +275,7 @@ function EditorScreen({ state, setState }) {
   const [panel, setPanel] = useState(null); // 'changes' | 'export' | 'settings'
   const [exportResult, setExportResult] = useState(null);
   const [returnTo, setReturnTo] = useState(null); // { panel, label }
+  const [step, setStep] = useState(null); // 步骤条正在处理的待办 id
   const [listVersion, setListVersion] = useState(0);
   const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取当前打开的盟约
 
@@ -293,22 +294,43 @@ function EditorScreen({ state, setState }) {
     setListVersion((v) => v + 1);
   };
 
-  // 向导建好了盟约和召唤物：清除列表缓存，打开待办
+  // 新建盟约、新建召唤物、商店和自选：侧栏、欢迎页和积木共用
+  const newBond = async () => {
+    const out = await api.newBond();
+    onChanged(out.state);
+    go({ kind: 'bond', id: `new:${out.view.bond.key}`, focusKey: 'basic' });
+  };
+  const createSummon = async () => {
+    const out = await api.newSummon();
+    onChanged(out.state);
+    return out.view.summon.key;
+  };
+  const newSummon = async () => go({ kind: 'token', id: `new:${await createSummon()}`, focusKey: 'basic' });
+  const openRoster = () => go({ kind: 'operator', id: 'roster' });
+
+  const plan = state.project.plan;
+  /** 进入一项待办：打开对应的页面或面板，步骤条停在这一项 */
+  const goTodo = (t) => {
+    setStep(t.id);
+    setReturnTo(null);
+    setPanel(t.target?.panel ?? null);
+    if (t.target && !t.target.panel) go(t.target);
+  };
+  // 向导建好了盟约和召唤物：清除列表缓存，直接进入第一步
   const planStarted = (next) => {
     resetBondOptions();
     resetSummonOptions();
     onChanged(next);
-    setSelected(null);
-    setReturnTo(null);
-    setPanel(next.project.plan?.total ? 'plan' : null);
+    const added = liveSteps(next.project.plan?.todos).filter((t) => !plan?.todos?.some((o) => o.id === t.id));
+    if (added.length) goTodo(added[0]);
   };
-  const goTodo = (t) => {
-    if (t.target?.panel) return setPanel(t.target.panel);
-    if (t.target) return go(t.target, { panel: 'plan', label: t.title });
-    setReturnTo({ panel: 'plan', label: t.title });
-    setPanel(null);
+  const planMore = async () => setState((await api.planAsk()).state);
+  /** 编辑器能确认已完成的一步（导出通过检查、试用完成）：自动打勾 */
+  const finishStep = async (kind) => {
+    let next = null;
+    for (const t of plan?.todos ?? []) if (t.kind === kind && !t.finished) next = (await api.planCheck(t.id, true)).state;
+    if (next) setState(next);
   };
-  const plan = state.project.plan;
 
   // 朋友随时可能提交建议：定时检查待处理的条数，有变化时才重新读取整个状态
   const pending = state.project.pending;
@@ -366,27 +388,22 @@ function EditorScreen({ state, setState }) {
           setKind=${(k) => setKind(k)}
           selected=${selected}
           onSelect=${(id) => go({ kind, id })}
-          onNewBond=${async () => {
-            const out = await api.newBond();
-            onChanged(out.state);
-            go({ kind: 'bond', id: `new:${out.view.bond.key}`, focusKey: 'basic' });
-          }}
-          onNewSummon=${async () => {
-            const out = await api.newSummon();
-            onChanged(out.state);
-            go({ kind: 'token', id: `new:${out.view.summon.key}`, focusKey: 'basic' });
-          }}
-          onRoster=${() => go({ kind: 'operator', id: 'roster' })}
+          onNewBond=${newBond}
+          onNewSummon=${newSummon}
+          onRoster=${openRoster}
           version=${listVersion} />
         <main class="detail">
+          <div class="detail-bars">
+          ${step && html`<${StepBar} todos=${plan?.todos} current=${step} onGo=${goTodo} onAll=${() => setPanel('plan')} onClose=${() => setStep(null)} />`}
           ${returnTo &&
           html`<div class="return-bar">
             <span>正在处理：${returnTo.label}</span>
             ${returnTo.back
               ? html`<button onClick=${() => { const back = returnTo.back; setReturnTo(null); go({ focusKey: 'effects', ...back }); }}>返回盟约</button>`
-              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准', plan: '待办' }[returnTo.panel] ?? '改动清单'}</button>`}
+              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
+          </div>
           ${selected && selected.kind === 'bond' && selected.id.startsWith('new:')
             ? html`<${NewBondEditor}
                 key=${`${selected.id}:${bondReload}`}
@@ -394,11 +411,7 @@ function EditorScreen({ state, setState }) {
                 focusSection=${focusKey}
                 onChanged=${onChanged}
                 onDeleted=${(next) => { onChanged(next); setSelected(null); }}
-                createSummon=${async () => {
-                  const out = await api.newSummon();
-                  onChanged(out.state);
-                  return out.view.summon.key;
-                }}
+                createSummon=${createSummon}
                 openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id } })}
                 openOperator=${(c, bondId) => go({ kind: 'operator', id: c, focusKey: `bond:${bondId}` })} />`
             : selected && selected.kind === 'token' && selected.id.startsWith('new:')
@@ -421,19 +434,15 @@ function EditorScreen({ state, setState }) {
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged}
                   openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })}
-                  createSummon=${async () => {
-                    const out = await api.newSummon();
-                    onChanged(out.state);
-                    return out.view.summon.key;
-                  }}
+                  createSummon=${createSummon}
                   openSummon=${(key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { kind: 'bond', id: selected.id, focusKey: 'addon' } })} />`
-              : html`<${Welcome} version=${state.editorVersion} />`}
+              : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onPlan=${planMore} onNewBond=${newBond} onNewSummon=${newSummon} onRoster=${openRoster} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${panel === 'export' &&
         html`<${ExportPanel}
           result=${exportResult}
-          setResult=${setExportResult}
+          setResult=${(r) => { setExportResult(r); if (r.ok) finishStep('export'); }}
           onClose=${() => setPanel(null)}
           onJump=${(t, label) => go(t, { panel: 'export', label })}
           onSettings=${() => setPanel('settings')}
@@ -469,11 +478,11 @@ function EditorScreen({ state, setState }) {
         ${panel === 'plan' &&
         html`<${PlanPanel}
           Panel=${Panel}
+          todos=${plan?.todos ?? []}
           onClose=${() => setPanel(null)}
           onGo=${goTodo}
           onState=${setState}
-          onPlanMore=${async () => setState((await api.planAsk()).state)}
-          version=${state.project.rev} />`}
+          onPlanMore=${planMore} />`}
         ${plan?.stage === 'ask' &&
         html`<${PlanWizard} again=${plan.total > 0} onDone=${planStarted} onSkip=${setState} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} versions=${state.install.versions} onClose=${() => setPanel(null)} onSaved=${setState} />`}
@@ -481,12 +490,19 @@ function EditorScreen({ state, setState }) {
     </div>`;
 }
 
-function Welcome({ version }) {
+/** 没有打开任何内容时：继续未完成的步骤，或者选择从哪里开始。 */
+function Welcome({ version, next, onGo, onPlan, onNewBond, onNewSummon, onRoster }) {
+  const start = (label, note, onClick) => html`<button class="start-card" onClick=${onClick}><strong>${label}</strong><span class="small muted">${note}</span></button>`;
   return html`<div class="welcome">
-    <h2>从左侧选择一项开始</h2>
-    <p>每个数值旁边都显示官方值。改过的数值会被标出，可以单独恢复。</p>
-    <p>新建盟约：在“盟约”列表顶部点击“＋ 新建盟约”。新建召唤物：在“召唤物”列表顶部新建，再在盟约的效果中让它在战斗开始时出现。</p>
-    <p>把干员加入官方盟约（例如拉特兰）：打开该盟约，在“成员”中搜索并添加。干员的特质（获得时、休整期结束时等）在“干员”中编辑。</p>
+    <h2>从哪里开始？</h2>
+    <div class="start-cards">
+      ${next && start('继续上次的步骤', next.title, () => onGo(next))}
+      ${start('用文字描述', '写下想做的内容，编辑器建好草稿并列出步骤', onPlan)}
+      ${start('新建盟约', '名字、成员、每档的效果和图标', onNewBond)}
+      ${start('新建召唤物', '外观、属性和技能，由盟约效果放到场上', onNewSummon)}
+      ${start('商店和自选', '撤下或加入干员，包括其他一期的干员', onRoster)}
+    </div>
+    <p>修改官方内容：在左侧选择类别，再选择一项。每个数值旁边都显示官方值，改过的数值可以单独恢复。</p>
     <p>修改完成后点击“导出到游戏”。编辑器会生成插件，放入原版的 <code>plugins/</code>，并用原版的检查器检查。</p>
     <p class="muted small">
       ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请注明此版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>

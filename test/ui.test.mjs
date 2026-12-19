@@ -96,24 +96,29 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     const wizard = page.getByRole('dialog', { name: '新建向导' });
     await wizard.getByRole('heading', { name: '想做些什么？' }).waitFor();
     await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机\n成员获得时额外获得 1 资金。');
-    await wizard.getByRole('button', { name: '生成计划' }).click();
-    await wizard.getByRole('heading', { name: '确认计划' }).waitFor();
-    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约' });
-    assert.equal(await bond.locator('label.field', { hasText: '名字' }).locator('input').inputValue(), '拉特兰');
+    // 计划随描述更新，不需要另开一页确认
+    await wizard.getByRole('heading', { name: '计划' }).waitFor();
+    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约“拉特兰”（3 / 6 人）' });
     await bond.getByText('丙').waitFor();
-    await wizard.locator('.plan-items > li', { hasText: '新建召唤物' }).locator('input[maxlength="24"]').waitFor();
-    // 添加一项后取消勾选
-    await wizard.getByRole('group', { name: '添加一项' }).getByRole('button', { name: '＋ 调整商店和自选' }).click();
-    const roster = wizard.locator('.plan-items > li', { hasText: '调整商店和自选' });
-    await roster.locator('input[type=checkbox]').first().uncheck();
+    await wizard.getByLabel('想做什么').press('End');
+    await wizard.getByLabel('想做什么').pressSequentially('\n调整商店');
+    // 不要的项目可以去掉；描述再次改动后仍然去掉
+    await wizard.getByRole('button', { name: '不做：调整商店和自选' }).click();
+    await wizard.getByRole('button', { name: /^开始（3 项）$/ }).waitFor();
+    await wizard.getByLabel('想做什么').pressSequentially('。');
+    await wizard.locator('.plan-items > li.off', { hasText: '调整商店和自选' }).getByRole('button', { name: '放回' }).waitFor();
     await wizard.getByRole('button', { name: /^开始（3 项）$/ }).click();
     await wizard.waitFor({ state: 'hidden' });
 
-    // 待办面板自动打开，顶栏显示计数
+    // 直接进入第一步，步骤条逐项往下；顶栏显示未完成的数量
+    const steps = page.getByRole('navigation', { name: '当前步骤' });
+    await steps.getByText('第 1 / 7 步：设置召唤物“冰淇淋机”').waitFor();
+    await page.getByRole('heading', { name: '冰淇淋机' }).waitFor();
     await page.getByRole('button', { name: /待办\s*7/ }).waitFor();
-    const todo = page.locator('.plan-todos > li', { hasText: '编辑“拉特兰”各档的效果' });
-    await todo.getByRole('button', { name: '去做' }).click();
-    await page.getByText('正在处理：编辑“拉特兰”各档的效果').waitFor();
+    await steps.getByRole('button', { name: '下一步' }).click();
+    await steps.getByText('第 2 / 7 步：检查“拉特兰”的成员').waitFor();
+    await steps.getByRole('button', { name: '下一步' }).click();
+    await steps.getByText('第 3 / 7 步：编辑“拉特兰”各档的效果').waitFor();
     // 描述也填入了“用自己的话写效果”，但默认跳到积木：不用 AI 也能按规则读成积木
     const ai = page.locator('section[data-section="ai"] textarea').first();
     assert.match(await ai.inputValue(), /3人：所有成员攻击力\+20%/);
@@ -123,7 +128,8 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     await effects.getByText('读出 1 条效果').waitFor();
     await effects.getByText('还有 1 行未识别').waitFor();
     await effects.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
-    await page.getByRole('button', { name: '返回待办' }).click();
+    await steps.getByText('✓ 第 3 / 7 步').waitFor();
+    await steps.getByRole('button', { name: '全部步骤' }).click();
     // 已有效果：“编辑各档的效果”自动打勾
     await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
     // 手动勾选一项
@@ -145,8 +151,6 @@ test('新建向导：确认计划时把成员换到商店或自选，开始后�
     await page.getByRole('button', { name: '新建工程' }).click();
     const wizard = page.getByRole('dialog', { name: '新建向导' });
     await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%');
-    await wizard.getByRole('button', { name: '生成计划' }).click();
-    await wizard.getByRole('heading', { name: '确认计划' }).waitFor();
     const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约' });
     const shopRow = bond.locator('.field', { hasText: '商店干员（' });
     const diyRow = bond.locator('.field', { hasText: '自选干员（' });
@@ -156,11 +160,9 @@ test('新建向导：确认计划时把成员换到商店或自选，开始后�
     await diyRow.getByRole('button', { name: '把丙换成商店干员' }).click();
     await shopRow.locator('.chip', { hasText: '丙' }).waitFor();
     assert.equal(await diyRow.locator('.chip', { hasText: '丙' }).count(), 0);
-    await wizard.getByText('换边：丙换成商店干员').waitFor();
     // 换回原来的一边：不再记录
     await shopRow.getByRole('button', { name: '把丙换成自选干员' }).click();
     await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
-    assert.equal(await wizard.getByText(/^换边：/).count(), 0);
     await diyRow.getByRole('button', { name: '把丙换成商店干员' }).click();
     // 开始前工程不变
     assert.deepEqual((await t.api('GET', 'roster')).changes, []);

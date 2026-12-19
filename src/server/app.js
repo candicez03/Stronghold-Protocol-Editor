@@ -23,7 +23,7 @@ import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
   THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
-import { draftPlan, applyPlan, todoStatus, normalizeItem, blankItem, PLAN_GOALS, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
+import { draftPlan, applyPlan, todoStatus, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { poolList } from '../core/rules/pools.js';
@@ -396,14 +396,25 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       bands: Object.entries(bands).map(([id, r]) => ({ id, name: r.name ?? id })),
       shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, faction: x.faction })),
       diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions })),
+      others: otherChoices(project, o),
     };
   }
 
-  /** 顶栏所需：是否弹出向导，以及未完成的待办数。 */
+  /** 其他一期才有、尚未加入这一期的干员（例如第三期中的隐现）：提到或选择后加入这一期的商店或自选。 */
+  function otherChoices(project, { shop, diy }) {
+    const reach = rosterReach(project);
+    const here = new Set([...shop, ...diy].map((x) => x.charId));
+    return [...otherVersionOps(project).values()]
+      .filter((x) => !here.has(x.charId))
+      .map((x) => ({ charId: x.charId, name: x.name, from: x.from, faction: x.faction, canShop: reach.canShop(x.charId), canDiy: reach.canDiy(x.charId) }))
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh'));
+  }
+
+  /** 顶栏、步骤条和待办面板所需：是否弹出向导、待办和未完成的数量。 */
   function planSummary(project) {
     if (!project.plan) return null;
     const todos = project.plan.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [];
-    return { stage: project.plan.stage, open: todos.filter((t) => !t.finished && !t.gone).length, total: todos.length };
+    return { stage: project.plan.stage, open: todos.filter((t) => !t.finished && !t.gone).length, total: todos.length, todos };
   }
 
   function planView(project) {
@@ -414,7 +425,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       stage: project.plan?.stage ?? null,
       text: project.plan?.text ?? '',
       todos: project.plan?.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [],
-      goals: PLAN_GOALS,
       limits: PLAN_LIMITS,
       // 预览中显示名字、供挑选
       bonds: ctx.bonds,
@@ -422,12 +432,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // canDiy / canShop：能否换到另一边，与换边接口的检查一致
       shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction, canDiy: reach.canDiy(x.charId) })),
       diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions, canShop: reach.canShop(x.charId) })),
-      factions: o.factions.map((f) => ({ id: f.id, label: f.label, shop: f.shop.length, diy: f.diy.length })),
-      // 其他一期才有的干员（例如第三期中的隐现）：在向导中选择后，开始时加入这一期的商店或自选
-      others: [...otherVersionOps(project).values()]
-        .filter((x) => !o.shop.some((y) => y.charId === x.charId) && !o.diy.some((y) => y.charId === x.charId))
-        .map((x) => ({ charId: x.charId, name: x.name, from: x.from, faction: x.faction, canShop: reach.canShop(x.charId), canDiy: reach.canDiy(x.charId) }))
-        .sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh')),
+      others: ctx.others,
     };
   }
 
@@ -1844,15 +1849,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     'GET /api/plan': () => planView(requireProject()),
     'POST /api/plan/draft': (body) => {
       const p = requireProject();
-      const ctx = planCtx(p);
-      const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
-      const out = draftPlan(text, Array.isArray(body.goals) ? body.goals.map(String) : [], ctx);
-      return { ...out, view: planView(p) };
-    },
-    'POST /api/plan/blank': (body) => {
-      const item = blankItem(String(body.kind ?? ''), planCtx(requireProject()));
-      if (!normalizeItem(item)) throw new HttpError(400, `未知的计划项：${body.kind}`);
-      return { item };
+      return draftPlan(String(body.text ?? '').slice(0, PLAN_LIMITS.text), [], planCtx(p));
     },
     'POST /api/plan/start': (body) => {
       const p = requireProject();

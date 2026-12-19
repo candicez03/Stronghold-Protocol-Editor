@@ -19,7 +19,6 @@ export const api = {
   closeProject: () => request('POST', 'projects/close'),
   plan: () => request('GET', 'plan'),
   planDraft: (text) => request('POST', 'plan/draft', { text }),
-  planBlank: (kind) => request('POST', 'plan/blank', { kind }),
   planStart: (items, text, switches) => request('POST', 'plan/start', { items, text, switches }),
   planSkip: () => request('POST', 'plan/skip'),
   planAsk: () => request('POST', 'plan/ask'),

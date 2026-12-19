@@ -1,38 +1,62 @@
-// 新建向导和待办清单：先询问作者想做什么，拆分为计划供作者确认，开始后建好草稿，再按待办逐项细调。
+// 新建向导和待办：作者描述想做什么，编辑器边写边列出计划；开始后建好草稿，再按步骤条逐项细调。
+// 向导只让作者更正识别结果（去掉、换边）。名字、档位、成员、效果在各自的页面中修改，不在这里重复提供。
 import { h } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { planPools, switchInPlan, pruneOthers } from './core/plan.js';
+import { planPools, adjustPlan, itemKey, NO_FIXES } from './core/plan.js';
 
 const html = htm.bind(h);
 
-const KIND_LABEL = {
-  newBond: '新建盟约',
-  addon: '修改官方盟约的效果',
-  join: '把干员加入官方盟约',
-  traits: '编辑干员特质',
-  summon: '新建召唤物',
-  roster: '调整商店和自选',
-  numbers: '修改官方数值',
-  band: '给官方策略加效果',
-};
-
 const EXAMPLE = '想加一个拉特兰盟约，成员是拉特兰的干员。\n3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风\n成员获得时额外获得 1 资金。';
 
+/** 停止输入多久后重新识别（毫秒） */
+const DRAFT_DELAY = 350;
+
+/** 一项计划的标题。 */
+function itemTitle(x, { bonds, bands }) {
+  const bond = `“${bonds.find((b) => b.id === x.bond)?.name ?? x.bond}”`;
+  switch (x.kind) {
+    case 'newBond': return `新建盟约“${x.name}”（${x.thresholds.join(' / ')} 人）`;
+    case 'addon': return `修改官方盟约${bond}的效果`;
+    case 'join': return `把干员加入官方盟约${bond}`;
+    case 'traits': return '编辑干员特质';
+    case 'summon': return `新建召唤物“${x.name}”`;
+    case 'roster': return '调整商店和自选';
+    case 'numbers': return '修改官方数值';
+    case 'band': return `给官方策略“${bands.find((b) => b.id === x.band)?.name ?? x.band}”加效果`;
+    default: return x.kind;
+  }
+}
+
 /**
- * 新建向导（对话框）：描述 → 计划预览 → 开始。
+ * 新建向导（对话框）：描述 → 计划（随描述更新）→ 开始。
  * @param {{ onDone: (state: any, view?: any) => void, onSkip: (state: any) => void, again?: boolean }} p
  */
 export function PlanWizard({ onDone, onSkip, again = false }) {
   const [view, setView] = useState(null);
   const [text, setText] = useState('');
-  const [draft, setDraft] = useState(null); // { items, notes, switches }
+  const [found, setFound] = useState(null); // 识别结果：{ items, notes, switches }
+  const [fixes, setFixes] = useState(NO_FIXES);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   useEffect(() => {
     api.plan().then(setView).catch((e) => setError(e.message));
   }, []);
+  useEffect(() => {
+    if (!text.trim()) {
+      setFound(null);
+      return undefined;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      api.planDraft(text).then((d) => live && (setFound(d), setError(null)), (e) => live && setError(e.message));
+    }, DRAFT_DELAY);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [text]);
 
   const run = async (fn) => {
     setBusy(true);
@@ -45,233 +69,142 @@ export function PlanWizard({ onDone, onSkip, again = false }) {
       setBusy(false);
     }
   };
-  const makeDraft = () => run(async () => setDraft(await api.planDraft(text)));
-  // 不写描述：直接进入计划，用“添加一项”逐项加入
-  const emptyDraft = () => setDraft({ items: [], notes: [], switches: {} });
+  /** 这名干员在工程中当前的一边；其他一期才有的干员为 null */
+  const home = (c) => (view.shop.some((o) => o.charId === c) ? 'shop' : view.diy.some((o) => o.charId === c) ? 'diy' : null);
+  const draft = view && found ? adjustPlan(found, fixes, home) : null;
   const start = () => run(async () => {
-    const out = await api.planStart(draft.items, text, draft.switches ?? {});
+    // 按最新的描述建立：点击时可能还没有识别完刚输入的内容
+    const last = adjustPlan(await api.planDraft(text), fixes, home);
+    const out = await api.planStart(last.items, text, last.switches);
     onDone(out.state, out.view);
   });
   const skip = () => run(async () => onSkip((await api.planSkip()).state));
-  const otherIds = new Set((view?.others ?? []).map((o) => o.charId));
-  /** 修改计划项；其他一期的干员从名单中去掉后，同时去掉它的加入记录 */
-  const withItems = (items) => {
-    const next = { ...draft, items };
-    return { ...next, switches: pruneOthers(next, otherIds) };
-  };
-  const setItem = (id, patch) => setDraft(withItems(draft.items.map((x) => (x.id === id ? { ...x, ...patch } : x))));
-  const replaceItem = (id, next) => setDraft(withItems(draft.items.map((x) => (x.id === id ? next : x))));
-  const addItem = (kind) => run(async () => {
-    const { item } = await api.planBlank(kind);
-    setDraft({ ...draft, items: [...draft.items, item] });
-  });
   const picked = draft?.items.filter((x) => x.on).length ?? 0;
-  // 商店 ⇄ 自选：向导中只改变预览，开始后才在整个工程中换边
-  const switches = draft?.switches ?? {};
-  const pools = view && draft ? planPools(view.shop, view.diy, switches, view.others ?? []) : null;
-  /** 这名干员在工程中当前的一边；其他一期才有的干员为 null */
-  const home = (c) => (view.shop.some((o) => o.charId === c) ? 'shop' : view.diy.some((o) => o.charId === c) ? 'diy' : null);
-  const switchOp = (c, to) => setDraft({ ...draft, ...switchInPlan(draft, c, to, home(c)) });
-  /** 把其他一期才有的干员加入一个计划项的名单：开始时加入这一期的商店（to = shop）或自选（to = diy） */
-  const addOther = (itemId, field, c, to) => setDraft({
-    ...draft,
-    items: draft.items.map((x) => (x.id === itemId ? { ...x, [field]: [...new Set([...(x[field] ?? []), c])] } : x)),
-    switches: { ...switches, [c]: to },
-  });
-  /** 能否换到另一边；不能时为原因 */
-  const blocked = (side, c) => {
-    const o = pools[side].find((x) => x.charId === c);
-    if (side === 'shop') return home(c) === 'diy' || o?.canDiy ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
-    return home(c) === 'shop' || o?.canShop ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
-  };
-  const opName = (c) => [...view.shop, ...view.diy, ...(view.others ?? [])].find((o) => o.charId === c)?.name ?? c;
-  const switched = Object.entries(switches);
 
   return html`<div class="modal-backdrop">
     <div class="modal plan-wizard" role="dialog" aria-modal="true" aria-label="新建向导">
       <header>
-        <h2>${draft ? '确认计划' : again ? '规划更多内容' : '想做些什么？'}</h2>
+        <h2>${again ? '规划更多内容' : '想做些什么？'}</h2>
         <button class="ghost" onClick=${skip} disabled=${busy} aria-label="关闭">✕</button>
       </header>
       <div class="modal-body">
         ${error && html`<div class="error">${error}</div>`}
         ${!view && !error && html`<p class="muted">正在读取…</p>`}
-        ${view && !draft &&
-        html`<p class="muted small">描述这个插件要做什么。编辑器会把它拆成一份计划：建哪些盟约和召唤物、要编辑哪些干员。确认后先建好草稿，再按待办清单逐项细调。也可以跳过，直接开始编辑。</p>
-          <textarea rows="7" aria-label="想做什么" maxlength=${view.limits.text} value=${text} onInput=${(e) => setText(e.currentTarget.value)} placeholder=${`例如：\n${EXAMPLE}`}></textarea>
-          <p class="muted small">各档效果按“3人：…”“6人：…”每档写一行，编辑器会填入盟约。提到的干员名、势力名和召唤物也会认出来。不想写描述时，可以直接选择要做的项目。</p>`}
-        ${view && draft &&
-        html`${draft.notes.map((n) => html`<p class="warn-box small">${n}</p>`)}
-          <p class="muted small">勾选的项目会在点击“开始”后建好草稿，并生成待办清单。这些草稿和手动建的一样，之后可以随时修改或删除。</p>
-          ${switched.length > 0 && html`<p class="small member-notice" role="status">换边：${switched.map(([c, to]) => (home(c) ? `${opName(c)}换成${to === 'diy' ? '自选' : '商店'}干员` : `${opName(c)}加入这一期的${to === 'diy' ? '自选' : '商店'}`)).join('，')}。点击“开始”后在整个工程中生效，其他盟约的名单同步更换。</p>`}
-          <ol class="plan-items">
-            ${draft.items.map((x) => html`<li key=${x.id} class=${x.on ? '' : 'off'}>
-              <label class="plan-item-head"><input type="checkbox" checked=${x.on} onChange=${(e) => setItem(x.id, { on: e.currentTarget.checked })} /><strong>${KIND_LABEL[x.kind]}</strong></label>
-              ${x.on && html`<${ItemFields} x=${x} view=${view} pools=${pools} swap=${{ onSwitch: switchOp, blocked, addOther: (field, c, to) => addOther(x.id, field, c, to) }} items=${draft.items} set=${(patch) => setItem(x.id, patch)} replace=${(next) => replaceItem(x.id, next)} />`}
-            </li>`)}
-          </ol>
-          ${draft.items.length === 0 && html`<p class="muted">计划为空。点击下方的按钮添加要做的项目。</p>`}
-          <div class="plan-add" role="group" aria-label="添加一项">
-            <span class="small muted">添加一项：</span>
-            ${Object.entries(KIND_LABEL).map(([k, label]) => html`<button class="small" onClick=${() => addItem(k)} disabled=${busy}>＋ ${label}</button>`)}
-          </div>`}
+        ${view &&
+        html`<p class="muted small">用自己的话描述，每档效果写一行。编辑器会认出盟约、势力、干员和召唤物的名字，其他一期的干员也可以写。</p>
+          <textarea rows="7" aria-label="想做什么" maxlength=${view.limits.text} value=${text} onInput=${(e) => setText(e.currentTarget.value)} placeholder=${`例如：\n${EXAMPLE}`}></textarea>`}
+        ${draft &&
+        html`<section class="plan-preview" aria-label="计划">
+          <h3>计划</h3>
+          ${draft.notes.map((n) => html`<p class="warn-box small">${n}</p>`)}
+          ${draft.items.length > 0 &&
+          html`<ol class="plan-items">
+              ${draft.items.map((x) => html`<${PlanItem} key=${itemKey(x)} x=${x} view=${view} switches=${draft.switches} home=${home} fixes=${fixes} setFixes=${setFixes} />`)}
+            </ol>
+            <p class="muted small">点击“开始”后建好草稿，并按步骤打开各个页面。名字、档位、成员和效果都在页面中修改。</p>`}
+        </section>`}
       </div>
       <footer class="actions">
-        ${!draft
-          ? html`<button class="primary" onClick=${makeDraft} disabled=${busy || !view || !text.trim()}>${busy ? '正在分析…' : '生成计划'}</button>
-              <button onClick=${emptyDraft} disabled=${busy || !view}>不写描述，直接选择项目</button>
-              <button onClick=${skip} disabled=${busy}>${again ? '取消' : '跳过，直接开始编辑'}</button>`
-          : html`<button class="primary" onClick=${start} disabled=${busy || !picked}>${busy ? '正在建立…' : `开始（${picked} 项）`}</button>
-              <button onClick=${() => setDraft(null)} disabled=${busy}>返回修改描述</button>`}
+        <button class="primary" onClick=${start} disabled=${busy || !picked}>${busy ? '正在建立…' : picked ? `开始（${picked} 项）` : '开始'}</button>
+        <button onClick=${skip} disabled=${busy}>${again ? '取消' : '跳过，直接开始编辑'}</button>
       </footer>
     </div>
   </div>`;
 }
 
-/**
- * 一个干员名单：可以移除，也可以从下拉框添加。
- * side 和 swap（{ onSwitch, blocked, addOther }）：名字旁显示“↓ 自选”或“↑ 商店”，把这名干员换到另一边；
- * 下拉框中还列出其他一期才有的干员（others），选择后开始时加入这一期的商店或自选。
- */
-function OperatorChips({ ids, all, onChange, label, side, swap, others = [], field }) {
-  const name = (c) => all.find((o) => o.charId === c)?.name ?? c;
-  const rest = all.filter((o) => !ids.includes(o.charId));
-  const taken = new Set(all.map((o) => o.charId));
-  const extra = side && swap?.addOther ? others.filter((o) => !taken.has(o.charId) && (side === 'shop' ? o.canShop : o.canDiy)) : [];
-  const pick = (c) => {
-    if (!c) return;
-    if (extra.some((o) => o.charId === c)) swap.addOther(field, c, side);
-    else onChange([...ids, c]);
-  };
-  const swapButton = (c) => {
-    if (!side || !swap) return null;
-    const why = swap.blocked(side, c);
+/** 一项计划：标题、认出的干员。可以去掉整项或某名干员，也可以把干员换到商店或自选。 */
+function PlanItem({ x, view, switches, home, fixes, setFixes }) {
+  const key = itemKey(x);
+  const setOff = (off) => setFixes({ ...fixes, off: { ...fixes.off, [key]: off } });
+  if (!x.on) {
+    return html`<li class="off"><div class="plan-item-head"><strong>${itemTitle(x, view)}</strong><span class="spacer"></span><button class="ghost small" onClick=${() => setOff(false)}>放回</button></div></li>`;
+  }
+  const pools = planPools(view.shop, view.diy, switches, view.others);
+  const other = (c) => view.others.find((o) => o.charId === c);
+  const drop = (c) => setFixes({ ...fixes, gone: { ...fixes.gone, [`${key} ${c}`]: true } });
+  const move = (c, to) => setFixes({ ...fixes, side: { ...fixes.side, [c]: to } });
+  const chip = (side, c) => {
+    const o = pools[side].find((y) => y.charId === c);
     const to = side === 'shop' ? 'diy' : 'shop';
-    return html`<button class="ghost tiny" disabled=${!!why} title=${why ? `${why}。` : `换成${to === 'diy' ? '自选' : '商店'}干员（开始后整个工程同步更换）`}
-      aria-label=${`把${name(c)}换成${to === 'diy' ? '自选' : '商店'}干员`} onClick=${() => swap.onSwitch(c, to)}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>`;
+    const label = to === 'diy' ? '自选' : '商店';
+    const can = home(c) === to || (to === 'diy' ? o?.canDiy : o?.canShop);
+    const why = can ? null : `所有一期都没有这名干员的${to === 'diy' ? '完整资料' : '商店棋子和自选资料'}，无法放入${label}。`;
+    const name = o?.name ?? c;
+    return html`<span class="chip">${name}${other(c) && html`<span class="muted small" title="点击“开始”后加入这一期"> ${other(c).from}</span>`}
+      <button class="ghost tiny" disabled=${!can} title=${why ?? `换成${label}干员（开始后整个工程同步更换）`} aria-label=${`把${name}换成${label}干员`} onClick=${() => move(c, to)}>${to === 'diy' ? '↓ 自选' : '↑ 商店'}</button>
+      <button class="ghost tiny" aria-label=${`去掉${name}`} onClick=${() => drop(c)}>✕</button></span>`;
   };
-  return html`<div class="chips plan-ops">
-    ${ids.map((c) => html`<span class="chip">${name(c)}${swapButton(c)}<button class="ghost tiny" aria-label=${`去掉${name(c)}`} onClick=${() => onChange(ids.filter((x) => x !== c))}>✕</button></span>`)}
-    ${ids.length === 0 && html`<span class="muted small">无</span>`}
-    ${(rest.length > 0 || extra.length > 0) && html`<select class="small" aria-label=${label} value="" onChange=${(e) => pick(e.currentTarget.value)}>
-      <option value="">＋ 添加</option>
-      ${rest.map((o) => html`<option value=${o.charId}>${o.name}</option>`)}
-      ${extra.length > 0 && html`<optgroup label=${`其他一期的干员（开始后加入这一期的${side === 'shop' ? '商店' : '自选'}）`}>
-        ${extra.map((o) => html`<option value=${o.charId}>${o.name}（${o.from}）</option>`)}
-      </optgroup>`}
-    </select>`}
-  </div>`;
+  const row = (label, side, ids) => ids?.length > 0 && html`<div class="field small"><span>${label}（${ids.length}）</span><div class="chips plan-ops">${ids.map((c) => chip(side, c))}</div></div>`;
+  const named = (x.operators ?? []).map((c) => [...pools.shop, ...pools.diy].find((o) => o.charId === c)?.name ?? c);
+  const empty = (x.kind === 'newBond' || x.kind === 'join') && !x.members.length && !x.diyMembers.length;
+  return html`<li>
+    <div class="plan-item-head"><strong>${itemTitle(x, view)}</strong><span class="spacer"></span><button class="ghost small" aria-label=${`不做：${itemTitle(x, view)}`} title="不做这一项" onClick=${() => setOff(true)}>✕</button></div>
+    ${row('商店干员', 'shop', x.members)}
+    ${row('自选干员', 'diy', x.diyMembers)}
+    ${empty && html`<p class="muted small">没有认出成员。可以在描述中写干员或势力的名字，也可以开始后再添加。</p>`}
+    ${named.length > 0 && html`<p class="small">${x.kind === 'roster' ? '加入这一期：' : ''}${named.join('、')}</p>`}
+    ${x.intent?.trim() && html`<pre class="plan-intent small">${x.intent}</pre>`}
+  </li>`;
 }
 
-function ItemFields({ x, view, pools, swap, items, set, replace }) {
-  const thresholdText = (v) => v.join('、');
-  const parseThresholds = (s) => s.split(/[^\d]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 100);
-  const bondSelect = (value, onChange, label = '盟约') => html`<select aria-label=${label} value=${value} onChange=${(e) => onChange(e.currentTarget.value)}>
-    ${view.bonds.map((b) => html`<option value=${b.id}>${b.name}</option>`)}
-  </select>`;
-  if (x.kind === 'newBond') {
-    const fill = (faction) => {
-      const f = view.factions.find((y) => y.id === faction);
-      if (!f) return set({ faction: null });
-      const members = pools.shop.filter((o) => o.faction === faction).map((o) => o.charId);
-      const diyMembers = pools.diy.filter((o) => o.factions.includes(faction) && !members.includes(o.charId)).map((o) => o.charId);
-      set({ faction, members, diyMembers });
-    };
-    return html`<div class="plan-fields">
-      <label class="field small"><span>名字</span><input value=${x.name} maxlength="24" onInput=${(e) => set({ name: e.currentTarget.value })} /></label>
-      <label class="field small"><span>人数档位</span><input value=${thresholdText(x.thresholds)} onChange=${(e) => set({ thresholds: parseThresholds(e.currentTarget.value) })} placeholder="例如 3、6" /></label>
-      <label class="field small"><span>按势力加入成员</span>
-        <select value=${x.faction ?? ''} onChange=${(e) => fill(e.currentTarget.value)}>
-          <option value="">不按势力</option>
-          ${view.factions.filter((f) => f.label).map((f) => html`<option value=${f.id}>${f.label}（商店 ${pools.shop.filter((o) => o.faction === f.id).length}，自选 ${pools.diy.filter((o) => o.factions.includes(f.id)).length}）</option>`)}
-        </select>
-      </label>
-      <div class="field small"><span>商店干员（${x.members.length}）</span><${OperatorChips} ids=${x.members} all=${pools.shop} others=${view.others} field="members" side="shop" swap=${swap} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
-      <div class="field small"><span>自选干员（${x.diyMembers.length}）</span><${OperatorChips} ids=${x.diyMembers} all=${pools.diy} others=${view.others} field="diyMembers" side="diy" swap=${swap} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
-      <p class="muted small">点击名字旁的“↓ 自选”“↑ 商店”，可以把干员换到另一边。一名干员不能同时出现在商店和自选中，开始后整个工程同步更换。“＋ 添加”中也列出其他一期才有的干员，选择后开始时加入这一期。</p>
-      <label class="field small"><span>各档效果（用自己的话写，之后可以交给 AI 翻译）</span>
-        <textarea rows="3" value=${x.intent} onInput=${(e) => set({ intent: e.currentTarget.value })} placeholder=${x.thresholds.map((n) => `${n}人：`).join('\n')}></textarea>
-      </label>
-    </div>`;
-  }
-  if (x.kind === 'addon') {
-    const b = view.bonds.find((y) => y.id === x.bond);
-    return html`<div class="plan-fields">
-      <label class="field small"><span>官方盟约</span>${bondSelect(x.bond, (bond) => set({ bond }))}</label>
-      <label class="field small"><span>新效果（用自己的话写）</span><textarea rows="3" value=${x.intent} onInput=${(e) => set({ intent: e.currentTarget.value })}></textarea></label>
-      ${b && html`<button class="link small" onClick=${() => replace({ id: x.id, kind: 'newBond', on: true, name: `${b.name}（新）`, thresholds: b.thresholds.length ? b.thresholds : [3, 6], faction: null, members: [], diyMembers: [], intent: x.intent })}>改为新建一个盟约</button>`}
-    </div>`;
-  }
-  if (x.kind === 'join') {
-    return html`<div class="plan-fields">
-      <label class="field small"><span>官方盟约</span>${bondSelect(x.bond, (bond) => set({ bond }))}</label>
-      <div class="field small"><span>加入的商店干员</span><${OperatorChips} ids=${x.members} all=${pools.shop} others=${view.others} field="members" side="shop" swap=${swap} label="添加商店干员" onChange=${(members) => set({ members })} /></div>
-      <div class="field small"><span>加入的自选干员</span><${OperatorChips} ids=${x.diyMembers} all=${pools.diy} others=${view.others} field="diyMembers" side="diy" swap=${swap} label="添加自选干员" onChange=${(diyMembers) => set({ diyMembers })} /></div>
-    </div>`;
-  }
-  if (x.kind === 'traits') {
-    const planned = items.filter((y) => y.kind === 'newBond' && y.on);
-    return html`<div class="plan-fields">
-      <label class="field small"><span>哪个盟约的成员</span>
-        <select value=${x.bondRef ?? ''} onChange=${(e) => set({ bondRef: e.currentTarget.value || null })}>
-          <option value="">不限盟约</option>
-          ${planned.map((y) => html`<option value=${`plan:${y.id}`}>${y.name}（新建）</option>`)}
-          ${view.bonds.map((b) => html`<option value=${b.id}>${b.name}</option>`)}
-        </select>
-      </label>
-      <div class="field small"><span>提到的干员</span><${OperatorChips} ids=${x.operators} all=${[...pools.shop, ...pools.diy]} label="添加干员" onChange=${(operators) => set({ operators })} /></div>
-    </div>`;
-  }
-  if (x.kind === 'summon') {
-    return html`<div class="plan-fields"><label class="field small"><span>名字</span><input value=${x.name} maxlength="24" onInput=${(e) => set({ name: e.currentTarget.value })} /></label></div>`;
-  }
-  if (x.kind === 'band') {
-    return html`<div class="plan-fields"><label class="field small"><span>官方策略</span>
-      <select value=${x.band} onChange=${(e) => set({ band: e.currentTarget.value })}>${view.bands.map((b) => html`<option value=${b.id}>${b.name}</option>`)}</select>
-    </label></div>`;
-  }
-  return html`<p class="muted small plan-fields">${x.kind === 'roster' ? '开始后在待办中进入“商店和自选”。' : '开始后在左侧列表中选择要修改的项目。'}</p>`;
+// ---- 待办 ----
+
+/** 能进入的待办：对应的内容没有被删除。 */
+export const liveSteps = (todos) => (todos ?? []).filter((t) => !t.gone);
+
+/**
+ * 步骤条：当前步骤、上一步和下一步。一项做完后直接进入下一项，不需要回到待办清单。
+ * @param {{ todos: any[], current: string, onGo: (todo: any) => void, onAll: () => void, onClose: () => void }} p
+ */
+export function StepBar({ todos, current, onGo, onAll, onClose }) {
+  const steps = liveSteps(todos);
+  const i = steps.findIndex((t) => t.id === current);
+  if (i < 0) return null;
+  const t = steps[i];
+  return html`<nav class="return-bar step-bar" aria-label="当前步骤">
+    <div class="step-text">
+      <button class="link" title="回到这一步的页面" onClick=${() => onGo(t)}><strong>${t.finished ? '✓ ' : ''}第 ${i + 1} / ${steps.length} 步：${t.title}</strong></button>
+      <span class="small muted">${t.detail}</span>
+    </div>
+    <button onClick=${() => onGo(steps[i - 1])} disabled=${i === 0}>上一步</button>
+    ${i + 1 < steps.length
+      ? html`<button class="primary" onClick=${() => onGo(steps[i + 1])} title=${steps[i + 1].title}>下一步</button>`
+      : html`<button class="primary" onClick=${onClose}>完成</button>`}
+    <button class="ghost" onClick=${onAll}>全部步骤</button>
+    <button class="ghost" onClick=${onClose} aria-label="关闭步骤条">✕</button>
+  </nav>`;
 }
 
 /**
  * 待办清单（侧边面板）。
- * @param {{ Panel: any, onClose: () => void, onGo: (todo: any) => void, onState: (s: any) => void, onPlanMore: () => void, version: any }} p
+ * @param {{ Panel: any, todos: any[], onClose: () => void, onGo: (todo: any) => void, onState: (s: any) => void, onPlanMore: () => void }} p
  */
-export function PlanPanel({ Panel, onClose, onGo, onState, onPlanMore, version }) {
-  const [view, setView] = useState(null);
+export function PlanPanel({ Panel, todos, onClose, onGo, onState, onPlanMore }) {
   const [error, setError] = useState(null);
-  const load = () => api.plan().then(setView).catch((e) => setError(e.message));
-  useEffect(() => {
-    load();
-  }, [version]);
   const act = async (fn) => {
     try {
-      const out = await fn();
-      if (out.view) setView(out.view);
-      if (out.state) onState(out.state);
+      onState((await fn()).state);
+      setError(null);
     } catch (err) {
       setError(err.message);
     }
   };
-  const todos = view?.todos ?? [];
   const open = todos.filter((t) => !t.finished && !t.gone);
   return html`<${Panel} title="待办" onClose=${onClose}>
     ${error && html`<div class="error">${error}</div>`}
-    ${!view && !error && html`<p class="muted">正在读取…</p>`}
-    ${view && html`<p class="muted small">${todos.length ? `还剩 ${open.length} 项，共 ${todos.length} 项。编辑器看得出已完成的项目会自动打勾，其余的可以手动勾选。` : '没有待办。'}</p>
-      <ul class="plan-todos">
-        ${todos.map((t) => html`<li key=${t.id} class=${t.finished ? 'done' : t.gone ? 'gone' : ''}>
-          <label class="plan-todo-head">
-            <input type="checkbox" checked=${t.finished} disabled=${t.auto} title=${t.auto ? '编辑器检测到已完成' : ''} onChange=${(e) => act(() => api.planCheck(t.id, e.currentTarget.checked))} />
-            <strong>${t.title}</strong>
-          </label>
-          <p class="small muted">${t.gone ? '对应的内容已删除。' : t.detail}</p>
-          ${!t.gone && (t.target || t.kind === 'numbers') && html`<button class="small" onClick=${() => onGo(t)}>去做</button>`}
-        </li>`)}
-      </ul>
-      <div class="actions">
-        <button class="small" onClick=${onPlanMore}>规划更多内容…</button>
-        ${todos.length > 0 && html`<button class="ghost small" onClick=${() => confirm('清空待办清单？已经建好的盟约、召唤物等不受影响。') && act(() => api.planClear())}>清空待办</button>`}
-      </div>`}
+    <p class="muted small">${todos.length ? `还剩 ${open.length} 项，共 ${todos.length} 项。编辑器看得出已完成的项目会自动打勾，其余的可以手动勾选。` : '没有待办。'}</p>
+    <ul class="plan-todos">
+      ${todos.map((t) => html`<li key=${t.id} class=${t.finished ? 'done' : t.gone ? 'gone' : ''}>
+        <label class="plan-todo-head">
+          <input type="checkbox" checked=${t.finished} disabled=${t.auto} title=${t.auto ? '编辑器检测到已完成' : ''} onChange=${(e) => act(() => api.planCheck(t.id, e.currentTarget.checked))} />
+          <strong>${t.title}</strong>
+        </label>
+        ${t.gone ? html`<p class="small muted">对应的内容已删除。</p>` : html`<button class="small" onClick=${() => onGo(t)}>去做</button>`}
+      </li>`)}
+    </ul>
+    <div class="actions">
+      <button class="small" onClick=${onPlanMore}>规划更多内容…</button>
+      ${todos.length > 0 && html`<button class="ghost small" onClick=${() => confirm('清空待办清单？已经建好的盟约、召唤物等不受影响。') && act(() => api.planClear())}>清空待办</button>`}
+    </div>
   </${Panel}>`;
 }

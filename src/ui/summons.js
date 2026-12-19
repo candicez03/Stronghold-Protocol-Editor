@@ -278,18 +278,17 @@ function LookSection({ s, save, options, issues }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState(null); // 正在调整的图片：刚选择的文件，或已保存的 PNG
-  const [read, setRead] = useState(null); // 刚按官方召唤物读入的属性：{ name, prev }，prev 供“恢复原来的属性”
+  const [read, setRead] = useState(null); // 已按官方召唤物读入属性：{ name, prev }，prev 为第一次读取前的属性，供“恢复原来的属性”
   const file = useRef(null);
   const current = s.look?.ref ? options.looks.find((l) => l.key === s.look.ref) : null;
-  /** 借用外观，同时读入这个官方召唤物的属性、攻击方式和攻击范围 */
-  const pick = async (l) => {
+  /** 只借用外观，不改动已填写的属性 */
+  const pick = (l) => {
     setOpen(false);
-    const prev = { style: s.style, stats: s.stats, range: s.range };
-    await save({ look: { ref: l.key }, ...(l.from ?? {}) });
-    setRead(l.from ? { name: l.name, prev } : null);
+    return save({ look: { ref: l.key } });
   };
-  const reread = async () => {
-    const prev = { style: s.style, stats: s.stats, range: s.range };
+  /** 读入当前外观对应的官方召唤物的属性、攻击方式和攻击范围 */
+  const readStats = async () => {
+    const prev = read?.prev ?? { style: s.style, stats: s.stats, range: s.range };
     await save(current.from);
     setRead({ name: current.name, prev });
   };
@@ -311,7 +310,7 @@ function LookSection({ s, save, options, issues }) {
       <button class="small" onClick=${() => setOpen(!open)}>借用官方召唤物外观</button>
       <button class="small" onClick=${() => file.current?.click()}>上传图片…</button>
       ${s.look?.png && html`<button class="small" onClick=${() => setEditing(s.look.png)}>调整图片…</button>`}
-      ${current?.from && !read && html`<button class="small" onClick=${reread}>按这个官方召唤物重新读取属性</button>`}
+      ${current?.from && html`<button class="small" onClick=${readStats}>按这个官方召唤物${read ? '重新' : ''}读取属性</button>`}
       ${s.look && html`<button class="ghost small" onClick=${() => save({ look: null })}>清除</button>`}
       <input ref=${file} type="file" accept="image/*" hidden onChange=${upload} />
     </div>
@@ -337,7 +336,7 @@ function LookSection({ s, save, options, issues }) {
         </button>`)}
       </div>
     </div>`}
-    <p class="muted small">借用官方外观时，同时读入这个官方召唤物的属性、攻击方式和攻击范围。插件中只写入外观的引用，不包含任何官方文件。上传的图片可以缩放、拖动，并把背景色设为透明，最后存为 256×256 的 PNG 放入插件。</p>
+    <p class="muted small">借用官方外观只改变外观，不改动上面填写的属性。需要官方数值时，点击“按这个官方召唤物读取属性”，同时读入攻击方式和攻击范围。插件中只写入外观的引用，不包含任何官方文件。上传的图片可以缩放、拖动，并把背景色设为透明，最后存为 256×256 的 PNG 放入插件。</p>
   </section>`;
 }
 

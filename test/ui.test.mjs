@@ -749,6 +749,54 @@ test('新召唤物（上传图片）和新盟约（档位、成员、召唤物�
   }
 });
 
+test('借用官方外观不改动召唤物的属性：点击按钮后才读入官方属性，可以恢复原来的属性', { skip }, async () => {
+  // 测试用的原版没有外观表：在副本中写入一条
+  const gameDir = path.join(tmp, 'game-summon-look');
+  fs.cpSync(FIXTURE, gameDir, { recursive: true });
+  const assets = path.join(gameDir, 'data', 'assets.json');
+  const art = fs.existsSync(assets) ? JSON.parse(fs.readFileSync(assets, 'utf8')) : {};
+  fs.writeFileSync(assets, JSON.stringify({ ...art, tokens: { token_demo: {} } }));
+  const t = await open('summon-look', { gameDir });
+  const { page } = t;
+  try {
+    await newProject(page, '召唤物外观');
+    const key = (await t.api('POST', 'newsummon', { init: { name: '外观测试' } })).view.summon.key;
+    await t.api('POST', 'newsummon/update', { key, patch: { stats: { maxHp: 4321 } } });
+    const look = (await t.api('GET', 'newsummon/options')).looks.find((l) => l.from && l.from.stats.maxHp !== 4321);
+    const saved = async () => (await t.api('GET', `newsummon?key=${encodeURIComponent(key)}`)).summon;
+    const before = await saved();
+    await page.reload();
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '外观测试' }).click();
+    const settled = () => page.getByText('正在保存…').waitFor({ state: 'hidden' });
+    const sec = page.locator('[data-section="look"]');
+    await sec.getByRole('button', { name: '借用官方召唤物外观' }).click();
+    await sec.getByTitle(look.key, { exact: true }).click();
+    const readBtn = sec.getByRole('button', { name: '按这个官方召唤物读取属性' });
+    await readBtn.waitFor();
+    const parts = ({ stats, style, range }) => ({ stats, style, range });
+    const picked = await saved();
+    assert.equal(picked.look.ref, look.key);
+    assert.deepEqual(parts(picked), parts(before), '只换外观');
+    assert.equal(await sec.getByRole('button', { name: '恢复原来的属性' }).count(), 0, '没有读取时不显示恢复');
+
+    await readBtn.click();
+    await sec.getByText(`已按官方召唤物“${look.name}”读入`).waitFor();
+    assert.deepEqual((await saved()).stats, look.from.stats);
+    // 再读取一次，恢复的仍是第一次读取前的属性
+    await sec.getByRole('button', { name: '按这个官方召唤物重新读取属性' }).click();
+    await settled();
+    await sec.getByRole('button', { name: '恢复原来的属性' }).click();
+    await sec.getByText('已按官方召唤物').waitFor({ state: 'detached' });
+    const restored = await saved();
+    assert.deepEqual(parts(restored), parts(before));
+    assert.equal(restored.look.ref, look.key, '外观保留');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
 test('删除新召唤物：被盟约用着时按钮旁说明原因并给出盟约链接；去掉使用后可以删除', { skip }, async () => {
   const t = await open('summon-delete');
   const { page } = t;

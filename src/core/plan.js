@@ -402,7 +402,11 @@ export function applyPlan(project, rawItems, ctx, ops) {
     summonKeys.push({ key: out.summon.key, name: x.name });
     todos.push(todo('summon', out.summon.key, `设置召唤物“${x.name}”的外观、属性和技能`, '外观可以借用官方召唤物，也可以上传图片。攻击方式、攻击范围和技能在同一页设置。', { kind: 'token', id: `new:${out.summon.key}`, focusKey: 'basic' }));
   }
-  const spawnHint = summonKeys.length ? `添加“战斗开始时出现召唤物”并选择${summonKeys.map((s) => `“${s.name}”`).join('、')}。` : '';
+  // 描述中没有写到的召唤物：提醒添加（写到的会随“读成积木”读出）
+  const spawnHint = (intent) => {
+    const names = summonKeys.filter((x) => !intent.includes(x.name)).map((x) => `“${x.name}”`);
+    return names.length ? `添加“战斗开始时出现召唤物”并选择${names.join('、')}。` : '';
+  };
   /** 计划项 id → 新盟约的 key */
   const planBond = new Map();
   for (const x of items.filter((i) => i.kind === 'newBond')) {
@@ -427,7 +431,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
         'bond.effects',
         key,
         `编辑“${x.name}”各档的效果`,
-        `${x.intent.trim() ? '描述中的各档效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以点击积木上方的“从说明文字读”，用文字描述后读成积木或交给 AI 翻译。'}${spawnHint}`,
+        `${x.intent.trim() ? '描述中的各档效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以点击积木上方的“从说明文字读”，用文字描述后读成积木或交给 AI 翻译。'}${spawnHint(x.intent)}`,
         target('effects'),
       ),
       todo('bond.icon', key, `给“${x.name}”设置图标`, '可以借用官方图标，也可以上传透明背景的 PNG。', target('basic')),
@@ -447,7 +451,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
   for (const x of items.filter((i) => i.kind === 'addon')) {
     if (!ctx.bonds.some((b) => b.id === x.bond)) continue;
     todos.push({
-      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
+      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint(x.intent)}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
       text: x.intent,
     });
   }

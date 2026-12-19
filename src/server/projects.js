@@ -68,10 +68,13 @@ export class ProjectStore {
     return p;
   }
 
-  /** @param {import('../core/project.js').Project} project */
-  save(project) {
-    // 每保存一次加一：界面据此判断导出检查的结果是否过时
-    project.rev = (Number(project.rev) || 0) + 1;
+  /**
+   * @param {import('../core/project.js').Project} project
+   * @param {{ content?: boolean }} [o] content 为 false：只改了待办等不影响插件的部分
+   */
+  save(project, { content = true } = {}) {
+    // 插件的内容每保存一次加一：界面据此判断导出检查的结果是否过时
+    if (content) project.rev = (Number(project.rev) || 0) + 1;
     const file = this.file(project.id);
     const tmp = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(tmp, `${JSON.stringify(project, null, 2)}\n`);

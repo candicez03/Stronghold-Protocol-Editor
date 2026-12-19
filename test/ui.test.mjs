@@ -123,9 +123,10 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     const effects = page.locator('section[data-section="effects"]');
     assert.match(await effects.getByLabel('说明文字').inputValue(), /3人：所有成员攻击力\+20%/);
     await effects.getByRole('button', { name: '读成积木' }).click();
-    await effects.getByText('读出 1 条效果').waitFor();
-    await effects.getByText('还有 1 行未识别').waitFor();
-    await effects.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    // 计划中建好的召唤物按名字认出，两行都读成积木
+    await effects.getByText('读出 2 条效果').waitFor();
+    await effects.locator('.bk-found-list li', { hasText: '冰淇淋机' }).waitFor();
+    await effects.getByRole('button', { name: '把勾上的 2 条放上画布' }).click();
     await steps.getByText('✓ 第 3 / 6 步').waitFor();
     await steps.getByRole('button', { name: '全部步骤' }).click();
     // 已有效果：“编辑各档的效果”自动打勾

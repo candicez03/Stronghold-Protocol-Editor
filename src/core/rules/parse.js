@@ -24,11 +24,11 @@ export { cleanText };
 
 /**
  * @typedef {{ attach: 'bond'|'addon'|'trait'|'band', bondByName: (name: string) => string | null, itemByName?: (name: string) => string | null,
- *   chessByName?: (name: string) => string | null, itemsEndingWith?: (suffix: string) => string[],
+ *   chessByName?: (name: string) => string | null, tokenByName?: (name: string) => string | null, itemsEndingWith?: (suffix: string) => string[],
  *   tierOf?: (count: number) => number | null, thisBond?: string | null, templateParams?: Map<number, { base: number, perStack: number }>,
  *   poolOdds?: (q: { kind: 'item'|'chess', common: (string|string[])[], rare: (string|string[])[], elite: boolean }) => { common: string[], rare: string[], chance: number } | null,
  *   elite?: boolean }} ParseCtx
- *   tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）；
+ *   tokenByName：工程里的召唤物的名字 → key；tierOf：盟约的“在场N名”→ 档位；thisBond：正在解析的盟约自身的名字（其层数写为本盟约）；
  *   templateParams：官方盟约说明中 {i} 的数值（parse/template.js 的 templateParams）；
  *   poolOdds：“A或B，小概率获得C”在原版随机池中的概率和具体的 id（pools.js 的 poolOdds）；elite：正在解析精锐特质的说明；
  *   itemsEndingWith：名字以 suffix 结尾的其他普通装备（“特殊维式重锤”指名字以“维式重锤”结尾的几件）

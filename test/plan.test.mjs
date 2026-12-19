@@ -92,7 +92,11 @@ test('计划：开始后建草稿、生成待办，做完的自动打勾', () =>
   assert.deepEqual(todos.map((t) => t.kind), ['summon', 'bond.members', 'bond.effects', 'bond.icon', 'traits', 'export']);
   const effects = todos.find((t) => t.kind === 'bond.effects');
   assert.equal(effects.target.focusKey, 'effects');
-  assert.match(effects.detail, /“冰淇淋机”/);
+  // 描述中写到的召唤物会随“读成积木”读出，不再提醒；没有写到的才提醒添加
+  assert.match(effects.detail, /读成积木/);
+  assert.doesNotMatch(effects.detail, /“冰淇淋机”/);
+  const bare = applyPlan(start, items.map((x) => (x.kind === 'newBond' ? { ...x, intent: '' } : x)), CTX, ops).todos;
+  assert.match(bare.find((t) => t.kind === 'bond.effects').detail, /“冰淇淋机”/);
   assert.equal(todos.find((t) => t.kind === 'traits').target.id, `new:${project.bonds[0].key}`);
 
   const helpers = { rosterUsed: () => false, addonUsed: () => false };
@@ -144,7 +148,9 @@ test('新建向导接口：新工程先问想做什么，开始后有待办', as
     const bond = (await call('GET', 'list?kind=bond')).body.rows.find((x) => x.name === '拉特兰');
     assert.ok(bond, '建好了新盟约');
     const icon = r.body.view.todos.find((t) => t.kind === 'bond.icon');
+    const { rev } = r.body.state.project;
     r = await call('POST', 'plan/check', { id: icon.id, done: true });
+    assert.equal(r.body.state.project.rev, rev, '勾选待办不改变插件内容，导出检查的结果不算过时');
     assert.equal(r.body.state.project.plan.open, 5);
     r = await call('POST', 'plan/ask');
     assert.equal(r.body.state.project.plan.stage, 'ask');

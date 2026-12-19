@@ -430,6 +430,27 @@ test('作者的写法：“3人：…”表示档位，“所有成员”“【�
   assert.equal(parseLine('3人：所有成员攻击力+20%', { attach: 'trait', bondByName: () => null }), null);
 });
 
+test('作者的写法：在场上放工程里的召唤物，按名字查找；没有这个召唤物、没写时机时不识别', async () => {
+  const { parseLine } = await import('../src/core/rules/parse.js');
+  const ctx = { attach: 'bond', bondByName: () => null, thisBond: '拉特兰', tierOf: (n) => [3, 6].indexOf(n) + 1 || null, tokenByName: (n) => (n === '冰淇淋机' ? 's1' : null) };
+  const act = (line, c = ctx) => parseLine(line, c)?.[0] ?? null;
+  for (const [line, count, place] of [
+    ['6人：战斗开始时在场上放一台冰淇淋机', 1, 'near'],
+    ['6人：战斗开始时，场上出现2个“冰淇淋机”', 2, 'near'],
+    ['6人：战斗开始时召唤冰淇淋机', 1, 'near'],
+    ['6人：战斗开始时在地图最左侧放置两台冰淇淋机', 2, 'left'],
+  ]) {
+    const r = act(line);
+    assert.ok(r, `认不出来：${line}`);
+    assert.deepEqual([r.tier, r.when.t, r.do[0].t, r.do[0].token, r.do[0].count, r.do[0].place], [2, 'battleStart', 'summon', 's1', count, place], line);
+  }
+  assert.equal(act('6人：战斗开始时在场上放一台电风扇'), null);
+  assert.equal(act('6人：在场上放一台冰淇淋机'), null);
+  assert.equal(act('战斗开始时在场上放9台冰淇淋机'), null);
+  // 没有召唤物名单的场合（官方说明的覆盖率统计）不受影响
+  assert.equal(act('战斗开始时在场上放一台冰淇淋机', { attach: 'trait', bondByName: () => null }), null);
+});
+
 test('官方说明的其他写法：<被击倒时>、两个时机并列、期数标注、回复技力、所有已激活的盟约', async () => {
   const { parseLine } = await import('../src/core/rules/parse.js');
   const ids = { 不屈: 'buqu', 远见: 'yuanjian', 卡西米尔: 'kazi' };

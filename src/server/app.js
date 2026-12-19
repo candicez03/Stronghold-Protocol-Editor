@@ -1917,13 +1917,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const todos = (p.plan?.todos ?? []).map((t) => (t.id === String(body.id) ? { ...t, done: !!body.done } : t));
       const next = { ...p, plan: { ...p.plan, todos } };
-      store.save(next);
+      store.save(next, { content: false });
       return { state: state(), view: planView(next) };
     },
     'POST /api/plan/clear': () => {
       const p = requireProject();
       const next = { ...p, plan: null };
-      store.save(next);
+      store.save(next, { content: false });
       return { state: state(), view: planView(next) };
     },
     'GET /api/newbond/options': () => {

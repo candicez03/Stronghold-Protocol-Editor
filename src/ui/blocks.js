@@ -764,6 +764,7 @@ export function BlockEditor(props) {
   };
   const parseCtx = {
     attach, names: ctxBase.names, thisBond: props.names?.thisBond, bondByName: byName(props.bonds), itemByName: byName(props.items), chessByName: byName(props.chess),
+    tokenByName: (n) => props.summons?.find((s) => String(s.name).replace(/\s+/g, '') === n)?.key ?? null,
     poolOdds: (q) => poolOdds(props.pools, q),
     // 进阶装备的名字以“进阶”开头，不算“特殊X”
     itemsEndingWith: (x) => (props.items ?? []).filter((i) => !String(i.name).startsWith('进阶') && i.name !== x && String(i.name).endsWith(x)).map((i) => i.id),

@@ -12,6 +12,8 @@ import { FACTIONS } from './bonds.js';
 export const PLAN_LIMITS = Object.freeze({ text: 4000, items: 24, todos: 64 });
 
 const KINDS = new Set(['newBond', 'addon', 'join', 'traits', 'summon', 'roster', 'numbers', 'band']);
+/** 可以只改数值的类别（左侧列表） */
+const LISTS = new Set(['bond', 'band', 'enemy', 'item', 'token']);
 const TRAIT_WORDS = /特质|获得时|休整期|售出时|部署时|上场时/;
 const SUMMON_VERBS = '(?:放|召唤|出现|部署|摆|生成|造)';
 const SUMMON_TAIL = '(?:机|炮|塔|台|兽|偶|装置|无人机|机器人|傀儡|分身|哨兵|载具)';
@@ -264,6 +266,8 @@ export function normalizeItem(x) {
     out.members = ids(x.members);
     out.diyMembers = ids(x.diyMembers).filter((c) => !out.members.includes(c));
     out.intent = str(x.intent, PLAN_LIMITS.text);
+    out.isCore = !!x.isCore;
+    out.icon = x.icon !== false;
   } else if (x.kind === 'addon') {
     out.bond = str(x.bond, 80);
     out.intent = str(x.intent, PLAN_LIMITS.text);
@@ -278,8 +282,12 @@ export function normalizeItem(x) {
     out.operators = ids(x.operators);
   } else if (x.kind === 'summon') {
     out.name = str(x.name, 24).trim() || '新召唤物';
+    // 为哪个盟约准备：官方盟约的 id，或 plan:<新盟约的计划项 id>
+    out.bondRef = x.bondRef ? str(x.bondRef, 80) : null;
   } else if (x.kind === 'band') {
     out.band = str(x.band, 80);
+  } else if (x.kind === 'numbers') {
+    out.list = LISTS.has(x.list) ? x.list : null;
   }
   return out;
 }
@@ -383,7 +391,7 @@ function todo(kind, ref, title, detail, target) {
  * @param {any} project
  * @param {any[]} rawItems
  * @param {PlanCtx} ctx
- * @param {{ addBond: Function, addSummon: Function, setJoin: Function }} ops
+ * @param {{ addBond: Function, addSummon: Function, setJoin: Function, placeSummon?: Function }} ops
  * @returns {{ project: any, todos: any[] }}
  */
 export function applyPlan(project, rawItems, ctx, ops) {
@@ -396,7 +404,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
   let p = project;
   const todos = [];
   const summonKeys = [];
-  for (const x of items.filter((i) => i.kind === 'summon')) {
+  for (const x of items.filter((i) => i.kind === 'summon' && !i.bondRef)) {
     const out = ops.addSummon(p, { name: x.name });
     p = out.project;
     summonKeys.push({ key: out.summon.key, name: x.name });
@@ -407,12 +415,26 @@ export function applyPlan(project, rawItems, ctx, ops) {
     const names = summonKeys.filter((x) => !intent.includes(x.name)).map((x) => `“${x.name}”`);
     return names.length ? `添加“战斗开始时出现召唤物”并选择${names.join('、')}。` : '';
   };
+  /**
+   * 为一个盟约准备的召唤物：建好后直接放入盟约的第一档，在盟约页上打开编辑面板。返回放入的数量。
+   * @param {string} ref 计划项中的写法 @param {{ kind: string, id: string, focusKey: string }} target 盟约的效果部分
+   */
+  const addOwnSummons = (ref, target) => {
+    const own = items.filter((i) => i.kind === 'summon' && i.bondRef === ref);
+    for (const x of own) {
+      const out = ops.addSummon(p, { name: x.name });
+      p = ops.placeSummon(out.project, out.summon.key, target.id);
+      todos.push(todo('summon', out.summon.key, `设置召唤物“${x.name}”的外观、属性和技能`, '在盟约页上打开编辑面板，完成后点击“完成，返回效果”。之后点击积木上的“编辑”可以再次打开。', { ...target, summon: out.summon.key }));
+    }
+    return own.length;
+  };
+  const placedHint = (n) => (n ? '召唤物已放入第 1 档，在战斗开始时出现。出现的时机、数量和位置在积木中修改。' : '');
   /** 计划项 id → 新盟约的 key */
   const planBond = new Map();
   for (const x of items.filter((i) => i.kind === 'newBond')) {
     const members = x.members.filter((c) => shopIds.has(c));
     const diyMembers = x.diyMembers.filter((c) => diyIds.has(c) && !members.includes(c));
-    const out = ops.addBond(p, { name: x.name, thresholds: x.thresholds, members, diyMembers, intent: x.intent });
+    const out = ops.addBond(p, { name: x.name, thresholds: x.thresholds, members, diyMembers, intent: x.intent, isCore: x.isCore });
     p = out.project;
     const key = out.bond.key;
     planBond.set(x.id, key);
@@ -427,15 +449,19 @@ export function applyPlan(project, rawItems, ctx, ops) {
         `${factionName ? `已按势力“${factionName}”加入 ${who} 名干员。` : who ? `已加入 ${who} 名干员。` : '还没有成员，请搜索并添加干员。'}人数达不到最高档时，可以在成员中搜索并添加其他一期的干员。`,
         target('members'),
       ),
-      todo(
+    );
+    const placed = addOwnSummons(`plan:${x.id}`, target('effects'));
+    todos.push({
+      ...todo(
         'bond.effects',
         key,
         `编辑“${x.name}”各档的效果`,
-        `${x.intent.trim() ? '描述中的各档效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以点击积木上方的“从说明文字读”，用文字描述后读成积木或交给 AI 翻译。'}${spawnHint(x.intent)}`,
+        `${x.intent.trim() ? '描述中的各档效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以点击积木上方的“从说明文字读”，用文字描述后读成积木或交给 AI 翻译。'}${placedHint(placed)}${spawnHint(x.intent)}`,
         target('effects'),
       ),
-      todo('bond.icon', key, `给“${x.name}”设置图标`, '可以借用官方图标，也可以上传透明背景的 PNG。', target('basic')),
-    );
+      placed,
+    });
+    if (x.icon) todos.push(todo('bond.icon', key, `给“${x.name}”设置图标`, '可以借用官方图标，也可以上传透明背景的 PNG。', target('basic')));
   }
   for (const x of items.filter((i) => i.kind === 'join')) {
     if (!ctx.bonds.some((b) => b.id === x.bond)) continue;
@@ -450,17 +476,25 @@ export function applyPlan(project, rawItems, ctx, ops) {
   }
   for (const x of items.filter((i) => i.kind === 'addon')) {
     if (!ctx.bonds.some((b) => b.id === x.bond)) continue;
+    const target = { kind: 'bond', id: x.bond, focusKey: 'addon' };
+    const placed = addOwnSummons(x.bond, target);
     todos.push({
-      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint(x.intent)}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
+      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的效果和数值`, `${x.intent.trim() ? '描述中的效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '每一档的官方数值可以直接改，也可以添加新效果，或者整档替换官方的高档位效果。'}${placedHint(placed)}${spawnHint(x.intent)}`, target),
       text: x.intent,
+      placed,
     });
   }
   for (const x of items.filter((i) => i.kind === 'traits')) {
     const ref = x.bondRef?.startsWith('plan:') ? planBond.get(x.bondRef.slice(5)) : x.bondRef;
     const isNew = !!(x.bondRef?.startsWith('plan:') && ref);
     const names = x.operators.map(opName);
-    const label = ref ? (isNew ? `“${p.bonds.find((b) => b.key === ref)?.name ?? ref}”的成员` : `“${bondName(ref)}”的成员`) : names.length ? names.join('、') : '干员';
-    const target = names.length === 1 && !ref ? { kind: 'operator', id: x.operators[0] } : ref ? { kind: 'bond', id: isNew ? `new:${ref}` : ref, focusKey: isNew ? 'members' : 'join' } : { kind: 'operator', id: 'roster' };
+    // 没有指定盟约：每名干员一项，直接打开干员页
+    if (!ref && x.operators.length) {
+      for (const c of x.operators) todos.push({ ...todo('traits', '', `给${opName(c)}编辑特质`, '例如获得时、休整期结束时的效果。可以保留官方特质再添加，也可以照着官方特质改。', { kind: 'operator', id: c, focusKey: 'effects' }), operators: [c] });
+      continue;
+    }
+    const label = ref ? (isNew ? `“${p.bonds.find((b) => b.key === ref)?.name ?? ref}”的成员` : `“${bondName(ref)}”的成员`) : '干员';
+    const target = ref ? { kind: 'bond', id: isNew ? `new:${ref}` : ref, focusKey: isNew ? 'members' : 'join' } : { kind: 'operator', id: 'roster' };
     todos.push({
       ...todo('traits', isNew ? `new:${ref}` : ref ?? '', `给${label}编辑特质`, `例如获得时、休整期结束时的效果。${ref ? '在成员列表中点击干员名字进入干员页。' : '在左侧“干员”列表中选择干员。'}${names.length && ref ? `描述中提到了${names.join('、')}。` : ''}`, target),
       operators: x.operators,
@@ -470,15 +504,25 @@ export function applyPlan(project, rawItems, ctx, ops) {
   if (roster) todos.push(todo('roster', '', '调整商店和自选', `${roster.operators.length ? `已加入${roster.operators.map(opName).join('、')}。` : ''}可以撤下商店中的干员、加入其他期的干员，以及选择自选编队可用的干员。`, { kind: 'operator', id: 'roster' }));
   for (const x of items.filter((i) => i.kind === 'band')) {
     if (!ctx.bands.some((b) => b.id === x.band)) continue;
-    todos.push(todo('band', x.band, `给策略“${bandName(x.band)}”加效果`, '用积木拼出选择这个策略时额外生效的效果。', { kind: 'band', id: x.band, focusKey: 'band-rules' }));
+    todos.push(todo('band', x.band, `修改策略“${bandName(x.band)}”`, '用积木添加选择这个策略时额外生效的效果，官方数值在下方直接修改。', { kind: 'band', id: x.band, focusKey: 'band-rules' }));
   }
-  if (items.some((i) => i.kind === 'numbers')) todos.push(todo('numbers', '', '修改官方数值', '在左侧选择类别和项目，修改数值旁的输入框。每个数值旁都显示官方值。', null));
+  for (const x of items.filter((i) => i.kind === 'numbers')) todos.push(todo('numbers', x.list ?? '', '修改官方数值', '在左侧列表中选择一项，修改数值旁的输入框。每个数值旁都显示官方值。', x.list ? { kind: x.list, id: null } : null));
   if (todos.length) {
     todos.push(
       todo('export', '', '导出和试玩', '导出并通过原版检查，有问题时按提示逐条修改；然后自动试几场，或者启动游戏在测试房间中试玩。', { panel: 'export' }),
     );
   }
   return { project: p, todos: todos.slice(0, PLAN_LIMITS.todos) };
+}
+
+/**
+ * 再次规划时合并待办：同一件事不重复列出，“导出和试玩”只留最后一项。
+ * @param {any[]} old @param {any[]} added
+ */
+export function mergeTodos(old, added) {
+  const same = (t) => [t.kind, t.ref, ...(t.operators ?? [])].join(' ');
+  const fresh = new Set(added.map(same));
+  return [...old.filter((t) => !fresh.has(same(t))), ...added].slice(-PLAN_LIMITS.todos);
 }
 
 /**
@@ -490,13 +534,14 @@ export function todoStatus(project, helpers) {
   const todos = project.plan?.todos ?? [];
   const bonds = project.bonds ?? [];
   const bond = (key) => bonds.find((b) => b.key === key);
+  const changed = (file, id) => (project.changes ?? []).some((c) => c.file === file && c.id === id);
   return todos.map((t) => {
     let auto = false;
     let gone = false;
     const b = t.kind.startsWith('bond.') ? bond(t.ref) : null;
     if (t.kind.startsWith('bond.') && !b) gone = true;
     else if (t.kind === 'bond.members') auto = b.members.length + Math.min(4, b.diyMembers.length) >= Math.max(0, ...b.thresholds);
-    else if (t.kind === 'bond.effects') auto = (b.rules?.length ?? 0) > 0 || (b.effects?.length ?? 0) > 0;
+    else if (t.kind === 'bond.effects') auto = (b.rules?.length ?? 0) > (t.placed ?? 0) || (b.effects?.length ?? 0) > 0;
     else if (t.kind === 'bond.icon') auto = !!b.icon;
     else if (t.kind === 'summon') {
       const s = (project.summons ?? []).find((x) => x.key === t.ref);
@@ -504,7 +549,8 @@ export function todoStatus(project, helpers) {
       else auto = !!s.look;
     } else if (t.kind === 'addon') {
       const a = (project.bondAddons ?? []).find((x) => x.bond === t.ref);
-      auto = !!a && helpers.addonUsed(a);
+      // 向导放入的召唤物不算已编辑；只改了数值也算
+      auto = (!!a && helpers.addonUsed({ ...a, rules: (a.rules ?? []).slice(t.placed ?? 0) })) || changed('bonds', t.ref);
     } else if (t.kind === 'join') auto = (project.joins ?? []).some((j) => j.bond === t.ref && (j.members.length || j.diyMembers.length));
     else if (t.kind === 'traits') {
       const ops = new Set(t.operators ?? []);
@@ -512,7 +558,7 @@ export function todoStatus(project, helpers) {
       else if (t.ref) for (const j of project.joins ?? []) if (j.bond === t.ref) for (const c of [...j.members, ...j.diyMembers]) ops.add(c);
       auto = (project.traits ?? []).some((x) => (ops.size === 0 || ops.has(x.charId)) && ((x.rules?.length ?? 0) > 0 || (x.effects?.length ?? 0) > 0));
     } else if (t.kind === 'roster') auto = helpers.rosterUsed(project.roster);
-    else if (t.kind === 'band') auto = (project.bandAddons ?? []).some((x) => x.band === t.ref && (x.rules?.length ?? 0) > 0);
+    else if (t.kind === 'band') auto = (project.bandAddons ?? []).some((x) => x.band === t.ref && (x.rules?.length ?? 0) > 0) || changed('bands', t.ref);
     else if (t.kind === 'numbers') auto = (project.changes?.length ?? 0) > 0;
     return { ...t, auto, gone, finished: !!t.done || auto };
   });

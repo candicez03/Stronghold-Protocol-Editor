@@ -23,7 +23,7 @@ import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
   THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
-import { draftPlan, applyPlan, todoStatus, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
+import { draftPlan, applyPlan, mergeTodos, todoStatus, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { poolList } from '../core/rules/pools.js';
@@ -1917,10 +1917,10 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
         switched = switchSide(switched, charId, to).project;
         items = moveInItems(items, charId, to);
       }
-      const { project, todos } = applyPlan(switched, items, planCtx(switched), { addBond, addSummon, setJoin });
+      const { project, todos } = applyPlan(switched, items, planCtx(switched), { addBond, addSummon, setJoin, placeSummon });
       const old = p.plan?.todos ?? [];
       const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
-      const plan = { stage: 'todo', text: [p.plan?.text, text].filter((x) => x && x.trim()).join('\n\n').slice(0, PLAN_LIMITS.text), todos: [...old, ...todos].slice(-PLAN_LIMITS.todos) };
+      const plan = { stage: 'todo', text: [p.plan?.text, text].filter((x) => x && x.trim()).join('\n\n').slice(0, PLAN_LIMITS.text), todos: mergeTodos(old, todos) };
       const next = { ...project, plan: plan.todos.length ? plan : null, updatedAt: new Date().toISOString() };
       store.save(next);
       return { state: state(), view: planView(next) };

@@ -6,14 +6,11 @@ import htm from 'htm';
 import { api } from './api.js';
 import { Issues } from './common.js';
 import { usePointerDrag } from './dnd.js';
-import { useBondOptions, refreshBondOptions, factionName } from './options.js';
-import { FACTIONS } from './core/bonds.js';
+import { OperatorSearch } from './operatorSearch.js';
+import { useBondOptions, refreshBondOptions } from './options.js';
 import { SIDE_LABEL, SIDE_BLOCK } from './core/roster.js';
 
 const html = htm.bind(h);
-
-/** 搜索结果至多显示几名 */
-const MATCH_LIMIT = 40;
 
 const otherSide = (side) => (side === 'shop' ? 'diy' : 'shop');
 
@@ -32,8 +29,6 @@ export function switchedNote({ name, moved }, to, except = null) {
  *   bond：盟约的标识（官方盟约的 id，或新盟约的 new:<key>）；setMembers：加入或移出；reload：商店和自选变化后重新读取名单
  */
 export function MemberList({ section, bond, bondName, rows, left = [], issues, setMembers, reload, onChanged, openOperator, children }) {
-  const [q, setQ] = useState('');
-  const [faction, setFaction] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
@@ -101,27 +96,10 @@ export function MemberList({ section, bond, bondName, rows, left = [], issues, s
     </div>`;
   };
 
-  const addFaction = () => {
-    const f = options.factions.find((x) => x.id === faction);
-    if (!f) return;
+  const addFaction = (f) => {
     const fresh = (side) => f[side].filter((c) => !has(side, c) && !left.some((m) => m.side === side && m.charId === c));
     setMembers({ shop: fresh('shop'), diy: fresh('diy') }, true);
   };
-  const needle = q.trim().toLowerCase();
-  const hit = (o, factions) => `${o.name} ${o.charId} ${factions.map((f) => FACTIONS[f] ?? f).join(' ')}`.toLowerCase().includes(needle);
-  const factionText = (list) => list.map((f) => FACTIONS[f] ?? f).join('、') || '无势力';
-  const found = needle
-    ? [
-        ...options.shop.filter((o) => hit(o, [o.faction ?? ''])).map((o) => ({ side: 'shop', o, note: `商店 · ${o.tier}阶 · ${factionText(o.faction ? [o.faction] : [])}` })),
-        ...options.diy.filter((o) => hit(o, o.factions)).map((o) => ({ side: 'diy', o, note: `自选 · ${factionText(o.factions)}${o.obtainable ? '' : ' · 平时无法选择'}` })),
-        // 其他一期才有的干员：优先放进商店，之后可以换到自选
-        ...options.others.filter((o) => hit(o, [o.faction ?? ''])).map((o) => {
-          const side = o.canShop ? 'shop' : 'diy';
-          return { side, o, other: true, note: `${o.from} · 加入后同时放进这一期的${SIDE_LABEL[side]}` };
-        }),
-      ]
-    : [];
-  const matches = found.slice(0, MATCH_LIMIT);
 
   return html`<section data-section=${section}>
     <h3>成员（${rows.shop.length + rows.diy.length}）</h3>
@@ -138,26 +116,8 @@ export function MemberList({ section, bond, bondName, rows, left = [], issues, s
       </span>`)}</div>
     </div>`}
     ${children}
-    <div class="input-row">
-      <input type="search" aria-label="搜索要加入的干员" placeholder="搜索干员名字或势力，包括其他一期的干员…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
-      <select aria-label="按势力添加" value=${faction} onChange=${(e) => setFaction(e.currentTarget.value)}>
-        <option value="">按势力添加…</option>
-        ${options.factions.map((f) => html`<option value=${f.id}>${factionName(f)}（商店 ${f.shop.length}，自选 ${f.diy.length}）</option>`)}
-      </select>
-      <button class="small" disabled=${!faction || busy} onClick=${addFaction}>全部加入</button>
-    </div>
-    ${matches.length > 0 &&
-    html`<ul class="pick-list">
-      ${matches.map(({ side, o, note, other }) => html`<li key=${`${side}:${o.charId}`}>
-        <label class="choice inline">
-          <input type="checkbox" checked=${has(side, o.charId)} disabled=${other && busy}
-            onChange=${() => (other ? changeRoster(o.charId, side, true) : setMembers({ [side]: [o.charId] }, !has(side, o.charId)))} />
-          ${o.name} <span class="muted small">${note}</span>
-        </label>
-      </li>`)}
-    </ul>`}
-    ${found.length > MATCH_LIMIT && html`<p class="muted small">还有 ${found.length - MATCH_LIMIT} 名，可以输入更完整的名字。</p>`}
-    ${needle && found.length === 0 && html`<p class="muted small">没有找到“${q}”。</p>`}
+    <${OperatorSearch} options=${options} has=${has} busy=${busy} onFaction=${addFaction}
+      onToggle=${(side, o, other) => (other ? changeRoster(o.charId, side, true) : setMembers({ [side]: [o.charId] }, !has(side, o.charId)))} />
     <p class="muted small">点击名字编辑干员的特质。在两行之间拖动，或点击“↓ 自选”“↑ 商店”，把干员在整个工程中换成自选或商店干员。一名干员不能同时出现在商店和自选中。</p>
   </section>`;
 }

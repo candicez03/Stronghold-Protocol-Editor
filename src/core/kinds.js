@@ -16,7 +16,12 @@ export const KINDS = {
   token: { kind: 'token', table: 'tokens', label: '召唤物', numeric: ['stats', 'bb', 'blackboard'] },
 };
 
-export const KIND_ORDER = ['bond', 'band', 'enemy', 'item', 'garrison', 'token'];
+/** 侧栏中的类别和顺序。“干员”不是官方数据表；官方特质（garrison）的数值在干员页中修改，不单独列出。 */
+export const SIDEBAR_KINDS = [
+  { kind: 'bond', label: KINDS.bond.label },
+  { kind: 'operator', label: '干员' },
+  ...['band', 'enemy', 'item', 'token'].map((k) => ({ kind: k, label: KINDS[k].label })),
+];
 
 /** 表名 → kind。 */
 export const KIND_OF_TABLE = Object.fromEntries(Object.values(KINDS).map((k) => [k.table, k.kind]));

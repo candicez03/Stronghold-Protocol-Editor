@@ -306,8 +306,8 @@ test('改数值：输入、校验、改动清单、恢复官方值', { skip }, a
   }
 });
 
-/** 测试数据：“丙”只在演示上半的商店中出售，演示下半（默认）只能自选 */
-function rosterGame(name) {
+/** 测试数据：“丙”只在演示上半的商店中出售，演示下半（默认）只能自选。rarity：“戊”的稀有度（加进商店时决定阶级，测试数据的商店只有 1 阶） */
+function rosterGame(name, { rarity = 4 } = {}) {
   const game = path.join(tmp, name);
   fs.cpSync(FIXTURE, game, { recursive: true });
   // 每个棋子带上练度（新棋子的练度参照该版本同阶的干员）
@@ -325,8 +325,8 @@ function rosterGame(name) {
   // 全干员：“戊”只在演示上半可以自选（有自选资料），演示下半没有
   const bfile = path.join(game, 'data/backups.json');
   const b = JSON.parse(fs.readFileSync(bfile, 'utf8'));
-  b.diy.operators.char_e = { name: '戊', rarity: 4, profession: 'SNIPER', subProfessionId: 'fastshot', powers: ['rhodes'], obtainable: true, bonds: [] };
-  b.units.char_e = { charId: 'char_e', name: '戊', rarity: 4, profession: 'SNIPER', subProfessionId: 'fastshot', position: 'RANGED', nationId: 'rhodes', assets: {}, moduleNames: {}, standsIn: [],
+  b.diy.operators.char_e = { name: '戊', rarity, profession: 'SNIPER', subProfessionId: 'fastshot', powers: ['rhodes'], obtainable: true, bonds: [] };
+  b.units.char_e = { charId: 'char_e', name: '戊', rarity, profession: 'SNIPER', subProfessionId: 'fastshot', position: 'RANGED', nationId: 'rhodes', assets: {}, moduleNames: {}, standsIn: [],
     forms: { '1/1/4/0': { status: status(false), stats: { atk: 100 }, rangeGrid: [], skills: [{ skillId: 'skill_e', index: 0 }], talents: [], modules: [], tokens: [] } } };
   fs.writeFileSync(bfile, JSON.stringify(b, null, 1));
   return game;
@@ -417,7 +417,7 @@ test('新盟约的成员在商店和自选两行之间拖动：这名干员在�
     await page.getByRole('button', { name: '＋ 新建盟约' }).click();
     const members = page.locator('section[data-section="members"]');
     await members.waitFor();
-    const search = members.getByPlaceholder('搜索干员名字…');
+    const search = members.getByLabel('搜索要加入的干员');
     const shopRow = members.locator('[data-zone="shop"]');
     const diyRow = members.locator('[data-zone="diy"]');
     for (const [n, row] of [['甲', shopRow], ['丙', diyRow]]) {
@@ -448,6 +448,74 @@ test('新盟约的成员在商店和自选两行之间拖动：这名干员在�
     roster = await t.api('GET', 'roster');
     assert.equal(roster.changes.some((c) => c.side === 'shop' && c.on), false);
     assert.equal(roster.diy.find((o) => o.charId === 'char_c')?.inPool, true);
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('官方盟约和新盟约用同一个成员列表：搜到其他一期的干员直接加入，同时放进这一期的商店', { skip }, async () => {
+  const t = await open('member-others', { gameDir: rosterGame('game-others', { rarity: 1 }) });
+  const { page } = t;
+  try {
+    await newProject(page, '其他一期成员');
+    const addOther = async (section) => {
+      const members = page.locator(`section[data-section="${section}"]`);
+      await members.getByLabel('搜索要加入的干员').fill('戊');
+      await members.locator('.pick-list label', { hasText: '戊' }).locator('input').click();
+      await members.locator('[data-zone="shop"] .chip', { hasText: '戊' }).waitFor();
+      return members;
+    };
+    await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
+    const members = await addOther('join');
+    await members.getByText('“戊”已加入，同时放进了这一期的商店。').waitFor();
+    // 官方盟约的成员同样可以按势力添加、移出后放回
+    await members.getByLabel('按势力添加').waitFor();
+    await members.getByRole('button', { name: '把甲移出盟约' }).click();
+    await members.getByRole('button', { name: '把甲放回盟约' }).click();
+    await members.locator('[data-zone="shop"] .chip', { hasText: '甲' }).waitFor();
+    const { join } = await t.api('GET', 'join?bond=testShip');
+    assert.deepEqual([join.members, join.leave ?? []], [['char_e'], []]);
+    const roster = await t.api('GET', 'roster');
+    assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_e', true]]);
+    // 此时“戊”已属于这一期，新盟约中直接勾选
+    await page.getByRole('button', { name: '＋ 新建盟约' }).click();
+    await page.locator('section[data-section="members"]').waitFor();
+    await addOther('members');
+    assert.deepEqual(t.errors, []);
+  } finally {
+    await t.close();
+  }
+});
+
+test('官方特质的数值在干员页修改；改动清单跳转到这条特质；换类别时清空搜索', { skip }, async () => {
+  const t = await open('trait-numbers');
+  const { page } = t;
+  try {
+    await newProject(page, '特质数值');
+    assert.equal(await page.locator('.sidebar .kinds button', { hasText: '特质' }).count(), 0);
+    await page.getByRole('button', { name: '干员', exact: true }).click();
+    const search = page.locator('.sidebar input.search');
+    // 按特质说明的文字也能找到干员
+    await search.fill('休整期结束时');
+    await page.waitForFunction(() => document.querySelectorAll('.sidebar button.row').length === 1);
+    await page.locator('.sidebar button.row', { hasText: '乙' }).click();
+    await page.getByText('修改官方数值').click();
+    const field = page.locator('[data-section="garrison:garrison_demo_fin_a"] input').first();
+    await field.fill('6');
+    await field.press('Enter');
+    // 说明中仍是旧数字：与其他记录一样可以同步
+    await page.getByRole('button', { name: '同步描述' }).click();
+    await page.getByRole('button', { name: '替换', exact: true }).click();
+    await page.getByText(/使已激活的【测试盟约】层数\+6/).first().waitFor();
+
+    await page.getByRole('button', { name: '策略', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '测试策略' }).click();
+    assert.equal(await search.inputValue(), '');
+    await page.getByRole('button', { name: /改动清单/ }).click();
+    await page.locator('aside.panel button.link').first().click();
+    await page.getByRole('heading', { name: '乙' }).waitFor();
+    await page.locator('[data-section="garrison:garrison_demo_fin_a"] input').first().waitFor({ state: 'visible' });
     assert.deepEqual(t.errors, []);
   } finally {
     await t.close();

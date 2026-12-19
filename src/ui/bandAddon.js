@@ -3,7 +3,9 @@ import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { RuleBlocks, Issues, useBondOptions } from './bonds.js';
+import { RuleBlocks } from './bonds.js';
+import { Issues, issuesOf, useFocus } from './common.js';
+import { useBondOptions } from './options.js';
 
 const html = htm.bind(h);
 
@@ -19,15 +21,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
   useEffect(() => {
     api.bandAddon(bandId).then(setView).catch((e) => setError(e.message));
   }, [bandId, recordRev]);
-  useEffect(() => {
-    if (!view || focusKey !== 'band-rules') return;
-    const el = document.querySelector('[data-section="band-rules"]');
-    if (el) {
-      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      el.classList.add('flash');
-      setTimeout(() => el.classList.remove('flash'), 1600);
-    }
-  }, [!!view, focusKey]);
+  useFocus(!!view, focusKey);
 
   const save = async (patch, reset = false) => {
     setSaving(true);
@@ -44,7 +38,6 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
   };
 
   if (!view) return error ? html`<div class="error">${error}</div>` : null;
-  const issues = [...view.problems.map((p) => ({ ...p, level: 'problem' })), ...view.warnings.map((p) => ({ ...p, level: 'warning' }))];
   return html`<section data-section="band-rules" class="addon">
     <h3>在插件里给这个策略加效果 ${view.saved && html`<span class="chip">已修改</span>`}</h3>
     <p class="muted small">
@@ -52,7 +45,7 @@ export function BandAddonSection({ bandId, focusKey, onChanged, recordRev = null
       ${saving ? ' 正在保存…' : ''}
     </p>
     ${error && html`<div class="error">${error}</div>`}
-    <${Issues} list=${issues} />
+    <${Issues} list=${issuesOf(view)} />
     <${RuleBlocks} attach="band" rules=${view.addon.rules} loose=${view.addon.loose} setRules=${(rules, loose) => save({ rules, loose })} thresholds=${[]}
       thisBond="本盟约" options=${options} summons=${[]} />
     <h4>游戏中显示的说明</h4>

@@ -3,6 +3,7 @@ import { h } from 'preact';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
+import { Issues, issuesOf } from './common.js';
 import { ImageEditor } from './imageEditor.js';
 import { ArtImage } from './art.js';
 
@@ -58,7 +59,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
   if (error && !view) return html`<div class="error">${error}</div>`;
   if (!view || !options) return html`<div class="muted pad">正在读取…</div>`;
   const s = view.summon;
-  const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
+  const issues = (section) => issuesOf(view, section);
   const style = options.styles.find((x) => x.id === s.style);
   const bondLinks = view.usedBy.map((b, i) => html`${i ? '、' : ''}<button class="link" onClick=${() => openBond(b)}>${b.name}${b.official ? '（官方）' : ''}</button>`);
   return html`
@@ -73,7 +74,7 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
         <h3>出场方式</h3>
         ${view.usedBy.length
           ? html`<p>用到它的盟约：${bondLinks}</p>`
-          : html`<p class="muted">还没有盟约使用它。在新盟约的“效果”或官方盟约页面的“在插件里改这个盟约的效果”中，添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
+          : html`<p class="muted">还没有盟约使用它。在盟约页面的“效果”中添加一条“战斗开始时出现召唤物”，并选择这个召唤物。</p>`}
         ${view.usedBy.length > 0 && !view.spawned && html`<p class="muted">还没有盟约让它出场（只有填充弹药等效果），请再添加一条“战斗开始时出现召唤物”。</p>`}
         <p class="muted small">召唤物由盟约在战斗开始时放到玩家的半场，无需玩家手动部署。位置可以是离干员最近的空位，也可以是地图最左侧：那里在地图之外，不占部署格，敌人无法攻击，攻击范围从那里向前覆盖整行。</p>
       </section>
@@ -124,12 +125,6 @@ export function SummonEditor({ summonKey, focusSection, onChanged, onDeleted, op
     </article>`;
 }
 
-function Issues({ list }) {
-  if (!list.length) return null;
-  return html`<ul class="inline-issues">
-    ${list.map((p) => html`<li class=${p.level}><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</li>`)}
-  </ul>`;
-}
 
 // ---- 攻击范围：在格子上点击或按住刷选，每行可以延伸到地图尽头 ----
 

@@ -382,7 +382,6 @@ input.short {
   margin: 0 0 20px;
 }
 .desc p,
-.template p,
 .members p {
   margin: 0;
   white-space: pre-wrap;
@@ -390,12 +389,6 @@ input.short {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 10px 12px;
-}
-.template mark {
-  background: var(--accent-soft);
-  color: inherit;
-  border-radius: 3px;
-  padding: 0 2px;
 }
 .chips {
   display: flex;

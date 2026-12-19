@@ -1,33 +1,23 @@
 // 干员特质（获得时、休整期结束时……）和“加入官方盟约”。每次修改立即保存到工程。
 import { h } from 'preact';
-import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { useBondOptions, resetBondOptions, refreshBondOptions, RuleBlocks } from './bonds.js';
-import { usePointerDrag } from './dnd.js';
-import { FACTIONS } from './core/bonds.js';
+import { RuleBlocks } from './bonds.js';
+import { Issues, issuesOf, useFocus } from './common.js';
+import { FieldTable } from './fields.js';
+import { MemberList, switchedNote } from './members.js';
+import { useBondOptions, resetBondOptions, refreshBondOptions } from './options.js';
 
 const html = htm.bind(h);
-
-function Issues({ list }) {
-  if (!list.length) return null;
-  return html`<ul class="inline-issues">
-    ${list.map((p) => html`<li class=${p.level}><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</li>`)}
-  </ul>`;
-}
-const issuesOf = (view, section) => [
-  ...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })),
-  ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' })),
-];
-
 
 // ---- 一名干员的特质 ----
 
 /**
  * @param {{ charId: string, fromBond: string | null, onChanged: (state: any) => void, openBond: (id: string) => void }} props
- *   fromBond：进入时所在的盟约（新效果默认选择该盟约）
+ *   fromBond：进入时所在的盟约（新效果默认选择该盟约）；focusKey：要跳转到的官方特质（garrison:<id>）
  */
-export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
+export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, openBond }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -65,6 +55,11 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     } finally {
       setSaving(false);
     }
+  };
+  /** 官方特质的数值或文字有变化：重新读取特质的说明 */
+  const numbersChanged = async (next) => {
+    onChanged(next);
+    setView(await api.operator(charId));
   };
   // 照着官方特质改：普通、精锐两段说明交给积木编辑器的“从说明文字读”，放上画布时同时去掉官方特质（否则会重复计算）
   const copyOfficial = () => {
@@ -113,7 +108,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       await refreshBondOptions();
       setView(await api.operator(charId));
       onChanged(out.state);
-      setNotice(`已换成${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}中也已同步更换` : ''}。`);
+      setNotice(switchedNote(out, to));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -134,8 +129,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
     <article class="record newbond operator">
       <header>
         <h2>${view.name} <span class="chip">${view.diy ? '自选干员' : `商店 · ${view.tier}阶`}</span></h2>
-        <div class="muted small">${saving ? '正在保存…' : '修改会自动保存到工程中，导出后在游戏中生效。'}</div>
-        <div class="muted small mono">${charId}</div>
+        <div class="muted small"><span class="mono">${charId}</span>${saving && ' · 正在保存…'}</div>
       </header>
       ${error && html`<div class="error">${error}</div>`}
       <${ShopSection} view=${view} saving=${saving} setTier=${setTier} />
@@ -152,6 +146,7 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
                     ? html`<div class="muted" title="这一行由上面的特质触发，效果已写在那一行里，读成积木时不单独读">↳ ${l}</div>`
                     : html`<div>${l}</div>`))
                   : html`<div class="muted small">无</div>`}
+                ${t.keepOfficial && html`<${TraitNumbers} ids=${f.ids} focusKey=${focusKey} onChanged=${numbersChanged} />`}
               </div>`)}
               ${view.official.some((f) => f.lines.length) && html`<div class="actions">
                 <button class="small" onClick=${copyOfficial}>照着官方特质改</button>
@@ -185,6 +180,33 @@ export function OperatorEditor({ charId, fromBond, onChanged, openBond }) {
       </section>
       ${view.saved && html`<section class="danger-zone"><button class="ghost" onClick=${reset}>去掉这名干员的所有特质修改</button></section>`}
     </article>`;
+}
+
+/** 官方特质的数值：这名干员普通或精锐棋子带的每条特质。跳转到其中一条时默认展开。 */
+function TraitNumbers({ ids, focusKey, onChanged }) {
+  const [records, setRecords] = useState([]);
+  useEffect(() => {
+    let live = true;
+    Promise.all(ids.map((id) => api.record('garrison', id))).then((list) => live && setRecords(list), () => {});
+    return () => {
+      live = false;
+    };
+  }, [ids.join()]);
+  const list = records.filter((r) => r.fields.length > 0);
+  useFocus(list.length > 0, list.some((r) => focusKey === `garrison:${r.id}`) ? focusKey : null);
+  if (!list.length) return null;
+  const apply = (r) => async (change) => {
+    const out = await api.change({ file: r.file, id: r.id, ...change });
+    setRecords((all) => all.map((x) => (x.id === r.id ? out.record : x)));
+    onChanged(out.state);
+  };
+  const open = list.some((r) => focusKey === `garrison:${r.id}` || r.fields.some((f) => f.changed));
+  return html`<details open=${open}>
+    <summary class="small">修改官方数值</summary>
+    ${list.map((r) => html`<div key=${r.id} data-section=${`garrison:${r.id}`}>
+      <${FieldTable} fields=${r.fields} apply=${apply(r)} title=${r.name.includes('、') ? `${r.name}（同时修改）` : '数值'} compact />
+    </div>`)}
+  </details>`;
 }
 
 /** 所属盟约：官方盟约、插件中加入的盟约、新盟约。每个都可以退出，也可以加入其他盟约，还可以换成商店 / 自选干员。 */
@@ -237,7 +259,7 @@ function BondsSection({ view, options, saving, openBond, setBond, switchSide, no
 /** 商店：该干员的阶级（商店按阶级刷出干员，售价随阶级变化）。 */
 function ShopSection({ view, saving, setTier }) {
   const s = view.shop;
-  const issues = [...s.problems.map((p) => ({ ...p, level: 'problem' })), ...s.warnings.map((p) => ({ ...p, level: 'warning' }))];
+  const issues = issuesOf(s);
   if (!s.inShop) {
     return html`<section data-section="shop">
       <h3>商店</h3>
@@ -271,154 +293,51 @@ function ShopSection({ view, saving, setTier }) {
 export function JoinSection({ bondId, onChanged, openOperator }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
-  const [notice, setNotice] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [q, setQ] = useState('');
-  const options = useBondOptions();
+  const reload = () => api.join(bondId).then(setView);
   useEffect(() => {
-    api.join(bondId).then(setView).catch((e) => setError(e.message));
+    reload().catch((e) => setError(e.message));
   }, [bondId]);
-  const byId = useMemo(() => {
-    const m = new Map();
-    for (const o of options?.shop ?? []) m.set(o.charId, o);
-    for (const o of options?.diy ?? []) m.set(o.charId, o);
-    return m;
-  }, [options]);
-  // 拖到另一行：该干员在整个工程中换成商店或自选干员
-  const switchSide = async (charId, to) => {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const out = await api.switchRoster(charId, to);
-      await refreshBondOptions();
-      setView(await api.join(bondId));
-      onChanged(out.state);
-      setNotice(`“${out.name}”换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}中也已同步更换` : ''}。`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
+  if (!view) return html`<section data-section="join">${error ? html`<div class="error">${error}</div>` : html`<h3>成员</h3><p class="muted">正在读取…</p>`}</section>`;
+
+  const { join, official, bond, reach } = view;
+  const lists = { members: join.members, diyMembers: join.diyMembers, leave: join.leave ?? [], diyLeave: join.diyLeave ?? [] };
+  /** 商店和自选两行各自的资料：官方成员、插件中加入的、官方成员中移出的 */
+  const sides = {
+    shop: { official: official.members, added: 'members', left: 'leave' },
+    diy: { official: official.diyMembers, added: 'diyMembers', left: 'diyLeave' },
   };
-  const dnd = usePointerDrag((d, zone) => {
-    if (zone !== d.side && !view?.switchTo?.[d.c]) switchSide(d.c, zone);
-  });
-  if (error && !view) return html`<section data-section="join"><div class="error">${error}</div></section>`;
-  if (!view) return html`<section data-section="join"><h3>成员</h3><p class="muted">正在读取…</p></section>`;
-  const j = view.join;
-  const lists = { members: j.members, diyMembers: j.diyMembers, leave: j.leave ?? [], diyLeave: j.diyLeave ?? [] };
-  // 保存时不把整块变灰：勾选框为受控组件，保存中重绘会取消刚刚勾选的项
-  const save = async (patch) => {
+  const isOfficial = (side, c) => sides[side].official.some((o) => o.charId === c);
+  /** 加入或移出：官方成员记在“移出”名单中，其余记在“加入”名单中 */
+  const setMembers = async (ids, on) => {
+    const next = { ...lists };
+    for (const side of ['shop', 'diy']) {
+      for (const c of ids[side] ?? []) {
+        const { added, left } = sides[side];
+        const [field, include] = isOfficial(side, c) ? [left, !on] : [added, on];
+        next[field] = include ? [...new Set([...next[field], c])] : next[field].filter((x) => x !== c);
+      }
+    }
     setError(null);
     try {
-      const out = await api.updateJoin(bondId, { ...lists, ...patch });
+      const out = await api.updateJoin(bondId, next);
       setView(out.view);
       onChanged(out.state);
     } catch (err) {
       setError(err.message);
     }
   };
-  const isOfficial = (side, c) => (side === 'shop' ? view.official.members : view.official.diyMembers).some((o) => o.charId === c);
-  const has = (side, c) => (side === 'shop' ? j.members : j.diyMembers).includes(c);
-  const toggle = (side, c) => {
-    const field = side === 'shop' ? 'members' : 'diyMembers';
-    save({ [field]: lists[field].includes(c) ? lists[field].filter((x) => x !== c) : [...lists[field], c] });
-  };
-  /** 官方成员移出 / 放回 */
-  const setLeft = (side, c, left) => {
-    const field = side === 'shop' ? 'leave' : 'diyLeave';
-    save({ [field]: left ? [...new Set([...lists[field], c])] : lists[field].filter((x) => x !== c) });
-  };
-  const traitMark = (c) => (view.traits.includes(c) ? html`<span class="dot" title="改过特质"></span>` : '');
-  const nameOf = (c, fallback) => fallback ?? byId.get(c)?.name ?? c;
-  const other = (side) => (side === 'shop' ? 'diy' : 'shop');
-  /** 一名成员：official 为官方成员（✕ = 从盟约中移出），否则为插件中加入的成员（✕ = 取消加入） */
-  const chip = (side, c, name, official) => {
-    const why = view.switchTo?.[c] ?? null;
-    return html`<span class=${`chip member${dnd.item?.c === c ? ' dragging' : ''}`} data-char=${c}
-      title=${why ? `${why}。` : `拖到${side === 'shop' ? '下方“自选干员”' : '上方“商店里的干员”'}一行，换成${side === 'shop' ? '自选' : '商店'}干员`}
-      ...${busy ? {} : dnd.handle({ c, side }, name)}>
-      <button class="link" title="编辑这名干员的特质" onClick=${() => openOperator(c)}>${name}</button>${traitMark(c)}
-      ${side === 'shop' && html`<span class="muted small"> ${byId.get(c)?.tier ?? '?'}阶</span>`}
-      ${!official && html`<span class="muted small"> 插件加入</span>`}
-      <button class="ghost tiny" disabled=${busy || !!why} title=${why ?? `换成${side === 'shop' ? '自选' : '商店'}干员（整个工程同步更换）`} aria-label=${`把${name}换成${side === 'shop' ? '自选' : '商店'}干员`}
-        onClick=${() => switchSide(c, other(side))}>${side === 'shop' ? '↓ 自选' : '↑ 商店'}</button>
-      <button class="ghost tiny" disabled=${busy} title=${official ? '从这个盟约中移出（在插件中去掉这名干员的这个盟约）' : '移出盟约'} aria-label=${`把${name}移出盟约`}
-        onClick=${() => (official ? setLeft(side, c, true) : toggle(side, c))}>✕</button></span>`;
-  };
-  const row = (side) => {
-    const off = side === 'shop' ? view.official.members : view.official.diyMembers;
-    const left = side === 'shop' ? lists.leave : lists.diyLeave;
-    const added = side === 'shop' ? j.members : j.diyMembers;
-    return [...off.filter((o) => !left.includes(o.charId)).map((o) => chip(side, o.charId, o.name, true)), ...added.map((c) => chip(side, c, nameOf(c), false))];
-  };
-  const zone = (side) => {
-    const d = dnd.item;
-    const incoming = d && d.side !== side;
-    const why = incoming ? view.switchTo?.[d.c] ?? null : null;
-    return { class: `member-group drop-zone${incoming ? (why ? ' drop-no' : ' drop-ok') : ''}${incoming && !why && dnd.over === side ? ' drop-over' : ''}`, why };
-  };
-  const shopRow = row('shop');
-  const diyRow = row('diy');
-  const shopZone = zone('shop');
-  const diyZone = zone('diy');
-  const leftList = [
-    ...view.official.members.filter((o) => lists.leave.includes(o.charId)).map((o) => ({ side: 'shop', ...o })),
-    ...view.official.diyMembers.filter((o) => lists.diyLeave.includes(o.charId)).map((o) => ({ side: 'diy', ...o })),
+  const edited = (charId) => view.traits.includes(charId);
+  const row = (side) => [
+    ...sides[side].official.filter((o) => !lists[sides[side].left].includes(o.charId)).map((o) => ({ charId: o.charId, name: o.name, official: true, edited: edited(o.charId) })),
+    ...lists[sides[side].added].filter((c) => !isOfficial(side, c)).map((charId) => ({ charId, official: false, edited: edited(charId) })),
   ];
-  const needle = q.trim().toLowerCase();
-  const matches = needle && options
-    ? [
-        ...options.shop.filter((o) => !isOfficial('shop', o.charId) && `${o.name} ${o.charId} ${FACTIONS[o.faction] ?? ''}`.toLowerCase().includes(needle)).map((o) => ({ side: 'shop', o })),
-        ...options.diy.filter((o) => !isOfficial('diy', o.charId) && `${o.name} ${o.charId} ${o.factions.map((f) => FACTIONS[f] ?? f).join(' ')}`.toLowerCase().includes(needle)).map((o) => ({ side: 'diy', o })),
-      ].slice(0, 40)
-    : [];
-  const top = Math.max(0, ...view.bond.thresholds);
-  return html`<section data-section="join" class="join">
-    <h3>成员（${shopRow.length + diyRow.length}）</h3>
+  const left = ['shop', 'diy'].flatMap((side) => sides[side].official.filter((o) => lists[sides[side].left].includes(o.charId)).map((o) => ({ side, charId: o.charId, name: o.name })));
+  const top = Math.max(0, ...bond.thresholds);
+  return html`
     ${error && html`<div class="error">${error}</div>`}
-    ${notice && html`<p class="small member-notice" role="status">${notice}</p>`}
-    ${dnd.ghost}
-    <div class=${shopZone.class} data-zone="shop" data-drop="shop">
-      <div class="muted small">商店里的干员（${shopRow.length}）：点击名字编辑特质，点击 ✕ 移出这个盟约</div>
-      <div class="chips">${shopRow}${shopRow.length === 0 && html`<span class="muted small">无</span>`}</div>
-      ${shopZone.why && html`<div class="small warn">${shopZone.why}</div>`}
-    </div>
-    <div class=${diyZone.class} data-zone="diy" data-drop="diy">
-      <div class="muted small">自选干员（${diyRow.length}）</div>
-      <div class="chips">${diyRow}${diyRow.length === 0 && html`<span class="muted small">无</span>`}</div>
-      ${diyZone.why && html`<div class="small warn">${diyZone.why}</div>`}
-    </div>
-    ${leftList.length > 0 && html`<div class="member-group">
-      <div class="muted small">已移出的官方成员（${leftList.length}）：插件中已去掉它们的这个盟约</div>
-      <div class="chips">${leftList.map((o) => html`<span class="chip member left" data-char=${o.charId}>
-        ${o.name}<span class="muted small"> ${o.side === 'shop' ? `${o.tier ?? '?'}阶` : '自选'}</span>
-        <button class="ghost tiny" disabled=${busy} title="放回这个盟约" aria-label=${`把${o.name}放回盟约`} onClick=${() => setLeft(o.side, o.charId, false)}>放回</button>
-      </span>`)}</div>
-    </div>`}
-    <${Issues} list=${[...view.problems.map((p) => ({ ...p, level: 'problem' })), ...view.warnings.map((p) => ({ ...p, level: 'warning' }))]} />
-    ${top > 0 &&
-    html`<p class=${`small ${view.reach < top ? '' : 'muted'}`}>
-      一名玩家最多能凑齐 ${view.reach} 名不同成员（档位 ${view.bond.thresholds.join(' / ')} 人${view.reach < top ? `，${top} 人档在正常对局中无法凑齐` : ''}）。
-    </p>`}
-    <div class="input-row">
-      <input type="search" aria-label="搜索要加入的干员" placeholder="搜索要加入的干员…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
-    </div>
-    ${matches.length > 0 &&
-    html`<ul class="pick-list">
-      ${matches.map(({ side, o }) => html`<li>
-        <label class="choice inline">
-          <input type="checkbox" checked=${has(side, o.charId)} onChange=${() => toggle(side, o.charId)} />
-          ${o.name}
-          <span class="muted small">${side === 'shop' ? `商店 · ${o.tier}阶 · ${FACTIONS[o.faction] ?? o.faction ?? '无势力'}` : `自选 · ${o.factions.map((f) => FACTIONS[f] ?? f).join('、') || '无势力'}`}</span>
-        </label>
-      </li>`)}
-    </ul>`}
-    ${needle && options && matches.length === 0 && html`<p class="muted small">没有找到“${q}”（官方成员无需再添加）。</p>`}
-    <p class="muted small">
-      加入后，商店干员的普通和精锐棋子都会带有这个盟约，自选干员计入这个盟约的人数。移出的官方成员则会去掉这个盟约。
-      在两行之间拖动，或点击“↓ 自选”“↑ 商店”，可以把干员换成自选或商店干员，整个工程同步更换。盟约本身的效果不变。如需为成员单独添加效果，请点击名字编辑特质。
-    </p>
-  </section>`;
+    <${MemberList} section="join" bond=${bondId} bondName=${bond.name} rows=${{ shop: row('shop'), diy: row('diy') }} left=${left} issues=${issuesOf(view)}
+      setMembers=${setMembers} reload=${reload} onChanged=${onChanged} openOperator=${openOperator}>
+      ${top > 0 &&
+      html`<p class=${`small ${reach < top ? '' : 'muted'}`}>一名玩家最多能凑齐 ${reach} 名不同成员（档位 ${bond.thresholds.join(' / ')} 人${reach < top ? `，${top} 人档在正常对局中无法凑齐` : ''}）。</p>`}
+    </${MemberList}>`;
 }

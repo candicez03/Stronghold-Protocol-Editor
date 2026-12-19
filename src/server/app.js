@@ -23,7 +23,7 @@ import { chatComplete, checkBaseUrl, AiError } from './ai.js';
 import { rulesDoc, bondTask, taskPackage, parseReply, checkReply, applyProposal, proposalLines, AI_PRESETS,
   THREAD_LIMITS, replyProse, cleanThread, extendThread, threadView, threadMessages, followupPackage } from '../core/ai.js';
 import { Trial } from './trial.js';
-import { draftPlan, applyPlan, mergeTodos, todoStatus, PLAN_LIMITS, normalizeSwitches, moveInItems } from '../core/plan.js';
+import { applyPlan, mergeTodos, todoStatus, normalizeSwitches, moveInItems } from '../core/plan.js';
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { poolList } from '../core/rules/pools.js';
@@ -386,7 +386,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
 
   // ---- 新建向导和待办 ----
 
-  /** 向导识别名字用的资料：该版本的官方盟约、策略、商店和自选干员。 */
+  /** 向导和待办用到的名字：该版本的官方盟约、策略、商店和自选干员。 */
   function planCtx(project) {
     const o = bondOptions(project);
     const bands = install.table(project.gameVersion, 'bands');
@@ -421,9 +421,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const o = bondOptions(project);
     return {
       stage: project.plan?.stage ?? null,
-      text: project.plan?.text ?? '',
       todos: project.plan?.todos ? todoStatus(project, { rosterUsed, addonUsed }) : [],
-      limits: PLAN_LIMITS,
       // 预览中显示名字、供挑选
       bonds: ctx.bonds,
       bands: ctx.bands,
@@ -561,8 +559,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       })),
       officialDesc: stripRich(edited.desc ?? ''),
       generatedDesc: stripRich(texts.desc ?? ''),
-      // 新建向导中为该盟约写的效果：页面上可以一键读成积木
-      planText: (project.plan?.todos ?? []).find((x) => x.kind === 'addon' && x.ref === bondId && x.text)?.text ?? '',
       summons: summonChoices(project),
       places: Object.entries(SUMMON_PLACES).map(([id, x]) => ({ id, label: x.label })),
       ...checkAddon(addon, { bonds: t.bonds, items: t.items, summons, spawned: spawnedSummons(project) }),
@@ -1904,10 +1900,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       return { state: state(), view: bandAddonView(project, band) };
     },
     'GET /api/plan': () => planView(requireProject()),
-    'POST /api/plan/draft': (body) => {
-      const p = requireProject();
-      return draftPlan(String(body.text ?? '').slice(0, PLAN_LIMITS.text), [], planCtx(p));
-    },
     'POST /api/plan/start': (body) => {
       const p = requireProject();
       let items = Array.isArray(body.items) ? body.items : [];
@@ -1919,8 +1911,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
       const { project, todos } = applyPlan(switched, items, planCtx(switched), { addBond, addSummon, setJoin, placeSummon });
       const old = p.plan?.todos ?? [];
-      const text = String(body.text ?? '').slice(0, PLAN_LIMITS.text);
-      const plan = { stage: 'todo', text: [p.plan?.text, text].filter((x) => x && x.trim()).join('\n\n').slice(0, PLAN_LIMITS.text), todos: mergeTodos(old, todos) };
+      const plan = { stage: 'todo', todos: mergeTodos(old, todos) };
       const next = { ...project, plan: plan.todos.length ? plan : null, updatedAt: new Date().toISOString() };
       store.save(next);
       return { state: state(), view: planView(next) };

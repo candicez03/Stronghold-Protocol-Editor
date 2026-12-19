@@ -87,7 +87,7 @@ async function newProject(page, name) {
   await page.getByText('编辑器版本').waitFor();
 }
 
-test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → 待办逐项去做', { skip }, async () => {
+test('新建向导：选一件事 → 填写清单 → 建好草稿 → 步骤逐项去做', { skip }, async () => {
   const t = await open('wizard');
   const { page } = t;
   try {

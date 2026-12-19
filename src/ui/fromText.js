@@ -4,7 +4,7 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { copyText, AiSettings, Discuss, fixRequest } from './ai.js';
+import { copyText, AiPlan, AiSettings, Discuss, fixRequest } from './ai.js';
 import { parseText, mergeElite } from './core/rules/parse.js';
 import { ruleText, checkRule } from './core/rules/ir.js';
 
@@ -39,11 +39,13 @@ function readBoth(normal, elite, ctx) {
 
 /**
  * @param {{ attach: string, seed?: { normal: string, elite?: string, adopt?: string }, ctx: any, check: any,
- *   aiInput: any, onAdd: (rules: any[]) => string|null, onClose: () => void }} props
+ *   aiInput: any, onAdd: (rules: any[]) => string|null, onClose: () => void, onText?: (text: string) => void,
+ *   plan?: { bondKey: string, onState: (state: any) => void, onAccepted: (state: any) => void } }} props
  *   ctx：用于解析和显示（names、bondByName…）；check：checkRule 所需的资料；aiInput：交给 AI 的名字清单；
- *   onAdd 返回 null 表示已放上，否则为无法放上的原因
+ *   onAdd 返回 null 表示已放上，否则为无法放上的原因；onText：文字写完后保存到工程；
+ *   plan：新盟约整段交给 AI 时得到完整方案（可以新建召唤物，附平衡说明），接受后替换当前效果
  */
-export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) {
+export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, onText, plan }) {
   const [normal, setNormal] = useState(seed?.normal ?? '');
   const [elite, setElite] = useState(seed?.elite ?? '');
   const [found, setFound] = useState(null); // { rows: [{ rule, from, on, problems, warnings }], rest, unsupported, notes }
@@ -165,25 +167,33 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
   const toggle = (i) => setFound({ ...found, rows: found.rows.map((r, j) => (j === i ? { ...r, on: !r.on } : r)) });
   const waitText = elapsed < 20 ? '通常需要十几秒到一分钟' : elapsed < 90 ? 'AI 仍在处理，较慢时需要一两分钟' : '耗时比平时长，可以继续等待，或者关闭后改用“复制给 AI 的话”';
 
+  const readButton = html`<button class="primary" onClick=${read} disabled=${!normal.trim() || !!busy}>读成积木</button>`;
+  const settingsButton = html`<button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>`;
+  const settingsForm = showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`;
+
   return html`<div class="bk-fromtext" ref=${box}>
     <div class="bk-fromtext-head">
-      <strong>从文字读积木，或者交给 AI</strong>
+      <strong>用文字写效果</strong>
       <button class="ghost small" onClick=${onClose} aria-label="关闭">关闭</button>
     </div>
-    <p class="muted small">每行一条效果。按官方说明的写法识别最准确，例如“${'<休整期结束时>使已激活的【炎】层数+4'}”，然后点击“读成积木”。用自己的话写的效果，可以整段交给 AI：点击“直接让 AI 翻译”，或者点击“复制任务包”粘贴给任意聊天 AI，再把回答粘贴回来。读取结果先列在下方，勾选的效果才会放上画布。</p>
+    <p class="muted small">每行一条效果。按官方说明的写法可以直接“读成积木”，例如“${'<休整期结束时>使已激活的【炎】层数+4'}”；用自己的话写的可以整段交给 AI。${plan
+      ? 'AI 给出这个盟约的完整方案，可以新建召唤物，并附上平衡说明，接受后替换当前的效果。'
+      : '结果先列在下方，勾选的效果才会放上画布。'}</p>
     ${hasElite
       ? html`<div class="bk-fromtext-two">
           <label>普通<textarea rows="4" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)}></textarea></label>
           <label>精锐<textarea rows="4" value=${elite} onInput=${(e) => setElite(e.currentTarget.value)}></textarea></label>
         </div>`
-      : html`<textarea rows="4" aria-label="说明文字" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)} placeholder=${aiInput?.thresholds?.length && ['bond', 'addon'].includes(attach) ? `每行一条，例如：\n${aiInput.thresholds[0]}人：战斗开始时所有成员攻击力+20%` : '把说明粘贴到这里，每行一条'}></textarea>`}
-    <div class="actions">
-      <button class="primary" onClick=${read} disabled=${!normal.trim() || !!busy}>读成积木</button>
-      <button onClick=${askAiAll} disabled=${!normal.trim() || !!busy || !ready} title=${ready ? `整段交给 ${settings.model} 翻译` : '请先在“AI 设置”中填写接口'}>直接让 AI 翻译</button>
-      <button onClick=${() => makePkg(true)} disabled=${!normal.trim() || !!busy} title="不需要 key：整段复制到任意聊天 AI（包括网页版），再把回答粘贴回来">复制任务包</button>
-      ${!found && html`<button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>`}
-    </div>
-    ${!found && showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
+      : html`<textarea rows=${Math.min(14, Math.max(4, normal.split('\n').length + 1))} maxlength="4000" aria-label="说明文字" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)} onBlur=${() => onText?.(normal)} placeholder=${aiInput?.thresholds?.length && ['bond', 'addon'].includes(attach) ? `每行一条，例如：\n${aiInput.thresholds[0]}人：战斗开始时所有成员攻击力+20%` : '把说明粘贴到这里，每行一条'}></textarea>`}
+    ${plan
+      ? html`<${AiPlan} ...${plan} text=${normal} settings=${settings} setSettings=${setSettings}>${readButton}</${AiPlan}>`
+      : html`<div class="actions">
+          ${readButton}
+          <button onClick=${askAiAll} disabled=${!normal.trim() || !!busy || !ready} title=${ready ? `整段交给 ${settings.model} 翻译` : '请先在“AI 设置”中填写接口'}>直接让 AI 翻译</button>
+          <button onClick=${() => makePkg(true)} disabled=${!normal.trim() || !!busy} title="不需要 key：整段复制到任意聊天 AI（包括网页版），再把回答粘贴回来">复制任务包</button>
+          ${!found && settingsButton}
+        </div>
+        ${!found && settingsForm}`}
     ${error && html`<div class="error-box small">${error}</div>`}
     ${found && html`
       <div class="bk-found">
@@ -207,10 +217,10 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose }) 
               ${busy === 'run' ? `正在问 AI…${elapsed} 秒` : `让 AI 试这 ${found.rest.length} 行`}
             </button>
             <button onClick=${() => makePkg()} disabled=${!!busy} title="不需要 key：复制到任意聊天 AI，再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制给 AI 的话'}</button>
-            <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>
+            ${!plan && settingsButton}
           </div>
           ${busy === 'run' && html`<p class="muted small" role="status">已把 ${found.rest.length} 行和积木的说明发送给 ${settings.model}，${waitText}。</p>`}
-          ${showSettings && settings && html`<${AiSettings} settings=${settings} onSaved=${(s) => { setSettings(s); setShowSettings(false); }} />`}
+          ${!plan && settingsForm}
           ${pkg && html`<div class="ai-paste">
             <p class="small">${copied ? '已复制。' : '复制下面的内容。'}粘贴到任意聊天 AI，再把完整回答粘贴到下面：</p>
             <details class="small"><summary>查看要复制的内容（${pkg.length} 字）</summary><textarea class="ai-package mono" readonly rows="6">${pkg}</textarea></details>

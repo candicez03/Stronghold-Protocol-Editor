@@ -427,7 +427,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
         'bond.effects',
         key,
         `编辑“${x.name}”各档的效果`,
-        `${x.intent.trim() ? '描述中的各档效果显示在积木画布上方。点击“读入规划时写的效果”按规则读成积木，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以在“用自己的话写效果”中描述后交给 AI 翻译。'}${spawnHint}`,
+        `${x.intent.trim() ? '描述中的各档效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '用积木拼出每一档的效果，也可以点击积木上方的“从说明文字读”，用文字描述后读成积木或交给 AI 翻译。'}${spawnHint}`,
         target('effects'),
       ),
       todo('bond.icon', key, `给“${x.name}”设置图标`, '可以借用官方图标，也可以上传透明背景的 PNG。', target('basic')),
@@ -447,7 +447,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
   for (const x of items.filter((i) => i.kind === 'addon')) {
     if (!ctx.bonds.some((b) => b.id === x.bond)) continue;
     todos.push({
-      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果显示在积木画布上方。点击“读入规划时写的效果”按规则读成积木，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
+      ...todo('addon', x.bond, `编辑官方盟约“${bondName(x.bond)}”的新效果`, `${x.intent.trim() ? '描述中的效果已填入积木画布上方的文字框。点击“读成积木”按规则读出，读不出的行可以自己拼，也可以交给 AI 翻译。' : '可以给每一档添加新效果，或者整档替换官方的高档位效果。'}${spawnHint}`, { kind: 'bond', id: x.bond, focusKey: 'addon' }),
       text: x.intent,
     });
   }

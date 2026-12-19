@@ -1606,7 +1606,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       if (!record || record.status !== 'pending') throw new HttpError(404, '找不到这条待批准的提案。');
       return decide(p, record.id, 'rejected');
     },
-    // 把朋友对某个新盟约的建议加入“用自己的话写效果”，由房主再交给 AI
+    // 把朋友对某个新盟约的建议加入它的效果描述，由房主再交给 AI
     'POST /api/proposals/to-ai': (body) => {
       let p = requireProject();
       const record = (p.proposals ?? []).find((x) => x.id === body.id);

@@ -119,11 +119,9 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     await steps.getByText('第 2 / 7 步：检查“拉特兰”的成员').waitFor();
     await steps.getByRole('button', { name: '下一步' }).click();
     await steps.getByText('第 3 / 7 步：编辑“拉特兰”各档的效果').waitFor();
-    // 描述也填入了“用自己的话写效果”，但默认跳到积木：不用 AI 也能按规则读成积木
-    const ai = page.locator('section[data-section="ai"] textarea').first();
-    assert.match(await ai.inputValue(), /3人：所有成员攻击力\+20%/);
+    // 描述已填入积木上方唯一的文字框：不用 AI 也能按规则读成积木
     const effects = page.locator('section[data-section="effects"]');
-    await effects.getByRole('button', { name: '读入规划时写的效果' }).click();
+    assert.match(await effects.getByLabel('说明文字').inputValue(), /3人：所有成员攻击力\+20%/);
     await effects.getByRole('button', { name: '读成积木' }).click();
     await effects.getByText('读出 1 条效果').waitFor();
     await effects.getByText('还有 1 行未识别').waitFor();
@@ -1101,7 +1099,6 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
     await t.api('POST', 'ai/settings', { baseUrl: `http://127.0.0.1:${fakeAi.address().port}/v1`, model: 'test-model', apiKey: '' });
     await page.locator('.sidebar button.row', { hasText: '测试盟约' }).click();
     const addon = page.locator('section[data-section="addon"]');
-    await addon.getByText('如需用自己的话描述效果并交给 AI 翻译').waitFor();
     await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
     const panel = addon.locator('.bk-fromtext');
     // 规则能识别时也不先读：整段交给 AI
@@ -1167,8 +1164,10 @@ test('跟 AI 反复讨论：方案卡片上追问（只回答问题 / 给新方�
     await page.reload();
     await page.getByRole('button', { name: '盟约', exact: true }).click();
     await page.locator('.sidebar button.row', { hasText: '讨论盟约' }).click();
-    const ai = page.locator('section[data-section="ai"]');
-    await ai.locator('textarea').first().fill('3人：攻击高一点');
+    const effects = page.locator('section[data-section="effects"]');
+    await effects.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
+    const ai = effects.locator('.bk-fromtext');
+    await ai.getByLabel('说明文字').fill('3人：攻击高一点');
     await ai.getByRole('button', { name: '复制任务包' }).click();
     await ai.getByPlaceholder('把 AI 的回答粘贴到这里').fill(plan(20, '第一版。'));
     await ai.getByRole('button', { name: '检查回答' }).click();

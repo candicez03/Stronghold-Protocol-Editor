@@ -514,8 +514,33 @@ test('干员特质和策略的积木也能使用工程里的召唤物：可以�
     await pick.waitFor();
     assert.match(await pick.locator('option:checked').innerText(), /通用炮台/);
 
+    // 在当前页面编辑：说明影响哪些内容；复制一份后只有这一块积木换成副本
+    const dialog = page.getByRole('dialog', { name: '编辑召唤物' });
+    await sec.getByRole('button', { name: '编辑', exact: true }).click();
+    await dialog.getByText('有 2 处使用这个召唤物：乙（特质）、测试策略（策略）').waitFor();
+    assert.equal(await dialog.getByRole('button', { name: '删除这个新召唤物' }).count(), 0);
+    await dialog.getByRole('button', { name: '复制一份单独修改' }).click();
+    await dialog.getByRole('heading', { name: '通用炮台 副本' }).waitFor();
+    assert.equal(await dialog.getByText(/处使用这个召唤物/).count(), 0, '副本只有一处使用');
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+    await sec.locator('pre.desc-preview', { hasText: '通用炮台 副本' }).waitFor();
+    assert.match(await pick.locator('option:checked').innerText(), /通用炮台 副本/);
+    const uses = async (k) => (await t.api('GET', `newsummon?key=${k}`)).usedBy.map((x) => x.name);
+    assert.deepEqual([await uses(key), await uses('s2')], [['乙'], ['测试策略']], '特质仍使用原来的召唤物');
+    await t.api('POST', 'band-addon/update', { band: 'band_demo', patch: { rules: rule } });
+
     await page.getByRole('button', { name: '召唤物', exact: true }).click();
-    await page.locator('.sidebar button.row', { hasText: '通用炮台' }).click();
+    // 列表写明用途；没有使用的可以直接放入盟约
+    await page.locator('.sidebar button.row', { hasText: '通用炮台 副本' }).getByText('尚未使用').waitFor();
+    await page.locator('.sidebar button.row', { hasText: '通用炮台 副本' }).click();
+    await page.getByLabel('放入哪个盟约').selectOption({ label: '测试盟约' });
+    await page.getByRole('button', { name: '放入盟约', exact: true }).click();
+    const addon = page.locator('section[data-section="addon"]');
+    await addon.locator('pre.desc-preview', { hasText: '战斗开始时，场上出现“通用炮台 副本”' }).waitFor();
+
+    await page.getByRole('button', { name: '召唤物', exact: true }).click();
+    await page.locator('.sidebar button.row', { hasText: '通用炮台' }).getByText('用于乙、测试策略').click();
     const usage = page.locator('section[data-section="usage"]');
     await usage.getByRole('button', { name: '测试策略（策略）' }).waitFor();
     await usage.getByRole('button', { name: '乙（特质）' }).click();
@@ -1001,10 +1026,14 @@ test('官方盟约的新效果：召唤物加技能，拉特兰去掉官方 6 �
     assert.deepEqual(view.problems, []);
     assert.deepEqual(view.warnings, []);
 
-    // 从积木跳转到召唤物，再返回盟约
+    // 在当前页面打开召唤物，改名后返回：积木和说明中的名字随之更新
     await spawn.getByRole('button', { name: '编辑', exact: true }).click();
-    await page.locator('section[data-section="usage"]').getByRole('button', { name: '拉特兰（官方）' }).waitFor();
-    await page.getByRole('button', { name: '返回刚才的效果' }).click();
+    const dialog = page.getByRole('dialog', { name: '编辑召唤物' });
+    await dialog.getByLabel('名字', { exact: true }).first().fill('信仰和面机二号');
+    await dialog.getByRole('button', { name: '完成，返回效果' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await preview.getByText(/场上出现2个“信仰和面机二号”/).waitFor();
+    assert.match(await spawn.getByLabel('召唤物').locator('option:checked').innerText(), /信仰和面机二号/);
     await page.locator('section[data-section="addon"] .chip', { hasText: '已修改' }).waitFor();
 
     // 改动清单

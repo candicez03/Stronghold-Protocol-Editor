@@ -5,7 +5,7 @@ import { api } from './api.js';
 import { NewBondEditor } from './bonds.js';
 import { resetBondOptions } from './options.js';
 import { OperatorEditor } from './traits.js';
-import { SummonEditor, resetSummonOptions } from './summons.js';
+import { SummonEditor, SummonDialog, resetSummonOptions } from './summons.js';
 import { RecordView } from './record.js';
 import { GameStatus, PlayPanel } from './play.js';
 import { RosterEditor } from './roster.js';
@@ -279,6 +279,8 @@ function EditorScreen({ state, setState }) {
   const [returnTo, setReturnTo] = useState(null); // { panel, label }
   const [step, setStep] = useState(null); // 步骤条正在处理的待办 id
   const [listVersion, setListVersion] = useState(0);
+  const [sheet, setSheet] = useState(null); // 在当前页面上编辑的召唤物：{ key, replace }
+  const [refresh, setRefresh] = useState(0); // 召唤物改过：当前页面重新读取名字和说明
   const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取当前打开的盟约
 
   const go = useCallback((target, from) => {
@@ -313,8 +315,12 @@ function EditorScreen({ state, setState }) {
     return out.view.summon.key;
   };
   const newSummon = async () => go({ kind: 'token', id: `new:${await createSummon()}`, focusKey: 'basic' });
-  /** 从积木中打开召唤物页面，之后可以返回原来的效果（focusKey） */
-  const openSummon = (focusKey) => (key) => go({ kind: 'token', id: `new:${key}`, focusKey: 'basic' }, { panel: null, label: '编辑召唤物', back: { ...selected, focusKey } });
+  /** 在当前页面上编辑召唤物，不离开正在编辑的效果。replace：把打开它的那块积木换成另一个召唤物 */
+  const openSummon = (key, replace) => setSheet({ key, replace });
+  const closeSheet = () => {
+    setSheet(null);
+    setRefresh((n) => n + 1);
+  };
   const openRoster = () => go({ kind: 'operator', id: 'roster' });
 
   const plan = state.project.plan;
@@ -405,9 +411,7 @@ function EditorScreen({ state, setState }) {
           ${returnTo &&
           html`<div class="return-bar">
             <span>正在处理：${returnTo.label}</span>
-            ${returnTo.back
-              ? html`<button onClick=${() => { const { back } = returnTo; setReturnTo(null); go(back); }}>返回刚才的效果</button>`
-              : html`<button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>`}
+            <button onClick=${() => { setPanel(returnTo.panel); setReturnTo(null); }}>返回${{ export: '检查结果', proposals: '待批准' }[returnTo.panel] ?? '改动清单'}</button>
             <button class="ghost" onClick=${() => setReturnTo(null)}>关闭</button>
           </div>`}
           </div>
@@ -419,7 +423,8 @@ function EditorScreen({ state, setState }) {
                 onChanged=${onChanged}
                 onDeleted=${(next) => { onChanged(next); setSelected(null); }}
                 createSummon=${createSummon}
-                openSummon=${openSummon('effects')}
+                openSummon=${openSummon}
+                refresh=${refresh}
                 openOperator=${(c, bondId) => go({ kind: 'operator', id: c, focusKey: `bond:${bondId}` })} />`
             : selected && selected.kind === 'token' && selected.id.startsWith('new:')
               ? html`<${SummonEditor}
@@ -440,13 +445,15 @@ function EditorScreen({ state, setState }) {
                   onChanged=${onChanged}
                   openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })}
                   createSummon=${createSummon}
-                  openSummon=${openSummon('effects')} />`
+                  openSummon=${openSummon}
+                  refresh=${refresh} />`
             : selected
               ? html`<${RecordView} key=${`${selected.kind}/${selected.id}`} target=${selected} focusKey=${focusKey} onChanged=${onChanged}
                   openOperator=${(c) => go({ kind: 'operator', id: c, focusKey: `bond:${selected.id}` })}
                   createSummon=${createSummon}
-                  openSummon=${openSummon(selected.kind === 'band' ? 'band-rules' : 'addon')} />`
-              : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onPlan=${planMore} onNewBond=${newBond} onNewSummon=${newSummon} onRoster=${openRoster} />`}
+                  openSummon=${openSummon}
+                  refresh=${refresh} />`
+              : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onPlan=${planMore} onNewBond=${newBond} onRoster=${openRoster} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${PLAY_PANELS.includes(panel) &&
@@ -495,6 +502,8 @@ function EditorScreen({ state, setState }) {
           onGo=${goTodo}
           onState=${setState}
           onPlanMore=${planMore} />`}
+        ${sheet && html`<${SummonDialog} key=${sheet.key} summonKey=${sheet.key} onChanged=${onChanged} onClose=${closeSheet}
+          onCopied=${sheet.replace && ((key) => { sheet.replace(key); setSheet({ ...sheet, key }); })} />`}
         ${plan?.stage === 'ask' &&
         html`<${PlanWizard} again=${plan.total > 0} onDone=${planStarted} onSkip=${setState} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} versions=${state.install.versions} onClose=${() => setPanel(null)} onSaved=${setState} />`}
@@ -503,7 +512,7 @@ function EditorScreen({ state, setState }) {
 }
 
 /** 没有打开任何内容时：继续未完成的步骤，或者选择从哪里开始。 */
-function Welcome({ version, next, onGo, onPlan, onNewBond, onNewSummon, onRoster }) {
+function Welcome({ version, next, onGo, onPlan, onNewBond, onRoster }) {
   const start = (label, note, onClick) => html`<button class="start-card" onClick=${onClick}><strong>${label}</strong><span class="small muted">${note}</span></button>`;
   return html`<div class="welcome">
     <h2>从哪里开始？</h2>
@@ -511,7 +520,6 @@ function Welcome({ version, next, onGo, onPlan, onNewBond, onNewSummon, onRoster
       ${next && start('继续上次的步骤', next.title, () => onGo(next))}
       ${start('用文字描述', '写下想做的内容，编辑器建好草稿并列出步骤', onPlan)}
       ${start('新建盟约', '名字、成员、每档的效果和图标', onNewBond)}
-      ${start('新建召唤物', '外观、属性和技能，由盟约效果放到场上', onNewSummon)}
       ${start('商店和自选', '撤下或加入干员，包括其他一期的干员', onRoster)}
     </div>
     <p>修改官方内容：在左侧选择类别，再选择一项。每个数值旁边都显示官方值，改过的数值可以单独恢复。</p>

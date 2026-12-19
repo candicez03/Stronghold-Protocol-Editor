@@ -15,10 +15,10 @@ const html = htm.bind(h);
 
 /**
  * @param {{ charId: string, fromBond: string | null, onChanged: (state: any) => void, openBond: (id: string) => void,
- *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
+ *   createSummon: () => Promise<string>, openSummon: import('./bonds.js').OpenSummon, refresh?: number }} props
  *   fromBond：进入时所在的盟约（新效果默认选择该盟约）；focusKey：要跳转到的官方特质（garrison:<id>）
  */
-export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, openBond, createSummon, openSummon }) {
+export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, openBond, createSummon, openSummon, refresh = 0 }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -27,8 +27,8 @@ export function OperatorEditor({ charId, fromBond, focusKey = null, onChanged, o
   const adopt = useRef(false);
   useEffect(() => {
     api.operator(charId).then(setView).catch((e) => setError(e.message));
-    setSeed(null);
-  }, [charId]);
+  }, [charId, refresh]);
+  useEffect(() => setSeed(null), [charId]);
 
   const save = async (patch) => {
     setSaving(true);

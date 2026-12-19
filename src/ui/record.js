@@ -11,7 +11,7 @@ import { JoinSection } from './traits.js';
 
 const html = htm.bind(h);
 
-export function RecordView({ target, focusKey, onChanged, openOperator, createSummon, openSummon }) {
+export function RecordView({ target, focusKey, onChanged, openOperator, createSummon, openSummon, refresh }) {
   const [record, setRecord] = useState(null);
   const [error, setError] = useState(null);
   useEffect(() => {
@@ -38,9 +38,9 @@ export function RecordView({ target, focusKey, onChanged, openOperator, createSu
         <div class="muted small mono">${record.file} / ${record.id}</div>
       </header>
       ${isBond && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
-      ${isBond && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon}
+      ${isBond && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon} refresh=${refresh}
         fields=${record.fields} applyField=${apply} recordRev=${record.fields.map((f) => f.value).join(',') + record.texts.length} />`}
-      ${record.kind === 'band' && html`<${BandAddonSection} bandId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon} recordRev=${record.texts.length} />`}
+      ${record.kind === 'band' && html`<${BandAddonSection} bandId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon} refresh=${refresh} recordRev=${record.texts.length} />`}
       ${!isBond && record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
       ${record.texts.length > 0 &&
       html`<section class="texts">

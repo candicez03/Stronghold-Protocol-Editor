@@ -360,14 +360,14 @@ function TokenPick({ value, ctx, onChange }) {
       if (k === '__new') {
         ev.currentTarget.value = value;
         const key = await ctx.createSummon?.();
-        if (key) { onChange(key); ctx.openSummon?.(key); }
+        if (key) { onChange(key); ctx.openSummon?.(key, onChange); }
       } else onChange(k);
     }}>
       ${!list.some((s) => s.key === value) && html`<option value=${value}>选择召唤物…</option>`}
       ${list.map((s) => html`<option value=${s.key}>${s.name}</option>`)}
       ${ctx.createSummon && html`<option value="__new">＋ 新建召唤物…</option>`}
     </select>
-    ${list.some((s) => s.key === value) && ctx.openSummon && html`<button class="bk-link" onClick=${() => ctx.openSummon(value)}>编辑</button>`}
+    ${list.some((s) => s.key === value) && ctx.openSummon && html`<button class="bk-link" title="在当前页面编辑这个召唤物的外观、属性和技能" onClick=${() => ctx.openSummon(value, onChange)}>编辑</button>`}
   </span>`;
 }
 
@@ -572,7 +572,7 @@ function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
  * @param {{ rules: any[], setRules: (rules: any[]) => void, attach: 'bond'|'addon'|'trait'|'band', thresholds?: number[],
  *   names: { thisBond: string, bond?: (id: string) => string, item?: (id: string) => string, chess?: (id: string) => string, token?: (k: string) => string },
  *   bonds?: { id: string, name: string }[], items?: any[], chess?: { id: string, name: string }[],
- *   summons?: { key: string, name: string }[], createSummon?: () => Promise<string>, openSummon?: (key: string) => void, diy?: boolean,
+ *   summons?: { key: string, name: string }[], createSummon?: () => Promise<string>, openSummon?: import('./bonds.js').OpenSummon, diy?: boolean,
  *   seed?: { key: any, normal: string, elite?: string, adopt?: string, onAdopt?: () => void, open?: boolean, onText?: (text: string) => void },
  *   aiPlan?: { bondKey: string, onState: (state: any) => void, onAccepted: (state: any) => void } }} props
  *   seed：“从说明文字读”中预先填入的文字，更换 key 时重新填入并打开（open 为 false 时只填入）；aiPlan：见 fromText.js 的 plan

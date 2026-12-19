@@ -34,7 +34,7 @@ import { literalMentions, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
-  normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, summonOtherUsers, SUMMON_PLACES, tierNumberKeys,
+  normalizeAddon, setAddon, checkAddon, addonUsed, addonTexts, droppableTiers, officialTierLines, editedRecord, spawnedSummons, summonUsers, summonOtherUsers, SUMMON_PLACES, tierNumberKeys, placeSummon,
 } from '../core/bonds.js';
 import { operatorOf, checkTrait, checkJoin, normalizeTrait, normalizeJoin, traitEffectText, traitParts, triggeredParts, officialTraitText, setTrait, removeTrait, setJoin, TRAIT_KINDS } from '../core/traits.js';
 import { ruleText } from '../core/rules/ir.js';
@@ -1280,17 +1280,25 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       summon: s,
       recordId: summonRecordId(project.pluginId, s.key),
       usedBy,
+      // 可以放入的盟约，新盟约在前
+      bonds: [
+        ...(project.bonds ?? []).map((b) => ({ id: `new:${b.key}`, name: b.name || b.key, isNew: true })),
+        ...Object.entries(projectTables(project, install).tableOf('bonds')).map(([id, r]) => ({ id, name: r.name ?? id, isNew: false })),
+      ],
       spawned: spawnedSummons(project).has(key),
       desc: summonDesc(s, bondName),
       ...checkSummon(s, { looks: install.summonLooks() }),
     };
   }
 
+  /** 召唤物列表中的用途：用到它的前两处内容 */
+  const usedText = (uses) => (uses.length ? `用于${uses.slice(0, 2).map((x) => x.name).join('、')}${uses.length > 2 ? `等 ${uses.length} 处` : ''}` : '尚未使用');
+
   function summonRows(project) {
     return (project.summons ?? []).map((s) => ({
       id: `new:${s.key}`,
       name: s.name || '（没有名字）',
-      sub: `新召唤物 · ${ATTACK_STYLES[s.style].label.split('：')[0]}`,
+      sub: `新召唤物 · ${ATTACK_STYLES[s.style].label.split('：')[0]} · ${usedText(summonUses(project, s.key))}`,
       isNew: true,
       changes: 1,
     }));
@@ -1768,6 +1776,22 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       }
       store.save(project);
       return { state: state(), view: summonView(project, String(body.key)) };
+    },
+    // 放入一个盟约，target：要打开的效果
+    'POST /api/newsummon/place': (body) => {
+      const p = requireProject();
+      const key = String(body.key);
+      const bond = String(body.bond);
+      if (!(p.summons ?? []).some((s) => s.key === key)) throw new HttpError(404, '找不到这个新召唤物，可能已经删除了。');
+      if (!bond.startsWith('new:') && !install.table(p.gameVersion, 'bonds')[bond]) throw new HttpError(404, `这个游戏版本没有盟约“${bond}”。`);
+      let project;
+      try {
+        project = placeSummon(p, key, bond);
+      } catch (err) {
+        throw new HttpError(400, err instanceof Error ? err.message : String(err));
+      }
+      store.save(project);
+      return { state: state(), target: { kind: 'bond', id: bond, focusKey: bond.startsWith('new:') ? 'effects' : 'addon' } };
     },
     'POST /api/newsummon/remove': (body) => {
       const p = requireProject();

@@ -16,12 +16,14 @@ const html = htm.bind(h);
 
 export const iconLabel = (icon) => icon.name ?? FACTIONS[icon.key.replace(/Ship$/, '')] ?? icon.key;
 
+/** @typedef {(key: string, replace?: (key: string) => void) => void} OpenSummon replace：把打开面板的那块积木换成另一个召唤物 */
+
 /**
  * @param {{ bondKey: string, focusSection: string | null, onChanged: (state: any) => void, onDeleted: (state: any) => void,
- *   createSummon: () => Promise<string>, openSummon: (key: string) => void }} props
- *   createSummon：新建一个召唤物并返回 key；openSummon：跳转到召唤物页
+ *   createSummon: () => Promise<string>, openSummon: OpenSummon, refresh?: number }} props
+ *   createSummon：新建一个召唤物并返回 key；openSummon：在当前页面上打开召唤物的编辑面板；refresh：变化时重新读取（召唤物改过）
  */
-export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon, openOperator }) {
+export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, createSummon, openSummon, openOperator, refresh = 0 }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -30,7 +32,7 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
   const askText = focusSection?.startsWith('text:') ? focusSection : null;
   useEffect(() => {
     api.bond(bondKey).then(setView).catch((e) => setError(e.message));
-  }, [bondKey]);
+  }, [bondKey, refresh]);
   useFocus(!!view, askText ? 'effects' : focusSection);
 
   const save = async (patch) => {

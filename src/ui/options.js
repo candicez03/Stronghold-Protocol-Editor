@@ -1,4 +1,4 @@
-// 编辑页共用的可选项：干员、势力、装备、图标、随机池、盟约。每个工程只读取一次，所有组件共用。
+// 编辑页共用的可选项：干员、势力、装备、图标、随机池、盟约。所有组件共用一份；打开页面时先用已有的，同时在后台重新读取（例如刚新建了盟约）。
 import { useEffect, useState } from 'preact/hooks';
 import { api } from './api.js';
 
@@ -28,7 +28,7 @@ export function useBondOptions() {
     listeners.add(setOptions);
     // 首次渲染之后、订阅之前可能刚好读取完成
     if (cache.value) setOptions(cache.value);
-    else load().catch(() => {});
+    load().catch(() => {});
     return () => listeners.delete(setOptions);
   }, []);
   return options;

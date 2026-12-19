@@ -95,35 +95,49 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     await page.getByRole('button', { name: '新建工程' }).click();
     const wizard = page.getByRole('dialog', { name: '新建向导' });
     await wizard.getByRole('heading', { name: '想做些什么？' }).waitFor();
-    await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机\n成员获得时额外获得 1 资金。');
-    // 计划随描述更新，不需要另开一页确认
-    await wizard.getByRole('heading', { name: '计划' }).waitFor();
-    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约“拉特兰”（3 / 6 人）' });
-    await bond.getByText('丙').waitFor();
-    await wizard.getByLabel('想做什么').press('End');
-    await wizard.getByLabel('想做什么').pressSequentially('\n调整商店');
-    // 不要的项目可以去掉；描述再次改动后仍然去掉
-    await wizard.getByRole('button', { name: '不做：调整商店和自选' }).click();
-    await wizard.getByRole('button', { name: /^开始（3 项）$/ }).waitFor();
-    await wizard.getByLabel('想做什么').pressSequentially('。');
-    await wizard.locator('.plan-items > li.off', { hasText: '调整商店和自选' }).getByRole('button', { name: '放回' }).waitFor();
-    await wizard.getByRole('button', { name: /^开始（3 项）$/ }).click();
+    await wizard.getByRole('button', { name: /^新建盟约/ }).click();
+    // 缺少名字时不能开始，并说明缺什么
+    const start = wizard.getByRole('button', { name: '开始', exact: true });
+    await wizard.getByText('请填写盟约的名字。').waitFor();
+    assert.equal(await start.isDisabled(), true);
+    // 与官方盟约同名：可以改为修改官方盟约，也可以重新选择
+    await wizard.getByLabel('名字', { exact: true }).fill('测试');
+    await wizard.getByRole('button', { name: '改为修改官方盟约' }).click();
+    assert.match(await wizard.getByLabel('官方盟约').locator('option:checked').innerText(), /测试盟约/);
+    await wizard.getByRole('button', { name: '重新选择' }).click();
+    await wizard.getByRole('button', { name: /^新建盟约/ }).click();
+
+    await wizard.getByLabel('名字', { exact: true }).fill('拉特兰');
+    await wizard.getByLabel('按势力添加').selectOption('laterano');
+    await wizard.getByRole('button', { name: '全部加入' }).click();
+    await wizard.locator('.chip', { hasText: '丙' }).waitFor();
+    await wizard.getByRole('button', { name: '＋ 加一个召唤物' }).click();
+    await wizard.getByLabel('召唤物 1 的名字').fill('冰淇淋机');
+    await wizard.getByLabel(/^给成员编辑特质/).check();
+    // 步骤随清单更新
+    assert.deepEqual(await wizard.locator('.plan-steps li').allInnerTexts(), ['检查“拉特兰”的成员', '设置召唤物“冰淇淋机”的外观、属性和技能', '编辑“拉特兰”各档的效果', '给“拉特兰”设置图标', '给“拉特兰”的成员编辑特质', '导出和试玩']);
+    await start.click();
     await wizard.waitFor({ state: 'hidden' });
 
     // 直接进入第一步，步骤条逐项往下；顶栏显示未完成的数量
     const steps = page.getByRole('navigation', { name: '当前步骤' });
-    await steps.getByText('第 1 / 6 步：设置召唤物“冰淇淋机”').waitFor();
-    await page.getByRole('heading', { name: '冰淇淋机' }).waitFor();
+    await steps.getByText('第 1 / 6 步：检查“拉特兰”的成员').waitFor();
     await page.getByRole('button', { name: /待办\s*6/ }).waitFor();
+    // 召唤物在盟约页上编辑，关闭后仍在盟约页
     await steps.getByRole('button', { name: '下一步' }).click();
-    await steps.getByText('第 2 / 6 步：检查“拉特兰”的成员').waitFor();
+    const dialog = page.getByRole('dialog', { name: '编辑召唤物' });
+    await dialog.getByRole('heading', { name: '冰淇淋机' }).waitFor();
+    await dialog.getByRole('button', { name: '完成，返回效果' }).click();
+    await dialog.waitFor({ state: 'detached' });
     await steps.getByRole('button', { name: '下一步' }).click();
     await steps.getByText('第 3 / 6 步：编辑“拉特兰”各档的效果').waitFor();
-    // 描述已填入积木上方唯一的文字框：不用 AI 也能按规则读成积木
+    // 召唤物已在画布上；再按说明文字读入一条
     const effects = page.locator('section[data-section="effects"]');
-    assert.match(await effects.getByLabel('说明文字').inputValue(), /3人：所有成员攻击力\+20%/);
+    assert.match(await effects.locator('.bk-stack').getByLabel('召唤物').locator('option:checked').innerText(), /冰淇淋机/);
+    await effects.getByRole('button', { name: /^从说明文字读/ }).click();
+    await effects.getByLabel('说明文字').fill('3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机');
     await effects.getByRole('button', { name: '读成积木' }).click();
-    // 计划中建好的召唤物按名字认出，两行都读成积木
+    // 召唤物按名字认出，两行都读成积木
     await effects.getByText('读出 2 条效果').waitFor();
     await effects.locator('.bk-found-list li', { hasText: '冰淇淋机' }).waitFor();
     await effects.getByRole('button', { name: '把勾上的 2 条放上画布' }).click();
@@ -134,6 +148,14 @@ test('新建向导：描述想做什么 → 确认计划 → 建好草稿 → �
     // 手动勾选一项
     await page.locator('.plan-todos > li', { hasText: '给“拉特兰”设置图标' }).locator('input[type=checkbox]').check();
     await page.getByRole('button', { name: /待办\s*4/ }).waitFor();
+    // 再加一件事：接在后面，“导出和试玩”仍只有一项
+    await page.getByRole('button', { name: '再加一件事…' }).click();
+    await wizard.getByRole('button', { name: /^只改官方数值/ }).click();
+    await wizard.getByRole('radio', { name: '敌人' }).check();
+    await start.click();
+    await steps.getByText('第 6 / 7 步：修改官方数值').waitFor();
+    await page.locator('.kinds button.active', { hasText: '敌人' }).waitFor();
+    await page.getByText('在左侧的“敌人”列表中选择一项。').waitFor();
     const list = await t.api('GET', 'list?kind=bond');
     assert.ok(list.rows.some((x) => x.name === '拉特兰'));
     assert.deepEqual(t.errors, []);
@@ -149,10 +171,12 @@ test('新建向导：确认计划时把成员换到商店或自选，开始后�
     await page.getByPlaceholder('我的插件').fill('向导换边');
     await page.getByRole('button', { name: '新建工程' }).click();
     const wizard = page.getByRole('dialog', { name: '新建向导' });
-    await wizard.getByLabel('想做什么').fill('想加一个拉特兰盟约。\n3人：所有成员攻击力+20%');
-    const bond = wizard.locator('.plan-items > li', { hasText: '新建盟约' });
-    const shopRow = bond.locator('.field', { hasText: '商店干员（' });
-    const diyRow = bond.locator('.field', { hasText: '自选干员（' });
+    await wizard.getByRole('button', { name: /^新建盟约/ }).click();
+    await wizard.getByLabel('名字', { exact: true }).fill('拉特兰');
+    await wizard.getByLabel('按势力添加').selectOption('laterano');
+    await wizard.getByRole('button', { name: '全部加入' }).click();
+    const shopRow = wizard.locator('.field .field', { hasText: '商店干员（' });
+    const diyRow = wizard.locator('.field .field', { hasText: '自选干员（' });
     await diyRow.locator('.chip', { hasText: '丙' }).waitFor();
     // “甲”没有自选资料：按钮不可用
     assert.equal(await shopRow.getByRole('button', { name: '把甲换成自选干员' }).isDisabled(), true);

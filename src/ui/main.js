@@ -14,7 +14,8 @@ import { RoomPanel } from './room.js';
 import { ProposalsPanel } from './ai.js';
 import { PluginsPanel } from './plugins.js';
 import { VersionSwitch } from './version.js';
-import { PlanWizard, PlanPanel, StepBar, liveSteps } from './plan.js';
+import { PlanPanel, StepBar, liveSteps } from './plan.js';
+import { PlanWizard, GoalCards } from './checklist.js';
 
 const html = htm.bind(h);
 
@@ -281,6 +282,7 @@ function EditorScreen({ state, setState }) {
   const [listVersion, setListVersion] = useState(0);
   const [sheet, setSheet] = useState(null); // 在当前页面上编辑的召唤物：{ key, replace }
   const [refresh, setRefresh] = useState(0); // 召唤物改过：当前页面重新读取名字和说明
+  const [goal, setGoal] = useState(null); // 欢迎页上选好的事，向导直接打开它的清单
   const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取当前打开的盟约
 
   const go = useCallback((target, from) => {
@@ -290,8 +292,10 @@ function EditorScreen({ state, setState }) {
       return;
     }
     setKind(target.kind);
-    setSelected({ kind: target.kind, id: target.id });
+    // 没有 id 时只打开左侧的列表，由作者选择一项
+    setSelected(target.id ? { kind: target.kind, id: target.id } : null);
     setFocusKey(target.focusKey ?? null);
+    setSheet(target.summon ? { key: target.summon } : null);
     if (from) {
       setReturnTo(from);
       setPanel(null);
@@ -339,7 +343,10 @@ function EditorScreen({ state, setState }) {
     const added = liveSteps(next.project.plan?.todos).filter((t) => !plan?.todos?.some((o) => o.id === t.id));
     if (added.length) goTodo(added[0]);
   };
-  const planMore = async () => setState((await api.planAsk()).state);
+  const planMore = async (picked = null) => {
+    setGoal(picked);
+    setState((await api.planAsk()).state);
+  };
   /** 编辑器能确认已完成的一步（导出通过检查、试用完成）：自动打勾 */
   const finishStep = async (kind) => {
     let next = null;
@@ -453,7 +460,9 @@ function EditorScreen({ state, setState }) {
                   createSummon=${createSummon}
                   openSummon=${openSummon}
                   refresh=${refresh} />`
-              : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onPlan=${planMore} onNewBond=${newBond} onRoster=${openRoster} />`}
+              : step
+                ? html`<p class="welcome">在左侧的“${state.kinds.find((k) => k.kind === kind)?.label}”列表中选择一项。</p>`
+              : html`<${Welcome} version=${state.editorVersion} next=${liveSteps(plan?.todos).find((t) => !t.finished)} onGo=${goTodo} onGoal=${planMore} />`}
         </main>
         ${panel === 'changes' && html`<${ChangesPanel} onClose=${() => setPanel(null)} onJump=${(t, label) => go(t, { panel: 'changes', label })} onChanged=${onChanged} version=${state.project.changes} />`}
         ${PLAY_PANELS.includes(panel) &&
@@ -501,28 +510,23 @@ function EditorScreen({ state, setState }) {
           onClose=${() => setPanel(null)}
           onGo=${goTodo}
           onState=${setState}
-          onPlanMore=${planMore} />`}
+          onPlanMore=${() => planMore()} />`}
         ${sheet && html`<${SummonDialog} key=${sheet.key} summonKey=${sheet.key} onChanged=${onChanged} onClose=${closeSheet}
           onCopied=${sheet.replace && ((key) => { sheet.replace(key); setSheet({ ...sheet, key }); })} />`}
         ${plan?.stage === 'ask' &&
-        html`<${PlanWizard} again=${plan.total > 0} onDone=${planStarted} onSkip=${setState} />`}
+        html`<${PlanWizard} goal=${goal} again=${plan.total > 0} onDone=${planStarted} onSkip=${setState} />`}
         ${panel === 'settings' && html`<${SettingsPanel} project=${state.project} versions=${state.install.versions} onClose=${() => setPanel(null)} onSaved=${setState} />`}
       </div>
     </div>`;
 }
 
-/** 没有打开任何内容时：继续未完成的步骤，或者选择从哪里开始。 */
-function Welcome({ version, next, onGo, onPlan, onNewBond, onRoster }) {
-  const start = (label, note, onClick) => html`<button class="start-card" onClick=${onClick}><strong>${label}</strong><span class="small muted">${note}</span></button>`;
+/** 没有打开任何内容时：继续未完成的步骤，或者选一件事打开它的清单。 */
+function Welcome({ version, next, onGo, onGoal }) {
   return html`<div class="welcome">
     <h2>从哪里开始？</h2>
-    <div class="start-cards">
-      ${next && start('继续上次的步骤', next.title, () => onGo(next))}
-      ${start('用文字描述', '写下想做的内容，编辑器建好草稿并列出步骤', onPlan)}
-      ${start('新建盟约', '名字、成员、每档的效果和图标', onNewBond)}
-      ${start('商店和自选', '撤下或加入干员，包括其他一期的干员', onRoster)}
-    </div>
-    <p>修改官方内容：在左侧选择类别，再选择一项。每个数值旁边都显示官方值，改过的数值可以单独恢复。</p>
+    ${next && html`<button class="start-card next-step" onClick=${() => onGo(next)}><strong>继续上次的步骤</strong><span class="small muted">${next.title}</span></button>`}
+    <${GoalCards} onPick=${onGoal} />
+    <p>也可以直接在左侧选择类别，再选择一项。每个数值旁边都显示官方值，改过的数值可以单独恢复。</p>
     <p>修改完成后点击右上角的“导出和试玩”：导出插件并检查，自动试几场，然后进入游戏。</p>
     <p class="muted small">
       ${`编辑器版本 ${version} · `}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/issues/new/choose" target="_blank" rel="noopener">反馈问题</a>${'（请注明此版本号） · '}<a href="https://github.com/candicez03/Stronghold-Protocol-Editor/blob/main/docs/GUIDE.md" target="_blank" rel="noopener">使用指南</a>

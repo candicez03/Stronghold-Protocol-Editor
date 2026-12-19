@@ -2,6 +2,7 @@
 // 给 AI 的规则背景完全由词表生成，与编辑器可拼的积木保持一致；AI 的回答逐条规整、检查，作者确认后才放上画布。
 import { WHO, TRIGGERS, CONDITIONS, ACTIONS, STATS, STATUSES, DAMAGE, DURATIONS, PLACES, LAYER_BONDS, VALUE_PER, subjectWho, optionLabel, optionSide, MANY_MAX, GRANT } from './vocab.js';
 import { normalizeRule, checkRule, ruleText, RULE_LIMITS } from './ir.js';
+import { summonsDoc, readNewSummons, strList } from '../ai.js';
 
 export const BLOCK_AI_LIMITS = Object.freeze({ lines: 24, lineMax: 300, names: 400, rules: 16 });
 
@@ -85,6 +86,12 @@ ${blockLines(ACTIONS, { skip: (k) => k === 'official' })}
 
 比例都写小数：攻击力 +15% 写 0.15；“-1 资金”写 -1。
 
+## 召唤物
+
+“场上出现召唤物”（\`summon\`）等积木的 \`token\` 写任务里列出的召唤物 key；任务里没有合适的，可以在 \`summons\` 里新建，\`token\` 写它的 \`id\`：
+
+${summonsDoc('给召唤物填充弹药的积木')}
+
 ## 做不到的
 
 词表里没有的积木都做不到。一行里有做不到的部分时，整行写进 \`unsupported\`（照抄原文），不要硬凑相近的积木，也不要编新的 \`t\`。
@@ -99,11 +106,23 @@ ${blockLines(ACTIONS, { skip: (k) => k === 'official' })}
     { "line": 1, "when": { "t": "kill", "who": "self" }, "if": [], "do": [ { "t": "dp", "value": 1 } ] },
     { "line": 2, "when": { "t": "prepEnd" }, "if": [], "do": [ { "t": "layers", "which": "pick", "bond": ["某盟约id"], "value": { "n": 4, "elite": 8 }, "needActive": "yes" } ] }
   ],
-  "unsupported": ["做不到的那一行原文"]
+  "summons": [],
+  "unsupported": ["做不到的那一行原文"],
+  "balance": ["可能太强或太弱的地方，以及建议改成多少"]
 }
 \`\`\`
 
-\`line\` 是这条效果翻译自第几行（一行可以拆成几条效果）。`;
+\`line\` 是这条效果翻译自第几行（一行可以拆成几条效果）。\`summons\` 没有要新建的就写空数组。\`balance\` 写 1–4 条平衡说明，每条一句话，具体到数字。`;
+}
+
+/** AI 新建、尚未加入工程的召唤物在积木中的 token。 */
+export const newToken = (ref) => `new:${ref}`;
+
+/** 换掉积木（任意层）中的召唤物 token。 */
+export function mapTokens(v, f) {
+  if (Array.isArray(v)) return v.map((x) => mapTokens(x, f));
+  if (!v || typeof v !== 'object') return v;
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === 'token' && typeof x === 'string' ? f(x) : mapTokens(x, f)]));
 }
 
 const cap = (s, n) => String(s ?? '').slice(0, n);
@@ -135,7 +154,7 @@ ${lines.map((l, i) => `${i + 1}. ${l}`).join('\n')}
 能引用的干员：${list(o.chess)}
 能引用的召唤物（key 名字）：${list(o.summons, 'key')}
 
-只能用上面列出的 id。`;
+只能用上面列出的 id；\`token\` 还可以用你在 \`summons\` 里新建的 id。`;
 }
 
 function countBlocks(r) {
@@ -155,17 +174,24 @@ function countBlocks(r) {
  * @param {any} data parseReply 取出的对象
  * @param {{ attach: string, lines: string[], tiers?: number, bonds?: (id: string) => boolean, items?: Record<string, any>,
  *   chess?: (id: string) => boolean, tokens?: Set<string>, diy?: boolean }} ctx
- * @returns {{ rules: { rule: any, line: number|null, text: string, problems: string[], warnings: string[] }[], unsupported: string[], problems: string[] }}
+ * @returns {{ rules: { rule: any, line: number|null, text: string, problems: string[], warnings: string[] }[], summons: any[], balance: string[], unsupported: string[], problems: string[] }}
+ *   summons：AI 新建的召唤物；积木中引用它们的 token 写成 newToken(ref)，放上画布时才建好并换成工程中的 key
  */
 export function checkBlocksReply(data, ctx) {
   const problems = [];
   const raw = Array.isArray(data?.rules) ? data.rules : [];
   if (!Array.isArray(data?.rules)) problems.push('回答里没有 rules。');
   if (raw.length > BLOCK_AI_LIMITS.rules) problems.push(`一次最多 ${BLOCK_AI_LIMITS.rules} 条效果，多出来的没要。`);
+  const made = readNewSummons(data?.summons);
+  problems.push(...made.problems);
+  const refs = new Set(made.summons.map((s) => s.ref));
+  const toNew = (t) => (refs.has(t) ? newToken(t) : t);
+  const tokens = ctx.tokens && new Set([...ctx.tokens, ...[...refs].map(newToken)]);
+  const nameOf = (t) => made.summons.find((s) => newToken(s.ref) === t)?.name ?? t;
   const rules = [];
   for (const [i, r] of raw.slice(0, BLOCK_AI_LIMITS.rules).entries()) {
     const line = Number.isInteger(r?.line) && r.line >= 1 && r.line <= ctx.lines.length ? r.line : null;
-    const rule = normalizeRule({ ...r, id: `ai${i + 1}`, at: undefined, official: undefined }, i);
+    const rule = normalizeRule({ ...mapTokens(r, toNew), id: `ai${i + 1}`, at: undefined, official: undefined }, i);
     if (!rule) {
       rules.push({ rule: null, line, text: '', problems: [`第 ${i + 1} 条的“当…时”不是编辑器有的积木（${cap(r?.when?.t, 30) || '空'}）。`], warnings: [] });
       continue;
@@ -173,10 +199,10 @@ export function checkBlocksReply(data, ctx) {
     if (!['bond', 'addon'].includes(ctx.attach)) delete rule.tier;
     const own = [];
     if (countBlocks(rule) < countBlocks(r)) own.push('里面有编辑器没有的积木，或者套得太深，被去掉了。');
-    const c = checkRule(rule, ctx);
-    rules.push({ rule, line, text: ruleText(rule), problems: [...own, ...c.problems], warnings: c.warnings });
+    const c = checkRule(rule, { ...ctx, tokens });
+    rules.push({ rule, line, text: ruleText(rule, { token: nameOf }), problems: [...own, ...c.problems], warnings: c.warnings });
   }
   const unsupported = (Array.isArray(data?.unsupported) ? data.unsupported : [])
     .filter((x) => typeof x === 'string' && x.trim()).slice(0, BLOCK_AI_LIMITS.lines).map((x) => cap(x.trim(), BLOCK_AI_LIMITS.lineMax));
-  return { rules, unsupported, problems };
+  return { rules, summons: made.summons, balance: strList(data?.balance), unsupported, problems };
 }

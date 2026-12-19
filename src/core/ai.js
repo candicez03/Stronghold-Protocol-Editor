@@ -25,18 +25,38 @@ export const AI_LIMITS = Object.freeze({ textMax: 4000, replyMax: 100_000, effec
 
 const pct = (v) => `${Math.round(v * 1000) / 10}%`;
 
+/** 新召唤物的写法（两种 AI 任务共用）。fill：给召唤物填充弹药的效果或积木的叫法。 */
+export function summonsDoc(fill) {
+  const styles = Object.entries(ATTACK_STYLES).map(([k, s]) => `    - \`${k}\`：${s.label}`).join('\n');
+  const sstats = Object.entries(SUMMON_STATS).map(([k, s]) => `    - \`${k}\`：${s.label}，${s.min}–${s.max}，默认 ${s.value}`).join('\n');
+  const sfields = Object.entries(SKILL_FIELDS)
+    .map(([k, f]) => `    - \`${k}\`：${f.label}，${f.pct ? `比例（1.5 表示 +150%），${f.min}–${f.max}` : `${f.min}–${f.max}`}，默认 ${f.value}`)
+    .join('\n');
+  const opts = (o) => Object.entries(o).map(([k, label]) => `\`${k}\`（${label}）`).join('、');
+  return `- \`id\`：你起的名字，小写字母和数字，例如 \`s1\`，效果里用它引用
+- \`name\`：中文名，最多 24 字
+- \`style\`（攻击方式）：
+${styles}
+- \`stats\`：
+${sstats}
+- \`atkScale\`：可选，普通攻击的倍率（2 表示“攻击造成攻击力200%的伤害”），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
+- \`skill\`：可选，一个技能（不写就没有技能，只普通攻击或阻挡；\`wall\` 不能有技能）：
+    - \`name\`：技能名，最多 24 字
+    - \`kind\`：\`ammo\`（弹药型）或 \`duration\`（持续 \`duration\` 秒）。弹药型的召唤物有一条与技力条分开的弹药条：每次开启往弹药条装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时技能结束；没打完的弹药和技能外 ${fill} 填进来的弹药留在弹药条里，下次开启时与装填的弹药叠加；技能期间填进来的弹药让这次多打几次。“每次开启只能打一轮”就是 \`ammo\` 等于 \`perAttack\`、不加 ${fill}
+    - \`trigger\`：技力满了以后什么时候开启：${opts(SKILL_TRIGGERS)}
+    - \`attack\`：技能期间的攻击：${opts(SKILL_ATTACKS)}
+${sfields}
+- \`desc\`：可选，一句说明
+
+召唤物的技能只有上面这些可调项，没有别的特殊能力。`;
+}
+
 /** 规则背景：AI 能做什么、不能做什么、数值界限、回答格式。只由编辑器的代码生成，与编辑器的能力保持一致。 */
 export function rulesDoc() {
   const stats = Object.entries(BOND_STATS)
     .map(([k, s]) => `    - \`${k}\`：${s.label}，${s.pct ? `比例（0.15 表示 +15%），上限 ${s.max}（${pct(s.max)}）` : `数值，上限 ${s.max}`}`)
     .join('\n');
-  const styles = Object.entries(ATTACK_STYLES).map(([k, s]) => `    - \`${k}\`：${s.label}`).join('\n');
-  const sstats = Object.entries(SUMMON_STATS).map(([k, s]) => `    - \`${k}\`：${s.label}，${s.min}–${s.max}，默认 ${s.value}`).join('\n');
   const places = Object.entries(SUMMON_PLACES).map(([k, x]) => `\`${k}\`（${x.label}${x.hint ? `，${x.hint}` : ''}）`).join('、');
-  const sfields = Object.entries(SKILL_FIELDS)
-    .map(([k, f]) => `    - \`${k}\`：${f.label}，${f.pct ? `比例（1.5 表示 +150%），${f.min}–${f.max}` : `${f.min}–${f.max}`}，默认 ${f.value}`)
-    .join('\n');
-  const opts = (o) => Object.entries(o).map(([k, label]) => `\`${k}\`（${label}）`).join('、');
   return `# 卫戍协议编辑器：新盟约效果的规则
 
 你在帮“卫戍协议：盟约”（明日方舟自走棋的同人网页复刻）的一个插件作者。作者用自己的话写了一个新盟约每一档的效果，你要把它翻译成编辑器能做的效果，并写平衡说明。编辑器会逐条检查你的回答，作者确认后才会生效。
@@ -69,22 +89,7 @@ ${stats}
 
 召唤物只能由 \`summon\` 效果放到场上。可以用任务里列出的、工程已有的召唤物（写它的 id），也可以在 \`summons\` 里新建：
 
-- \`id\`：你起的名字，小写字母和数字，例如 \`s1\`，效果里用它引用
-- \`name\`：中文名，最多 24 字
-- \`style\`（攻击方式）：
-${styles}
-- \`stats\`：
-${sstats}
-- \`atkScale\`：可选，普通攻击的倍率（2 表示“攻击造成攻击力200%的伤害”），${ATK_SCALE.min}–${ATK_SCALE.max}，默认 1
-- \`skill\`：可选，一个技能（不写就没有技能，只普通攻击或阻挡；\`wall\` 不能有技能）：
-    - \`name\`：技能名，最多 24 字
-    - \`kind\`：\`ammo\`（弹药型）或 \`duration\`（持续 \`duration\` 秒）。弹药型的召唤物有一条与技力条分开的弹药条：每次开启往弹药条装填 \`ammo\` 发，每次攻击消耗 \`perAttack\` 发，不够一次攻击时技能结束；没打完的弹药和技能外 \`ammoSummon\` 填进来的弹药留在弹药条里，下次开启时与装填的弹药叠加；技能期间填进来的弹药让这次多打几次。“每次开启只能打一轮”就是 \`ammo\` 等于 \`perAttack\`、不加 \`ammoSummon\`
-    - \`trigger\`：技力满了以后什么时候开启：${opts(SKILL_TRIGGERS)}
-    - \`attack\`：技能期间的攻击：${opts(SKILL_ATTACKS)}
-${sfields}
-- \`desc\`：可选，一句说明
-
-召唤物的技能只有上面这些可调项，没有别的特殊能力。
+${summonsDoc('`ammoSummon`')}
 
 ## 做不到的
 
@@ -253,7 +258,7 @@ export function threadView(t) {
 
 const FORMAT_HINT = {
   bond: '一个 ```json 代码块，包含 summary、effects、summons、unsupported、balance，effects 是完整的效果清单',
-  blocks: '一个 ```json 代码块，包含 rules 和 unsupported，rules 是所有行完整的翻译',
+  blocks: '一个 ```json 代码块，包含 rules、summons、unsupported、balance，rules 是所有行完整的翻译',
 };
 
 /**
@@ -306,23 +311,20 @@ export function followupPackage({ doc, task, thread, feedback, kind, full = fals
   return [doc, '', task, '', ...(said.length ? ['## 之前作者说过的意见', '', ...said, ''] : []), now, ''].join('\n');
 }
 
-const strList = (v, max = AI_LIMITS.notes) =>
+export const strList = (v, max = AI_LIMITS.notes) =>
   (Array.isArray(v) ? v : [])
     .filter((x) => typeof x === 'string' && x.trim())
     .slice(0, max)
     .map((x) => x.trim().slice(0, AI_LIMITS.noteMax));
 
 /**
- * 检查 AI 的回答，整理为待批准的提案。problems 不为空时不能放入待批准区。
- * @param {any} data parseReply 取出的对象
- * @param {{ bond: import('./bonds.js').NewBond, summons: import('./summons.js').NewSummon[], checkCtx: any }} ctx
- *   checkCtx：checkBond 所需的资料（chess、diy、units、items、officialNames）
+ * 检查 AI 新建的召唤物（写法见 summonsDoc）。ref 为 AI 起的 id，效果中用它引用。
+ * @param {any} raw @returns {{ summons: any[], problems: string[] }}
  */
-export function checkReply(data, { bond, summons, checkCtx }) {
+export function readNewSummons(raw) {
   const problems = [];
-  // 新召唤物
   const newSummons = [];
-  const rawSummons = Array.isArray(data.summons) ? data.summons : [];
+  const rawSummons = Array.isArray(raw) ? raw : [];
   if (rawSummons.length > AI_LIMITS.summons) problems.push(`一次最多新建 ${AI_LIMITS.summons} 个召唤物。`);
   for (const [i, s] of rawSummons.slice(0, AI_LIMITS.summons).entries()) {
     const ref = String(s?.id ?? '');
@@ -354,6 +356,19 @@ export function checkReply(data, { bond, summons, checkCtx }) {
     if (norm.skill && !norm.skill.name.trim()) norm.skill.name = '技能';
     newSummons.push({ ref, name: norm.name, desc: norm.desc, style: norm.style, stats: norm.stats, atkScale: norm.atkScale, skill: norm.skill });
   }
+  return { summons: newSummons, problems };
+}
+
+/**
+ * 检查 AI 的回答，整理为待批准的提案。problems 不为空时不能放入待批准区。
+ * @param {any} data parseReply 取出的对象
+ * @param {{ bond: import('./bonds.js').NewBond, summons: import('./summons.js').NewSummon[], checkCtx: any }} ctx
+ *   checkCtx：checkBond 所需的资料（chess、diy、units、items、officialNames）
+ */
+export function checkReply(data, { bond, summons, checkCtx }) {
+  const problems = [];
+  const { summons: newSummons, problems: summonProblems } = readNewSummons(data.summons);
+  problems.push(...summonProblems);
   // 效果
   const rawEffects = Array.isArray(data.effects) ? data.effects : null;
   if (!rawEffects) problems.push('回复里没有 effects（效果清单）。');

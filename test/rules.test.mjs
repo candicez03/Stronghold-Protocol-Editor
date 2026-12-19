@@ -522,6 +522,21 @@ test('AI 兜底：说明由词表生成；回答逐条规整检查，词表外�
   assert.equal(out.rules[3].rule, null);
   assert.deepEqual(out.unsupported, ['乙行']);
   assert.match(checkBlocksReply({}, { attach: 'band', lines: [] }).problems[0], /没有 rules/);
+  // 新建的召唤物：积木引用它的 id 时写成 new:<id>，与工程中同名的 key 不混淆；没有新建的 id 视为不存在
+  assert.match(doc, /`maxHp`[\s\S]*`trigger`/);
+  const made = checkBlocksReply({
+    rules: [
+      { line: 1, when: { t: 'battleStart' }, do: [{ t: 'if', cond: { t: 'chance', pct: 0.5 }, do: [{ t: 'summon', token: 's1', count: 1 }] }] },
+      { line: 2, when: { t: 'battleStart' }, do: [{ t: 'summon', token: 'zz', count: 1 }] },
+    ],
+    summons: [{ id: 's1', name: '冰淇淋机', style: 'wall', stats: { maxHp: 3000, atk: 0 } }],
+    balance: ['偏强', 7],
+  }, { attach: 'addon', lines: ['甲行', '乙行'], tokens: new Set(['s1']) });
+  assert.match(JSON.stringify(made.rules[0].rule), /"token":"new:s1"/);
+  assert.match(made.rules[0].text, /冰淇淋机/);
+  assert.match(made.rules[1].problems.join(), /召唤物“zz”/);
+  assert.deepEqual([made.summons.map((s) => [s.ref, s.name, s.stats.maxHp]), made.balance], [[['s1', '冰淇淋机', 3000]], ['偏强']]);
+  assert.match(checkBlocksReply({ rules: [], summons: [{ id: 's1', name: '甲', style: 'wall', stats: { maxHp: -5 } }] }, { attach: 'band', lines: [] }).problems.join(), /生命/);
 });
 
 test('导出：交给通用解释器的规则里，召唤物的工程 key 换成导出的记录 id（策略、特质、盟约的积木都一样）', async () => {

@@ -1125,11 +1125,12 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
   const { page } = t;
   // 模拟的 OpenAI 兼容接口，供“直接让 AI 翻译”使用
   let asked = null;
+  let answer = { rules: [{ line: 1, tier: 1, when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: 2 }] }], unsupported: [] };
   const fakeAi = http.createServer(async (req, res) => {
     let body = '';
     for await (const c of req) body += c;
     asked = JSON.parse(body);
-    const content = JSON.stringify({ rules: [{ line: 1, tier: 1, when: { t: 'battleStart' }, if: [], do: [{ t: 'dp', value: 2 }] }], unsupported: [] });
+    const content = JSON.stringify(answer);
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ choices: [{ message: { content } }] }));
   });
@@ -1175,6 +1176,23 @@ test('官方盟约：用自己的话写效果，整段复制任务包给 AI，�
     await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 2);
     view = await t.api('GET', 'bond-addon?bond=testShip');
     assert.deepEqual(view.addon.rules.map((r) => [r.tier, r.when.t, r.do[0].value.n]), [[2, 'battleStart', 1], [1, 'battleStart', 2]]);
+
+    // 与新盟约相同：AI 可以新建召唤物并给出平衡说明，放上画布时召唤物一并建好
+    answer = { rules: [{ line: 1, tier: 2, when: { t: 'battleStart' }, if: [], do: [{ t: 'summon', token: 's1', count: 1 }] }], unsupported: [],
+      summons: [{ id: 's1', name: '冰淇淋机', style: 'wall', stats: { maxHp: 3000, atk: 0 } }], balance: ['6 人档偏强，生命可以降到 2000'] };
+    await addon.getByRole('button', { name: '从说明文字读 · 让 AI 翻译' }).click();
+    await panel.getByLabel('说明文字').fill('6人：开场来一台会挡路的冰淇淋机');
+    await panel.getByRole('button', { name: '直接让 AI 翻译' }).click();
+    await panel.locator('.bk-found-list li', { hasText: '场上出现“冰淇淋机”' }).waitFor();
+    await panel.getByText('6 人档偏强').waitFor();
+    assert.equal((await t.api('GET', 'list?kind=token&q=')).rows.filter((r) => r.isNew).length, 0, '放上之前不新建');
+    await panel.getByRole('button', { name: '把勾上的 1 条放上画布' }).click();
+    await page.waitForFunction(async () => (await (await fetch('/api/bond-addon?bond=testShip')).json()).addon.rules.length === 3);
+    const summon = (await t.api('GET', 'list?kind=token&q=')).rows.find((r) => r.isNew);
+    assert.equal(summon.name, '冰淇淋机');
+    view = await t.api('GET', 'bond-addon?bond=testShip');
+    assert.equal(`new:${view.addon.rules[2].do[0].token}`, summon.id);
+    assert.deepEqual(view.problems, []);
     assert.deepEqual(t.errors, []);
   } finally {
     fakeAi.close();

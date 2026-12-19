@@ -4,8 +4,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { useAutoSave, SaveNote } from './autosave.js';
+import { ATTACK_STYLES } from './core/summons.js';
 
 const html = htm.bind(h);
+
+/** AI 新建的一个召唤物：攻击方式和属性。 */
+export const summonLine = (s) => html`<strong>${s.name}</strong>：${ATTACK_STYLES[s.style]?.label ?? s.style}。生命 ${s.stats.maxHp}，攻击 ${s.stats.atk}，防御 ${s.stats.def}，法抗 ${s.stats.res}，阻挡 ${s.stats.blockCnt}，攻击间隔 ${s.stats.bat} 秒`;
 
 const SOURCE_LABEL = { paste: '粘贴的 AI 回复', api: 'AI 接口', guest: '朋友的建议' };
 
@@ -201,7 +205,7 @@ function AiProposalCard({ p, onDone, onJump, onTalk, ready, model }) {
     ${p.lines.length ? html`<ul class="small">${p.lines.map((l) => html`<li><strong>${l.at} 人：</strong>${l.text}</li>`)}</ul>` : html`<p class="small muted">没有效果。</p>`}
     ${p.summons.length > 0 &&
     html`<h4>新建召唤物</h4>
-      <ul class="small">${p.summons.map((s) => html`<li><strong>${s.name}</strong>：${s.style}。生命 ${s.stats.maxHp}，攻击 ${s.stats.atk}，防御 ${s.stats.def}，法抗 ${s.stats.res}，阻挡 ${s.stats.blockCnt}，攻击间隔 ${s.stats.bat} 秒。接受后在召唤物页面选择外观。</li>`)}</ul>`}
+      <ul class="small">${p.summons.map((s) => html`<li>${summonLine(s)}</li>`)}</ul>`}
     ${p.unsupported.length > 0 && html`<h4>无法实现的部分</h4><ul class="small warn">${p.unsupported.map((x) => html`<li>${x}</li>`)}</ul>`}
     <h4>平衡说明（AI）</h4>
     <ul class="small">${p.balance.map((x) => html`<li>${x}</li>`)}</ul>

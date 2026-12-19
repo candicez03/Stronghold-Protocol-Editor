@@ -4,9 +4,10 @@ import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { copyText, AiPlan, AiSettings, Discuss, fixRequest } from './ai.js';
+import { summonLine, copyText, AiPlan, AiSettings, Discuss, fixRequest } from './ai.js';
 import { parseText, mergeElite } from './core/rules/parse.js';
 import { ruleText, checkRule } from './core/rules/ir.js';
+import { newToken, mapTokens } from './core/rules/aiBlocks.js';
 
 const html = htm.bind(h);
 
@@ -39,13 +40,14 @@ function readBoth(normal, elite, ctx) {
 
 /**
  * @param {{ attach: string, seed?: { normal: string, elite?: string, adopt?: string }, ctx: any, check: any,
- *   aiInput: any, onAdd: (rules: any[]) => string|null, onClose: () => void, onText?: (text: string) => void,
+ *   aiInput: any, onAdd: (rules: any[], prepare: (rules: any[]) => Promise<any[]>) => Promise<string|null>, createSummon?: (init: any) => Promise<string>, onClose: () => void, onText?: (text: string) => void,
  *   plan?: { bondKey: string, onState: (state: any) => void, onAccepted: (state: any) => void } }} props
  *   ctx：用于解析和显示（names、bondByName…）；check：checkRule 所需的资料；aiInput：交给 AI 的名字清单；
- *   onAdd 返回 null 表示已放上，否则为无法放上的原因；onText：文字写完后保存到工程；
+ *   createSummon：建好 AI 新建的召唤物，返回 key；
+ *   onAdd 返回 null 表示已放上，否则为无法放上的原因（确定能放上后才调用 prepare）；onText：文字写完后保存到工程；
  *   plan：新盟约整段交给 AI 时得到完整方案（可以新建召唤物，附平衡说明），接受后替换当前效果
  */
-export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, onText, plan }) {
+export function FromText({ attach, seed, ctx, check, aiInput, onAdd, createSummon, onClose, onText, plan }) {
   const [normal, setNormal] = useState(seed?.normal ?? '');
   const [elite, setElite] = useState(seed?.elite ?? '');
   const [found, setFound] = useState(null); // { rows: [{ rule, from, on, problems, warnings }], rest, unsupported, notes }
@@ -71,7 +73,9 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
   const ready = settings && settings.baseUrl && settings.model;
   const hasElite = attach === 'trait' && (seed?.elite != null);
 
-  const judge = (rule) => checkRule(rule, check);
+  // 读出的效果可以引用 AI 新建、尚未加入工程的召唤物
+  const judge = (rule, made = []) => checkRule(rule, { ...check, tokens: new Set([...check.tokens, ...made.map((s) => newToken(s.ref))]) });
+  const names = { ...ctx.names, token: (k) => found?.summons?.find((s) => newToken(s.ref) === k)?.name ?? ctx.names.token(k) };
   const read = () => {
     setError(null);
     setBad(null);
@@ -116,14 +120,14 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
       return;
     }
     const rows = out.rules.filter((r) => r.rule).map((r) => {
-      const c = judge(r.rule);
+      const c = judge(r.rule, out.summons);
       const problems = [...new Set([...r.problems, ...c.problems])];
       return { rule: r.rule, from: 'ai', on: !problems.length, problems, warnings: c.warnings };
     });
     const broken = out.rules.filter((r) => !r.rule).flatMap((r) => r.problems);
     const done = new Set(out.rules.filter((r) => r.rule && r.line).map((r) => r.line - 1));
     const left = (base.rest ?? []).filter((_, i) => !done.has(i));
-    setFound({ ...base, rows: [...base.rows, ...rows], rest: left, unsupported: out.unsupported, notes: [...base.notes, ...out.problems, ...broken], whole: false });
+    setFound({ ...base, rows: [...base.rows, ...rows], rest: left, unsupported: out.unsupported, summons: out.summons, balance: out.balance, notes: [...base.notes, ...out.problems, ...broken], whole: false });
     setPkg(null);
     setReply('');
   };
@@ -151,7 +155,7 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
   });
   const checkPasted = () => run('check', async () => takeAi(await api.aiBlocksReply(input(), reply)));
   // 继续讨论：仍为这些行，带上之前的讨论
-  const followBase = () => ({ ...found, rows: found.rows.filter((r) => r.from !== 'ai'), rest: talk.sent, unsupported: [], notes: [] });
+  const followBase = () => ({ ...found, rows: found.rows.filter((r) => r.from !== 'ai'), rest: talk.sent, unsupported: [], summons: [], balance: [], notes: [] });
   const talkInput = (feedback, extra = {}) => ({ ...aiInput, attach, lines: talk.sent, thread: talk.thread, feedback, ...extra });
   const followed = (out) => {
     setBad(null);
@@ -160,10 +164,17 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
   const aiProblems = [...(talk?.problems ?? []), ...(found?.rows ?? []).filter((r) => r.from === 'ai').flatMap((r) => r.problems)];
 
   const picked = found?.rows.filter((r) => r.on) ?? [];
-  const add = () => {
-    const why = onAdd(picked.map((r) => r.rule));
-    if (why) setError(why);
+  // 先建好勾上的效果用到的新召唤物，再把效果放上画布
+  const usesNew = (rules, s) => JSON.stringify(rules).includes(JSON.stringify(newToken(s.ref)));
+  const makeSummons = async (rules) => {
+    const keys = new Map();
+    for (const { ref, ...init } of (found.summons ?? []).filter((s) => usesNew(rules, s))) keys.set(newToken(ref), await createSummon(init));
+    return mapTokens(rules, (t) => keys.get(t) ?? t);
   };
+  const add = () => run('add', async () => {
+    const why = await onAdd(picked.map((r) => r.rule), makeSummons);
+    if (why) setError(why);
+  });
   const toggle = (i) => setFound({ ...found, rows: found.rows.map((r, j) => (j === i ? { ...r, on: !r.on } : r)) });
   const waitText = elapsed < 20 ? '通常需要十几秒到一分钟' : elapsed < 90 ? 'AI 仍在处理，较慢时需要一两分钟' : '耗时比平时长，可以继续等待，或者关闭后改用“复制给 AI 的话”';
 
@@ -177,8 +188,8 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
       <button class="ghost small" onClick=${onClose} aria-label="关闭">关闭</button>
     </div>
     <p class="muted small">每行一条效果。按官方说明的写法可以直接“读成积木”，例如“${'<休整期结束时>使已激活的【炎】层数+4'}”；用自己的话写的可以整段交给 AI。${plan
-      ? 'AI 给出这个盟约的完整方案，可以新建召唤物，并附上平衡说明，接受后替换当前的效果。'
-      : '结果先列在下方，勾选的效果才会放上画布。'}</p>
+      ? 'AI 给出这个盟约的完整方案，接受后替换当前的效果。'
+      : '结果先列在下方，勾选的效果才会放上画布。'}AI 可以新建召唤物，并附上平衡说明。</p>
     ${hasElite
       ? html`<div class="bk-fromtext-two">
           <label>普通<textarea rows="4" value=${normal} onInput=${(e) => setNormal(e.currentTarget.value)}></textarea></label>
@@ -202,12 +213,14 @@ export function FromText({ attach, seed, ctx, check, aiInput, onAdd, onClose, on
           <label class="choice">
             <input type="checkbox" checked=${r.on} onChange=${() => toggle(i)} disabled=${r.problems.length > 0} />
             ${r.from === 'ai' && html`<span class="chip">AI</span>`}
-            <span>${ruleText(r.rule, ctx.names)}</span>
+            <span>${ruleText(r.rule, names)}</span>
           </label>
           ${r.problems.map((p) => html`<div class="bk-problem small">${p}</div>`)}
           ${r.warnings.map((p) => html`<div class="bk-warning small">${p}</div>`)}
         </li>`)}</ul>
         ${found.notes.map((n) => html`<p class="bk-warning small">${n}</p>`)}
+        ${found.summons?.length > 0 && html`<div class="small"><p>AI 新建的召唤物（放上用到它的效果时一并建好，之后在召唤物页面选择外观）：</p><ul>${found.summons.map((s) => html`<li>${summonLine(s)}</li>`)}</ul></div>`}
+        ${found.balance?.length > 0 && html`<div class="small"><p>平衡说明（AI）：</p><ul>${found.balance.map((x) => html`<li>${x}</li>`)}</ul></div>`}
         ${found.unsupported.length > 0 && html`<div class="small"><p>AI 认为以下效果无法实现（编辑器没有对应的积木）：</p><ul>${found.unsupported.map((l) => html`<li class="muted">${l}</li>`)}</ul></div>`}
         ${found.rest.length > 0 && html`<div class="bk-rest">
           <p class="small">${found.whole ? `整段交给 AI 的 ${found.rest.length} 行：` : `还有 ${found.rest.length} 行未识别：`}</p>

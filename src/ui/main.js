@@ -307,8 +307,8 @@ function EditorScreen({ state, setState }) {
     onChanged(out.state);
     go({ kind: 'bond', id: `new:${out.view.bond.key}`, focusKey: 'basic' });
   };
-  const createSummon = async () => {
-    const out = await api.newSummon();
+  const createSummon = async (init) => {
+    const out = await api.newSummon(init);
     onChanged(out.state);
     return out.view.summon.key;
   };

@@ -785,8 +785,9 @@ export function BlockEditor(props) {
     },
   };
   // 从说明读出的效果：换上不重复的 id，排在画布下方
-  const addRead = (list) => {
-    if (rules.length + list.length > RULE_LIMITS.rules) return `超出上限：一处最多 ${RULE_LIMITS.rules} 条效果，当前已有 ${rules.length} 条。请少勾选几条，或者先删除一些。`;
+  const addRead = async (found, prepare) => {
+    if (rules.length + found.length > RULE_LIMITS.rules) return `超出上限：一处最多 ${RULE_LIMITS.rules} 条效果，当前已有 ${rules.length} 条。请少勾选几条，或者先删除一些。`;
+    const list = await prepare(found);
     let next = rules;
     for (const r of list) {
       const { at, official, ...rest } = r;
@@ -812,7 +813,7 @@ export function BlockEditor(props) {
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
       </div>
       ${textOpen && html`<${FromText} key=${props.seed?.key ?? 'plain'} attach=${attach} seed=${props.seed} ctx=${parseCtx} check=${checkCtx}
-        aiInput=${aiInput} onAdd=${addRead} onClose=${() => setTextOpen(false)} onText=${props.seed?.onText} plan=${aiPlan} />`}
+        aiInput=${aiInput} onAdd=${addRead} createSummon=${props.createSummon} onClose=${() => setTextOpen(false)} onText=${props.seed?.onText} plan=${aiPlan} />`}
       <div class="bk-canvas" ref=${canvasRef} style=${`height:${height}px`}
         onDragOver=${(ev) => { if (drag) ev.preventDefault(); }} onDrop=${dropCanvas}
         onPointerDown=${(ev) => { if (ev.target === ev.currentTarget) setSelected(null); }}>

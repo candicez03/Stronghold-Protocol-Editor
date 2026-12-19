@@ -325,20 +325,54 @@ input.short {
   color: var(--muted);
 }
 
-.return-bar {
+/* 主区域顶部：当前步骤和“返回…”，滚动时保持可见 */
+.start-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin: 12px 0 20px;
+}
+.start-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px 14px;
+  text-align: left;
+  color: var(--text);
+}
+.detail-bars {
   position: sticky;
   top: -20px;
-  z-index: 2;
+  z-index: 3;
+  margin: -20px -28px 16px;
+}
+.detail-bars:empty {
+  display: none;
+}
+.return-bar {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: -20px -28px 16px;
   padding: 8px 28px;
   background: var(--accent-soft);
   border-bottom: 1px solid var(--accent);
 }
-.return-bar span {
+.return-bar > span,
+.step-bar .step-text {
   flex: 1;
+  min-width: 0;
+}
+.step-bar .step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.step-bar button {
+  flex: none;
+}
+[data-section] {
+  scroll-margin-top: 84px;
 }
 
 .record > header {
@@ -1652,12 +1686,6 @@ body.bk-dragging .bk-gap { height: 10px; }
 .plan-wizard textarea {
   width: 100%;
 }
-.plan-add {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
 .plan-items {
   margin: 0;
   padding-left: 20px;
@@ -1679,25 +1707,20 @@ body.bk-dragging .bk-gap { height: 10px; }
   align-items: center;
   gap: 8px;
 }
-.plan-fields {
-  margin: 8px 0 2px;
-  display: grid;
-  grid-template-columns: 2fr 1fr;
-  gap: 8px 16px;
-  align-items: start;
+.plan-items .field {
+  margin: 6px 0 0;
 }
-/* 前两格（名字、档位这类）并排，其余占满一行 */
-.plan-fields > :nth-child(n + 3) {
-  grid-column: 1 / -1;
+.plan-items .chips,
+.plan-items p {
+  margin: 4px 0 0;
 }
-.plan-fields .field {
-  margin: 0;
+.plan-preview h3 {
+  margin: 0 0 8px;
 }
-.plan-fields .chips {
-  margin: 0;
-}
-.plan-fields > button.link {
-  justify-self: start;
+.plan-intent {
+  white-space: pre-wrap;
+  margin: 6px 0 0;
+  color: var(--muted);
 }
 .plan-ops {
   align-items: center;

@@ -1,7 +1,8 @@
-// 新建向导：作者先用自己的话描述想做什么，编辑器拆分为一份计划（可以修改、可以取消勾选），
-// 点击“开始”后建好盟约、召唤物等草稿，并生成待办清单，引导作者逐项细调。
+// 新建向导：作者用自己的话描述想做什么，编辑器边写边拆分为一份计划（可以去掉不要的项目和干员、换边），
+// 点击“开始”后建好盟约、召唤物等草稿，并生成待办清单，引导作者逐项细调。名字、档位、效果等在各自的页面中修改，向导不重复提供。
 //
 //   计划项（draft）  { id, kind, on, ...字段 }    只存在于向导中，开始后转为草稿和待办
+//   更正（fixes）    { off, gone, side }          作者对计划的更正；描述每次改动都重新识别，更正按名字保留
 //   待办（todo）     { id, kind, ref, title, detail, target, done }   保存在工程的 plan.todos 中
 //
 // 识别只依靠规则（盟约名、势力名、干员名、“N人：”这类写法和几个关键词），识别不准的地方由作者在预览中修改。
@@ -10,18 +11,6 @@ import { FACTIONS } from './bonds.js';
 
 export const PLAN_LIMITS = Object.freeze({ text: 4000, items: 24, todos: 64 });
 
-/** 向导中可以直接勾选的常见目标（未填写描述时也可使用）。 */
-export const PLAN_GOALS = Object.freeze([
-  { id: 'newBond', label: '新建盟约' },
-  { id: 'addon', label: '修改官方盟约的效果' },
-  { id: 'join', label: '把干员加入官方盟约' },
-  { id: 'traits', label: '编辑干员特质' },
-  { id: 'summon', label: '新建召唤物' },
-  { id: 'roster', label: '调整商店和自选' },
-  { id: 'numbers', label: '修改官方数值' },
-  { id: 'band', label: '给官方策略加效果' },
-]);
-
 const KINDS = new Set(['newBond', 'addon', 'join', 'traits', 'summon', 'roster', 'numbers', 'band']);
 const TRAIT_WORDS = /特质|获得时|休整期|售出时|部署时|上场时/;
 const SUMMON_VERBS = '(?:放|召唤|出现|部署|摆|生成|造)';
@@ -29,21 +18,30 @@ const SUMMON_TAIL = '(?:机|炮|塔|台|兽|偶|装置|无人机|机器人|傀�
 const COUNT = '(?:一|两|二|三|四|五|几|\\d+)?(?:台|个|架|只|座|名|具|辆)?';
 
 /**
- * 计划中可识别的名字：该版本的官方盟约、策略、商店和自选干员。
+ * 计划中可识别的名字：该版本的官方盟约、策略、商店和自选干员，以及其他一期才有的干员（others）。
  * @typedef {{ bonds: { id: string, name: string, thresholds: number[] }[], bands: { id: string, name: string }[],
- *   shop: { charId: string, name: string, faction: string | null }[], diy: { charId: string, name: string, factions: string[] }[] }} PlanCtx
+ *   shop: { charId: string, name: string, faction: string | null }[], diy: { charId: string, name: string, factions: string[] }[],
+ *   others?: { charId: string, name: string, faction: string | null, canShop: boolean, canDiy: boolean }[] }} PlanCtx
  */
 
 const clean = (s) => String(s ?? '').replace(/「/g, '“').replace(/」/g, '”').replace(/\r/g, '');
 
+/**
+ * 按“N人：”拆开描述：每段的 head 为档位之前的文字（没有档位时为整段），tier 为该档的效果。
+ * @returns {{ head: string, tier: { n: number, text: string } | null }[]}
+ */
+function segments(text) {
+  return clean(text).split(/[\n；;]+/).map((raw) => {
+    const seg = raw.trim();
+    const m = /(\d{1,3})\s*(?:人|名)(?:档|时)?\s*[：:]\s*(.+)$/.exec(seg);
+    const n = m ? Number(m[1]) : 0;
+    return m && n >= 1 && n <= 100 ? { head: seg.slice(0, m.index), tier: { n, text: m[2].trim() } } : { head: seg, tier: null };
+  });
+}
+
 /** “3人：…”“6 人时：…” → [{ n, text }]。 */
 export function tierLines(text) {
-  const out = [];
-  for (const seg of clean(text).split(/[\n；;]+/)) {
-    const m = /(\d{1,3})\s*(?:人|名)(?:档|时)?\s*[：:]\s*(.+)$/.exec(seg.trim());
-    if (m && Number(m[1]) >= 1 && Number(m[1]) <= 100) out.push({ n: Number(m[1]), text: m[2].trim() });
-  }
-  return out;
+  return segments(text).flatMap((x) => (x.tier ? [x.tier] : []));
 }
 
 /** 盟约名前面的动词、量词和“叫做”这类词：“改拉特兰盟约”“新建一个冰雪盟约”“名字叫冰雪盟约”。 */
@@ -85,11 +83,28 @@ function summonNamesIn(text) {
   return names;
 }
 
+/** 描述中提到的名字，长的优先：写了“新约能天使”时不再算提到“能天使”。 */
+function namesIn(text, names) {
+  const out = [];
+  let rest = text;
+  for (const n of [...new Set(names)].filter((x) => x && x.length >= 2).sort((a, b) => b.length - a.length)) {
+    if (!rest.includes(n)) continue;
+    out.push(n);
+    rest = rest.split(n).join('\n');
+  }
+  return out;
+}
+
+/** 是否写明把这名干员放进自选：“隐现放进自选”“自选加上隐现”。 */
+function nearDiy(text, name) {
+  return text.split(/[\n。；;，,]/).some((s) => s.includes(name) && s.includes('自选'));
+}
+
 let seq = 0;
 const itemId = () => `i${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 /**
- * 一条空的计划项（供向导中的“添加一项”使用）。
+ * 一条空的计划项。
  * @param {string} kind @param {PlanCtx} ctx
  */
 export function blankItem(kind, ctx) {
@@ -99,22 +114,24 @@ export function blankItem(kind, ctx) {
   if (kind === 'traits') return { id, kind, on: true, bondRef: null, operators: [] };
   if (kind === 'summon') return { id, kind, on: true, name: '新召唤物' };
   if (kind === 'band') return { id, kind, on: true, band: ctx.bands[0]?.id ?? '' };
+  if (kind === 'roster') return { id, kind, on: true, operators: [] };
   return { id, kind, on: true };
 }
 
 /**
- * 作者的描述（和勾选的常见目标）→ 计划。
+ * 作者的描述（和指定的常见目标）→ 计划。
+ * switches：提到的其他一期的干员，开始时加入这一期的商店或自选。
  * @param {string} text @param {string[]} goals @param {PlanCtx} ctx
- * @returns {{ items: any[], notes: string[] }}
+ * @returns {{ items: any[], notes: string[], switches: Record<string, 'shop'|'diy'> }}
  */
 export function draftPlan(text, goals, ctx) {
   const t = clean(text).slice(0, PLAN_LIMITS.text);
   const wanted = new Set((goals ?? []).filter((g) => KINDS.has(g)));
   const items = [];
   const notes = [];
-  const tiers = tierLines(t);
-  const intent = tiers.map((x) => `${x.n}人：${x.text}`).join('\n');
-  const thresholds = [...new Set(tiers.map((x) => x.n))].sort((a, b) => a - b);
+  const parts = segments(t);
+  /** 各档效果以外的文字：效果中提到的盟约（“使炎盟约层数+4”）不是要做的盟约 */
+  const outside = parts.map((x) => x.head).join('\n');
   // 官方盟约名本身可能以“盟约”结尾（描述中的“测试盟约”只截取到“测试”），两种写法都识别
   const officialByName = new Map(ctx.bonds.flatMap((b) => [[b.name, b], [b.name.replace(/盟约$/, ''), b]]).filter(([n]) => n.length >= 2));
   const factionByName = new Map(Object.entries(FACTIONS).map(([id, name]) => [name, id]));
@@ -124,37 +141,59 @@ export function draftPlan(text, goals, ctx) {
     const k = known.find((x) => x.length >= 2 && n.endsWith(x)) ?? n;
     return officialByName.get(k)?.name ?? k;
   };
-  const bondNames = [...new Set(bondNamesIn(t).map(canonical))];
+  const bondNames = [...new Set(bondNamesIn(outside).map(canonical))];
+  // 各档效果归前面最近提到的盟约；前面没有提到盟约时归第一个
+  /** @type {Map<string | null, { n: number, text: string }[]>} */
+  const tiersOf = new Map();
+  let current = null;
+  for (const { head, tier } of parts) {
+    const named = bondNamesIn(head).map(canonical);
+    if (named.length) current = named[0];
+    if (tier) tiersOf.set(current, [...(tiersOf.get(current) ?? []), tier]);
+  }
+  const hasTiers = tiersOf.size > 0;
+  /** 取出一个盟约的各档效果：{ thresholds, intent } */
+  const takeTiers = (name, first) => {
+    const list = [...(first ? tiersOf.get(null) ?? [] : []), ...(tiersOf.get(name) ?? [])];
+    return { thresholds: [...new Set(list.map((x) => x.n))].sort((a, b) => a - b), intent: list.map((x) => `${x.n}人：${x.text}`).join('\n') };
+  };
   // 只写了“拉特兰”、没有写“盟约”时，检查是否为官方盟约或势力
   if (!bondNames.length) {
-    for (const b of ctx.bonds) if (b.name.length >= 2 && t.includes(b.name)) bondNames.push(b.name);
-    if (!bondNames.length && (wanted.has('newBond') || tiers.length)) for (const [name] of factionByName) if (t.includes(name)) bondNames.push(name);
+    for (const b of ctx.bonds) if (b.name.length >= 2 && outside.includes(b.name)) bondNames.push(b.name);
+    if (!bondNames.length && (wanted.has('newBond') || hasTiers)) for (const [name] of factionByName) if (outside.includes(name)) bondNames.push(name);
   }
   // 干员名：两个字以上，且不与盟约名、势力名重复
-  const opNames = new Set([...ctx.shop.map((o) => o.name), ...ctx.diy.map((o) => o.name)]);
-  const mentioned = [...opNames].filter((n) => n && n.length >= 2 && t.includes(n) && !bondNames.includes(n) && !factionByName.has(n));
-  const shopIds = (names) => ctx.shop.filter((o) => names.includes(o.name)).map((o) => o.charId);
-  const diyIds = (names, skip) => ctx.diy.filter((o) => names.includes(o.name) && !skip.includes(o.charId)).map((o) => o.charId);
+  const others = ctx.others ?? [];
+  const mentioned = namesIn(t, [...ctx.shop, ...ctx.diy, ...others].map((o) => o.name)).filter((n) => !bondNames.includes(n) && !factionByName.has(n));
+  // 其他一期才有的干员：加入这一期的商店；写明“放进自选”或只能自选时加入自选
+  const switches = {};
+  for (const o of others.filter((x) => mentioned.includes(x.name))) {
+    const toDiy = o.canDiy && (!o.canShop || nearDiy(t, o.name));
+    if (toDiy || o.canShop) switches[o.charId] = toDiy ? 'diy' : 'shop';
+  }
+  const { shop, diy } = planPools(ctx.shop, ctx.diy, switches, others);
+  const shopIds = (names) => shop.filter((o) => names.includes(o.name)).map((o) => o.charId);
+  const diyIds = (names, skip) => diy.filter((o) => names.includes(o.name) && !skip.includes(o.charId)).map((o) => o.charId);
   const modify = /修改|改一下|改改|调整|重做|换成|加强|削弱|改/.test(t);
 
   const bondItems = [];
-  // 各档效果只交给第一个盟约（同时提到多个盟约时，由作者在预览中调整）
-  const takeIntent = () => (bondItems.length ? '' : intent);
   for (const name of bondNames.slice(0, 3)) {
+    const { thresholds, intent } = takeTiers(name, !bondItems.length);
     const official = officialByName.get(name);
     if (official && (modify || !/新建|新增|新的|另建|另做/.test(t))) {
-      const item = { id: itemId(), kind: 'addon', on: true, bond: official.id, intent: thresholds.length ? takeIntent() : '', canNew: true };
+      const item = { id: itemId(), kind: 'addon', on: true, bond: official.id, intent };
       items.push(item);
       bondItems.push({ item, official });
+      notes.push(`“${official.name}”是这一期的官方盟约，将修改它的效果。需要另建一个时，写“新建${name.replace(/盟约$/, '')}盟约”。`);
       if (mentioned.length) {
         items.push({ id: itemId(), kind: 'join', on: true, bond: official.id, members: shopIds(mentioned), diyMembers: diyIds(mentioned, shopIds(mentioned)) });
       }
       continue;
     }
     const faction = factionByName.get(name) ?? null;
-    const fromFaction = faction ? ctx.shop.filter((o) => o.faction === faction).map((o) => o.charId) : [];
+    const fromFaction = faction ? shop.filter((o) => o.faction === faction).map((o) => o.charId) : [];
     const members = [...new Set([...fromFaction, ...shopIds(mentioned)])];
-    const diyFromFaction = faction ? ctx.diy.filter((o) => o.factions.includes(faction)).map((o) => o.charId) : [];
+    const diyFromFaction = faction ? diy.filter((o) => o.factions.includes(faction)).map((o) => o.charId) : [];
     const diyMembers = [...new Set([...diyFromFaction, ...diyIds(mentioned, [])])].filter((c) => !members.includes(c));
     const item = {
       id: itemId(),
@@ -165,20 +204,21 @@ export function draftPlan(text, goals, ctx) {
       faction,
       members,
       diyMembers,
-      intent: takeIntent(),
+      intent,
     };
     items.push(item);
     bondItems.push({ item });
-    if (official) notes.push(`这一期已有官方盟约“${name}”。描述里写了“新建”，所以计划新建一个盟约；也可以在下面改为修改官方盟约。`);
+    if (official) notes.push(`这一期已有官方盟约“${name}”。描述里写了“新建”，所以新建一个盟约。需要修改官方盟约时，写“修改${name}”。`);
   }
+  const loose = takeTiers(null, false);
   if (!bondItems.length && wanted.has('newBond')) {
-    const item = { ...blankItem('newBond', ctx), thresholds: thresholds.length ? thresholds : [3, 6], intent, members: shopIds(mentioned), diyMembers: diyIds(mentioned, shopIds(mentioned)) };
+    const item = { ...blankItem('newBond', ctx), thresholds: loose.thresholds.length ? loose.thresholds : [3, 6], intent: loose.intent, members: shopIds(mentioned), diyMembers: diyIds(mentioned, shopIds(mentioned)) };
     items.push(item);
     bondItems.push({ item });
   }
-  if (!bondItems.length && tiers.length) {
+  if (!bondItems.length && hasTiers) {
     notes.push('描述里有各档的效果，但没有看出是哪个盟约，已按新盟约计划。');
-    const item = { ...blankItem('newBond', ctx), thresholds, intent };
+    const item = { ...blankItem('newBond', ctx), ...loose, members: shopIds(mentioned), diyMembers: diyIds(mentioned, shopIds(mentioned)) };
     items.push(item);
     bondItems.push({ item });
   }
@@ -197,15 +237,17 @@ export function draftPlan(text, goals, ctx) {
       operators: [...shopIds(mentioned), ...diyIds(mentioned, shopIds(mentioned))],
     });
   }
-  if (/商店|自选|卡池/.test(t) || wanted.has('roster')) items.push(blankItem('roster', ctx));
+  // 没有用在盟约或特质中的其他一期干员：只加入商店或自选
+  const used = planOperators(items);
+  const spare = Object.keys(switches).filter((c) => !used.has(c));
+  if (/商店|自选|卡池/.test(t) || wanted.has('roster') || spare.length) items.push({ ...blankItem('roster', ctx), operators: spare });
   const bandHits = ctx.bands.filter((b) => b.name.length >= 2 && t.includes(b.name));
   for (const b of bandHits) items.push({ id: itemId(), kind: 'band', on: true, band: b.id });
   if (!bandHits.length && (/策略/.test(t) || wanted.has('band'))) items.push(blankItem('band', ctx));
-  const outside = clean(text).split('\n').filter((l) => !/\d{1,3}\s*(?:人|名)(?:档|时)?\s*[：:]/.test(l)).join('\n');
   if (/数值|削弱|加强|平衡/.test(outside) || wanted.has('numbers')) items.push(blankItem('numbers', ctx));
 
-  if (!items.length && t.trim()) notes.push('没有从描述中看出具体要做什么，请在下方手动添加。');
-  return { items: items.slice(0, PLAN_LIMITS.items), notes };
+  if (!items.length && t.trim()) notes.push('没有从描述中看出具体要做什么，可以写得更具体，或者跳过向导直接开始编辑。');
+  return { items: items.slice(0, PLAN_LIMITS.items), notes, switches };
 }
 
 /** 把计划项整理为规整的形式（向导中修改过的字段都经过此处）。 */
@@ -229,6 +271,8 @@ export function normalizeItem(x) {
     out.bond = str(x.bond, 80);
     out.members = ids(x.members);
     out.diyMembers = ids(x.diyMembers);
+  } else if (x.kind === 'roster') {
+    out.operators = ids(x.operators);
   } else if (x.kind === 'traits') {
     out.bondRef = x.bondRef ? str(x.bondRef, 80) : null;
     out.operators = ids(x.operators);
@@ -277,16 +321,6 @@ export function planPools(shop, diy, switches, others = []) {
 }
 
 /**
- * 其他一期才有的干员不再出现在任何计划项的名单中时，去掉它的加入记录（否则开始时仍会加入这一期的商店或自选）。
- * @param {{ items: any[], switches?: Record<string, 'shop'|'diy'> }} draft @param {Set<string>} otherIds
- * @returns {Record<string, 'shop'|'diy'>}
- */
-export function pruneOthers(draft, otherIds) {
-  const used = new Set(draft.items.flatMap((x) => [...(x.members ?? []), ...(x.diyMembers ?? []), ...(x.operators ?? [])]));
-  return Object.fromEntries(Object.entries(draft.switches ?? {}).filter(([c]) => !otherIds.has(c) || used.has(c)));
-}
-
-/**
  * 一名干员换到另一边：记入 switches（换回原来的一边时删除记录），各计划项名单中的这名干员同步移到另一行。
  * @param {{ items: any[], switches?: Record<string, 'shop'|'diy'> }} draft
  * @param {string} charId @param {'shop'|'diy'} to @param {'shop'|'diy'} home 这名干员在工程中当前的一边
@@ -306,6 +340,37 @@ export function moveInItems(items, charId, to) {
     if (!x || !Array.isArray(x[from]) || !x[from].includes(charId)) return x;
     return { ...x, [from]: x[from].filter((c) => c !== charId), [into]: [...new Set([...(Array.isArray(x[into]) ? x[into] : []), charId])] };
   });
+}
+
+/** 各计划项名单中的干员；取消的项不计。 */
+export const planOperators = (items) => new Set(items.filter((x) => x.on !== false).flatMap((x) => [...(x.members ?? []), ...(x.diyMembers ?? []), ...(x.operators ?? [])]));
+
+/** 计划项的标识：描述改动后重新识别时，同一项的标识不变。 */
+export const itemKey = (x) => `${x.kind}:${x.name ?? x.bond ?? x.band ?? ''}`;
+
+/** 没有更正。 */
+export const NO_FIXES = Object.freeze({ off: {}, gone: {}, side: {} });
+
+/**
+ * 把作者的更正用在识别出的计划上。
+ * @param {{ items: any[], notes: string[], switches: Record<string, 'shop'|'diy'> }} draft
+ * @param {{ off: Record<string, boolean>, gone: Record<string, boolean>, side: Record<string, 'shop'|'diy'> }} fixes
+ *   off：不做的项（itemKey）；gone：从一项的名单中去掉的干员（`${itemKey} ${charId}`）；side：换到的一边
+ * @param {(charId: string) => 'shop' | 'diy' | null} home 干员在工程中当前的一边；其他一期才有的干员为 null
+ */
+export function adjustPlan(draft, fixes, home) {
+  const items = draft.items.map((x) => {
+    const key = itemKey(x);
+    const keep = (list) => list.filter((c) => !fixes.gone[`${key} ${c}`]);
+    const out = { ...x, on: !fixes.off[key] };
+    for (const f of ['members', 'diyMembers', 'operators']) if (Array.isArray(x[f])) out[f] = keep(x[f]);
+    return out;
+  });
+  let next = { items, switches: draft.switches ?? {} };
+  for (const [c, to] of Object.entries(fixes.side)) next = switchInPlan(next, c, to, home(c));
+  // 不再用到的干员不换边，也不加入商店或自选
+  const used = planOperators(next.items);
+  return { ...draft, items: next.items, switches: Object.fromEntries(Object.entries(next.switches).filter(([c]) => used.has(c))) };
 }
 
 /** 一条待办。 */
@@ -355,7 +420,7 @@ export function applyPlan(project, rawItems, ctx, ops) {
         'bond.members',
         key,
         `检查“${x.name}”的成员`,
-        `${factionName ? `已按势力“${factionName}”加入 ${who} 名干员。` : who ? `已加入 ${who} 名干员。` : '还没有成员，请搜索并添加干员。'}人数达不到最高档时，可以在“干员 → 商店和自选…”中加入其他期的干员。`,
+        `${factionName ? `已按势力“${factionName}”加入 ${who} 名干员。` : who ? `已加入 ${who} 名干员。` : '还没有成员，请搜索并添加干员。'}人数达不到最高档时，可以在成员中搜索并添加其他一期的干员。`,
         target('members'),
       ),
       todo(
@@ -397,7 +462,8 @@ export function applyPlan(project, rawItems, ctx, ops) {
       operators: x.operators,
     });
   }
-  if (items.some((i) => i.kind === 'roster')) todos.push(todo('roster', '', '调整商店和自选', '可以撤下商店中的干员、加入其他期的干员，以及选择自选编队可用的干员。', { kind: 'operator', id: 'roster' }));
+  const roster = items.find((i) => i.kind === 'roster');
+  if (roster) todos.push(todo('roster', '', '调整商店和自选', `${roster.operators.length ? `已加入${roster.operators.map(opName).join('、')}。` : ''}可以撤下商店中的干员、加入其他期的干员，以及选择自选编队可用的干员。`, { kind: 'operator', id: 'roster' }));
   for (const x of items.filter((i) => i.kind === 'band')) {
     if (!ctx.bands.some((b) => b.id === x.band)) continue;
     todos.push(todo('band', x.band, `给策略“${bandName(x.band)}”加效果`, '用积木拼出选择这个策略时额外生效的效果。', { kind: 'band', id: x.band, focusKey: 'band-rules' }));

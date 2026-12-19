@@ -5,6 +5,7 @@ import { useEffect, useState } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
 import { planPools, adjustPlan, itemKey, NO_FIXES } from './core/plan.js';
+import { SIDE_LABEL, SIDE_BLOCK } from './core/roster.js';
 
 const html = htm.bind(h);
 
@@ -126,9 +127,9 @@ function PlanItem({ x, view, switches, home, fixes, setFixes }) {
   const chip = (side, c) => {
     const o = pools[side].find((y) => y.charId === c);
     const to = side === 'shop' ? 'diy' : 'shop';
-    const label = to === 'diy' ? '自选' : '商店';
+    const label = SIDE_LABEL[to];
     const can = home(c) === to || (to === 'diy' ? o?.canDiy : o?.canShop);
-    const why = can ? null : `所有一期都没有这名干员的${to === 'diy' ? '完整资料' : '商店棋子和自选资料'}，无法放入${label}。`;
+    const why = can ? null : `${SIDE_BLOCK[to]}。`;
     const name = o?.name ?? c;
     return html`<span class="chip">${name}${other(c) && html`<span class="muted small" title="点击“开始”后加入这一期"> ${other(c).from}</span>`}
       <button class="ghost tiny" disabled=${!can} title=${why ?? `换成${label}干员（开始后整个工程同步更换）`} aria-label=${`把${name}换成${label}干员`} onClick=${() => move(c, to)}>${to === 'diy' ? '↓ 自选' : '↑ 商店'}</button>

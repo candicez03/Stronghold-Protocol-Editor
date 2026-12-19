@@ -26,6 +26,13 @@
 
 /** @typedef {{ shop: Record<string, boolean>, diy: Record<string, boolean>, tier: Record<string, number> }} Roster */
 
+/** 商店和自选两边的名称，以及无法放入这一边的原因。 */
+export const SIDE_LABEL = Object.freeze({ shop: '商店', diy: '自选' });
+export const SIDE_BLOCK = Object.freeze({
+  shop: '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店',
+  diy: '所有一期都没有这名干员的完整资料，无法放入自选',
+});
+
 export const MAX_TIER = 6;
 const okKey = (k) => /^[A-Za-z0-9_-]{1,64}$/.test(k);
 const okTier = (v) => Number.isInteger(v) && v >= 1 && v <= MAX_TIER;

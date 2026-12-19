@@ -9,7 +9,7 @@ import { openInstall, InstallError } from './install.js';
 import { Catalog } from './catalog.js';
 import { ProjectStore } from './projects.js';
 import { buildPlugin, writePlugin, ExportError, traitContext, projectTables, shopSource, unitSource } from './exporter.js';
-import { setRoster, normalizeRoster, isShopRecord, rosterUsed, moveMemberSide } from '../core/roster.js';
+import { setRoster, normalizeRoster, isShopRecord, rosterUsed, moveMemberSide, SIDE_BLOCK } from '../core/roster.js';
 import { validatePlugin } from './validate.js';
 import { boundsFor } from './bounds.js';
 import { GameServer } from './gameServer.js';
@@ -27,10 +27,10 @@ import { draftPlan, applyPlan, todoStatus, PLAN_LIMITS, normalizeSwitches, moveI
 import { normalizeBandAddon, setBandAddon, checkBandAddon, bandRuleLines, editedBand } from '../core/bands.js';
 import { blocksDoc, blocksTask, checkBlocksReply, BLOCK_AI_LIMITS } from '../core/rules/aiBlocks.js';
 import { poolList } from '../core/rules/pools.js';
-import { KINDS, KIND_ORDER, KIND_OF_TABLE } from '../core/kinds.js';
+import { KINDS, SIDEBAR_KINDS, KIND_OF_TABLE } from '../core/kinds.js';
 import { setNumber, setText, removeChange, changesOf, changeKey, toPatchOps, PLUGIN_ID_RE, DEFAULT_LICENSE, HOMEPAGE_RE, pluginMeta, parseAuthors, changeCount } from '../core/project.js';
 import { pathKey, getAt } from '../core/fields.js';
-import { literalMentions, renderTemplate, stripRich } from '../core/desc.js';
+import { literalMentions, stripRich } from '../core/desc.js';
 import { friendlyNumber } from '../core/labels.js';
 import {
   addBond, updateBond, removeBond, checkBond, describeBond, bondRecordId, pngProblem, FACTIONS, COUNT_MODES, DIY_SLOTS,
@@ -286,7 +286,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     if (detail.bond) {
       view.bond = {
         ...detail.bond,
-        template: detail.bond.template ? renderTemplate(patched.effectDesc ?? detail.bond.template, patched, 0) : null,
       };
     }
     return view;
@@ -420,7 +419,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   function planView(project) {
     const ctx = planCtx(project);
     const o = bondOptions(project);
-    const reach = rosterReach(project);
     return {
       stage: project.plan?.stage ?? null,
       text: project.plan?.text ?? '',
@@ -429,9 +427,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 预览中显示名字、供挑选
       bonds: ctx.bonds,
       bands: ctx.bands,
-      // canDiy / canShop：能否换到另一边，与换边接口的检查一致
-      shop: o.shop.map((x) => ({ charId: x.charId, name: x.name, tier: x.tier, faction: x.faction, canDiy: reach.canDiy(x.charId) })),
-      diy: o.diy.map((x) => ({ charId: x.charId, name: x.name, factions: x.factions, canShop: reach.canShop(x.charId) })),
+      shop: o.shop,
+      diy: o.diy,
       others: ctx.others,
     };
   }
@@ -448,12 +445,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /** 新建盟约时的可选项：商店干员、自选干员、势力、装备、官方图标；积木“从说明文字读”使用的原版随机池。 */
   function bondOptions(project) {
     const { chess, diy, units, items, pool } = bondTables(project);
-    const sourceOf = shopSource(install, project.gameVersion);
-    const officialShop = new Set(Object.values(install.table(project.gameVersion, 'chess')).filter(isShopRecord).map((r) => r.charId));
+    const reach = rosterReach(project);
     const shop = new Map();
     for (const r of Object.values(chess)) {
       if (!isShopRecord(r)) continue;
-      if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [], canDiy: !!(diy[r.charId] && units[r.charId]) });
+      if (!shop.has(r.charId)) shop.set(r.charId, { charId: r.charId, name: r.name, tier: r.tier, rarity: r.rarity, faction: r.nationId ?? null, bonds: r.bonds ?? [], canDiy: reach.canDiy(r.charId) });
     }
     const diyList = Object.entries(diy).map(([charId, o]) => ({
       charId,
@@ -463,8 +459,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       // 在自选池中（玩家可选）。工程的“商店和自选”可以修改
       obtainable: pool.has(charId),
       hasTraitData: !!units[charId],
-      // 能否拖到商店一行：该版本的商店中有（被撤下也算），或者其他版本的商店中有
-      canShop: shop.has(charId) || officialShop.has(charId) || !!sourceOf(charId),
+      // canShop / canDiy：能否换到另一边，与换边接口的检查一致
+      canShop: reach.canShop(charId),
     }));
     const factions = new Map();
     const touch = (id) => {
@@ -509,6 +505,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       generatedDesc: describeBond(b, itemName, summonName),
       summons: summonChoices(project),
       places: Object.entries(SUMMON_PLACES).map(([id, x]) => ({ id, label: x.label })),
+      // 改过特质的干员（在成员名单中标出）
+      traits: (project.traits ?? []).map((x) => x.charId),
       ...check,
     };
   }
@@ -742,8 +740,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
   /** 一名干员能否换到另一边（商店 ⇄ 自选）：可以时为 null，不可以时为原因。与 /api/roster/switch 的检查一致。 */
   function switchBlock(project, op) {
     const reach = rosterReach(project);
-    if (op.diy) return reach.canShop(op.charId) ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
-    return reach.canDiy(op.charId) ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
+    const to = op.diy ? 'shop' : 'diy';
+    return (to === 'shop' ? reach.canShop(op.charId) : reach.canDiy(op.charId)) ? null : SIDE_BLOCK[to];
   }
 
   /**
@@ -786,23 +784,28 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     const traits = new Map((project.traits ?? []).map((t) => [t.charId, t]));
     // 有自选资料的干员也可能在商店中（例如被加入商店）：只列一次，按商店干员计
     const ids = [...new Set([...Object.values(ctx.chess).filter((r) => !r.isDiy && r.charId).map((r) => r.charId), ...Object.keys(ctx.diy)])];
+    const edits = new Map();
+    for (const c of project.changes) if (c.file === 'garrisons') edits.set(c.id, (edits.get(c.id) ?? 0) + 1);
     const rows = ids.map((c) => {
       const op = operatorOf(c, ctx);
       const bonds = operatorBonds(project, ctx, op).map((b) => b.name);
       const t = traits.get(c);
+      const official = op.diy ? [] : [...new Set(op.pieces.flatMap((r) => r.garrisonIds ?? []))];
       return {
         id: c,
         name: op.name,
         sub: `${op.diy ? '自选' : `商店 · ${op.tier}阶`}${bonds.length ? ` · ${bonds.join('、')}` : ''}`,
-        changes: t ? Math.max(1, (t.rules ?? t.effects).length) : 0,
+        changes: (t ? Math.max(1, (t.rules ?? t.effects).length) : 0) + official.reduce((n, g) => n + (edits.get(g) ?? 0), 0),
+        // 官方特质的说明：可以按“获得时”“资金”这类文字搜索干员
+        traits: official.map((g) => stripRich(String(ctx.garrisons[g]?.desc ?? ''))).join(' '),
         order: op.diy ? 99 : op.tier ?? 0,
       };
     });
     const needle = String(q ?? '').trim().toLowerCase();
     return rows
-      .filter((r) => !needle || `${r.name} ${r.id} ${r.sub}`.toLowerCase().includes(needle))
+      .filter((r) => !needle || `${r.name} ${r.id} ${r.sub} ${r.traits}`.toLowerCase().includes(needle))
       .sort((a, b) => a.order - b.order || String(a.name).localeCompare(String(b.name), 'zh'))
-      .map(({ order: _order, ...r }) => r);
+      .map(({ order: _order, traits: _traits, ...r }) => r);
   }
 
   /** 干员在商店中的设置：阶级（官方的和改过的）、该版本有哪些阶级、相关的问题和提示。 */
@@ -822,6 +825,13 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     };
   }
 
+  /** 一条官方特质，带上工程中对它的数值和文字的修改。 */
+  function editedGarrison(project, id, ctx) {
+    return project.changes.some((c) => c.file === 'garrisons' && c.id === id) && install.table(project.gameVersion, 'garrisons')[id]
+      ? patchedRecord(project, 'garrisons', id)
+      : ctx.garrisons[id];
+  }
+
   function operatorView(project, charId) {
     const ctx = traitCtx(project);
     const op = operatorOf(charId, ctx);
@@ -836,9 +846,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       : [false, true].map((golden) => {
           const ids = formOf(golden)?.garrisonIds ?? [];
           const parts = triggeredParts(ids, ctx.garrisons);
+          const text = (g) => stripRich(ctx.garrisons[g] ? officialTraitText(editedGarrison(project, g, ctx)) : g);
           return {
+            ids,
             which: golden ? 'elite' : 'normal',
-            lines: ids.map((g) => stripRich(ctx.garrisons[g] ? officialTraitText(ctx.garrisons[g]) : g)),
+            lines: ids.map(text),
             parts: ids.flatMap((g, i) => (parts.has(g) ? [i] : [])),
           };
         });
@@ -867,7 +879,8 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       saved: !!saved,
       preview,
       newBonds: (project.bonds ?? []).map((b) => ({ id: bondRecordId(project.pluginId, b.key), name: b.name || b.key, thresholds: b.thresholds, isNew: true })),
-      ...checkTrait(trait, ctx),
+      // 没有修改过的干员不检查：“还没有特质效果”只对开始改了的干员有意义
+      ...(saved ? checkTrait(trait, ctx) : { problems: [], warnings: [] }),
     };
   }
 
@@ -888,11 +901,6 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
     return {
       bond: { id: bondId, name: b.name ?? bondId, thresholds: b.thresholds ?? [], countMode: b.countMode ?? 'BOARD' },
       official: { members: shop.sort((x, y) => (x.tier ?? 0) - (y.tier ?? 0)), diyMembers: diy },
-      // 每名干员能否换到另一边（商店 ⇄ 自选）：不能时为原因
-      switchTo: Object.fromEntries([...shop.map((o) => o.charId), ...diy.map((o) => o.charId), ...join.members, ...join.diyMembers].map((c) => {
-        const op = operatorOf(c, ctx);
-        return [c, op ? switchBlock(project, op) : '这个游戏版本中没有这名干员'];
-      })),
       join,
       reach,
       traits: (project.traits ?? []).map((t) => t.charId),
@@ -1287,8 +1295,7 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       editorVersion: EDITOR_VERSION,
       install: install ? { ...install.summary(), missing: !fs.existsSync(path.join(install.root, 'package.json')) } : null,
       installError,
-      // “干员”不是官方数据表：列出商店和自选干员，用于编辑特质
-      kinds: KIND_ORDER.flatMap((k) => [{ kind: k, label: KINDS[k].label }, ...(k === 'bond' ? [{ kind: 'operator', label: '干员' }] : [])]),
+      kinds: SIDEBAR_KINDS,
       ...(() => {
         const { projects, broken } = store.scan();
         return {
@@ -1783,9 +1790,19 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       const p = requireProject();
       const to = body.to === 'diy' ? 'diy' : body.to === 'shop' ? 'shop' : null;
       if (!to) throw new HttpError(400, '要更换的干员或方向不正确。');
-      const { project, moved, name } = switchSide(p, String(body.charId ?? ''), to);
+      const charId = String(body.charId ?? '');
+      const { project: switched, moved, name } = switchSide(p, charId, to);
+      // bond：换边（或从其他一期加入）的同时加入这个盟约
+      const ctx = body.bond ? traitCtx(switched) : null;
+      const project = ctx ? setOperatorBond(switched, operatorOf(charId, ctx), String(body.bond), true, ctx) : switched;
       store.save(project);
       return { state: state(), moved, name };
+    },
+    // 一条官方特质属于哪名干员（改动清单、导出检查的跳转）
+    'GET /api/operator/of-trait': (_body, url) => {
+      const id = String(url.searchParams.get('garrison'));
+      const rec = Object.values(traitCtx(requireProject()).chess).find((r) => !r.isDiy && r.charId && (r.garrisonIds ?? []).includes(id));
+      return { charId: rec?.charId ?? null };
     },
     'GET /api/operator': (_body, url) => operatorView(requireProject(), String(url.searchParams.get('id'))),
     'POST /api/operator/update': (body) => {
@@ -1893,7 +1910,11 @@ export async function createEditor({ dataDir, gameDir, host = '127.0.0.1', port 
       store.save(next);
       return { state: state(), view: planView(next) };
     },
-    'GET /api/newbond/options': () => bondOptions(requireProject()),
+    'GET /api/newbond/options': () => {
+      const p = requireProject();
+      const options = bondOptions(p);
+      return { ...options, others: otherChoices(p, options) };
+    },
     'GET /api/newbond': (_body, url) => bondView(requireProject(), String(url.searchParams.get('key'))),
     'POST /api/newbond': (body) => {
       const { project, bond } = addBond(requireProject(), body.init ?? {});

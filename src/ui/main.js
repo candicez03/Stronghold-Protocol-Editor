@@ -1,12 +1,12 @@
 import { h, render } from 'preact';
-import { useState, useEffect, useCallback, useRef } from 'preact/hooks';
+import { useState, useEffect, useCallback } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { NewBondEditor, resetBondOptions } from './bonds.js';
-import { OperatorEditor, JoinSection } from './traits.js';
+import { NewBondEditor } from './bonds.js';
+import { resetBondOptions } from './options.js';
+import { OperatorEditor } from './traits.js';
 import { SummonEditor, resetSummonOptions } from './summons.js';
-import { BondAddonSection } from './bondAddon.js';
-import { BandAddonSection } from './bandAddon.js';
+import { RecordView } from './record.js';
 import { TrialPanel } from './trial.js';
 import { RosterEditor } from './roster.js';
 import { artChanged } from './art.js';
@@ -280,6 +280,11 @@ function EditorScreen({ state, setState }) {
   const [bondReload, setBondReload] = useState(0); // 待批准区接受了提案：重新读取当前打开的盟约
 
   const go = useCallback((target, from) => {
+    // 官方特质的数值在干员页中修改；这一期没有干员带这条特质时，打开特质本身的记录
+    if (target.kind === 'garrison' && target.owner === undefined) {
+      api.traitOwner(target.id).then(({ charId: owner }) => go(owner ? { kind: 'operator', id: owner, focusKey: `garrison:${target.id}` } : { ...target, owner }, from));
+      return;
+    }
     setKind(target.kind);
     setSelected({ kind: target.kind, id: target.id });
     setFocusKey(target.focusKey ?? null);
@@ -429,6 +434,7 @@ function EditorScreen({ state, setState }) {
                   key=${selected.id}
                   charId=${selected.id}
                   fromBond=${focusKey?.startsWith('bond:') ? focusKey.slice(5) : null}
+                  focusKey=${focusKey}
                   onChanged=${onChanged}
                   openBond=${(id) => go({ kind: 'bond', id, focusKey: id.startsWith('new:') ? 'members' : 'join' })} />`
             : selected
@@ -511,7 +517,9 @@ function Welcome({ version, next, onGo, onPlan, onNewBond, onNewSummon, onRoster
 }
 
 function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSummon, onRoster, version }) {
-  const [q, setQ] = useState('');
+  // 搜索词只对输入时的类别有效：换类别后从空白开始，否则新列表看起来是空的
+  const [search, setSearch] = useState({ kind, q: '' });
+  const q = search.kind === kind ? search.q : '';
   // 记录列表所属的类别：刚切换类别时，旧列表不可点击（否则会用新类别打开旧的 id）
   const [list, setList] = useState({ kind: null, rows: [] });
   const [error, setError] = useState(null);
@@ -535,7 +543,7 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
       <div class="kinds">
         ${kinds.map((k) => html`<button class=${k.kind === kind ? 'active' : ''} onClick=${() => setKind(k.kind)}>${k.label}</button>`)}
       </div>
-      <input class="search" type="search" placeholder="搜索名字、描述…" value=${q} onInput=${(e) => setQ(e.currentTarget.value)} />
+      <input class="search" type="search" placeholder="搜索名字、描述…" value=${q} onInput=${(e) => setSearch({ kind, q: e.currentTarget.value })} />
       ${kind === 'bond' && html`<button class="new-item" onClick=${onNewBond}>＋ 新建盟约</button>`}
       ${kind === 'token' && html`<button class="new-item" onClick=${onNewSummon}>＋ 新建召唤物</button>`}
       ${kind === 'operator' && html`<button class=${`new-item${selected?.id === 'roster' ? ' selected' : ''}`} onClick=${onRoster}>商店和自选…</button>`}
@@ -553,188 +561,6 @@ function Sidebar({ kinds, kind, setKind, selected, onSelect, onNewBond, onNewSum
         ${!loading && rows.length === 0 && !error && html`<li class="muted small pad">没有匹配的内容</li>`}
       </ul>
     </nav>`;
-}
-
-// ---------------------------------------------------------------------------------------------------------------------
-// 一条记录
-
-function RecordView({ target, focusKey, onChanged, openOperator, createSummon, openSummon }) {
-  const [record, setRecord] = useState(null);
-  const [error, setError] = useState(null);
-  useEffect(() => {
-    api.record(target.kind, target.id).then(setRecord).catch((e) => setError(e.message));
-  }, [target.kind, target.id]);
-  useEffect(() => {
-    if (!record || !focusKey) return;
-    const el = document.querySelector(`[data-field="${CSS.escape(focusKey)}"]`) ?? document.querySelector(`[data-section="${CSS.escape(focusKey)}"]`);
-    if (el) {
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      el.classList.add('flash');
-      el.querySelector('input')?.focus();
-      setTimeout(() => el.classList.remove('flash'), 1600);
-    }
-  }, [record, focusKey]);
-
-  const apply = async (change) => {
-    const out = await api.change({ file: record.file, id: record.id, ...change });
-    setRecord(out.record);
-    onChanged(out.state);
-  };
-
-  if (error) return html`<div class="error">${error}</div>`;
-  if (!record) return html`<div class="muted pad">正在读取…</div>`;
-  const groups = groupFields(record.fields);
-  return html`
-    <article class="record">
-      <header>
-        <h2>${record.name}</h2>
-        <div class="muted">${record.sub}</div>
-        <div class="muted small mono">${record.file} / ${record.id}</div>
-      </header>
-      ${record.bond && html`<${BondSummary} bond=${record.bond} />`}
-      ${record.kind === 'bond' && html`<${JoinSection} bondId=${record.id} onChanged=${onChanged} openOperator=${openOperator} />`}
-      ${record.kind === 'bond' && html`<${BondAddonSection} bondId=${record.id} focusKey=${focusKey} onChanged=${onChanged} createSummon=${createSummon} openSummon=${openSummon}
-        fields=${record.fields} recordRev=${record.fields.map((f) => f.value).join(',') + record.texts.length} renderField=${(f) => html`<${FieldRow} key=${f.key} field=${f} apply=${apply} />`} />`}
-      ${record.kind === 'band' && html`<${BandAddonSection} bandId=${record.id} focusKey=${focusKey} onChanged=${onChanged} recordRev=${record.texts.length} />`}
-      ${record.descriptions.map((d) => html`<section class="desc"><h3>${d.title}</h3><p>${d.text}</p></section>`)}
-      ${record.texts.length > 0 &&
-      html`<section class="texts">
-        <h3>描述文字的修改</h3>
-        <ul>
-          ${record.texts.map(
-            (t) => html`<li>
-              “${t.from}”→“${t.to}”
-              <button class="ghost small" onClick=${() => apply({ removeKey: t.key })}>恢复</button>
-            </li>`,
-          )}
-        </ul>
-      </section>`}
-      ${groups.length === 0 && html`<p class="muted">这一项没有可以修改的数值。</p>`}
-      ${groups.map(
-        (g) => html`<section class="fields">
-          <h3>${g.title}</h3>
-          <div class="field-table">
-            <div class="field-row head muted small"><div>数值</div><div class="official">官方值</div><div>当前值</div><div></div></div>
-            ${g.fields.map((f) => html`<${FieldRow} key=${f.key} field=${f} apply=${apply} />`)}
-          </div>
-        </section>`,
-      )}
-    </article>`;
-}
-
-function groupFields(fields) {
-  const groups = new Map();
-  for (const f of fields) {
-    const title = f.where || (f.family === 'stats' ? '属性' : f.family === 'top' ? '基本' : '效果数值');
-    if (!groups.has(title)) groups.set(title, []);
-    groups.get(title).push(f);
-  }
-  return [...groups].map(([title, list]) => ({ title, fields: list }));
-}
-
-function BondSummary({ bond }) {
-  return html`<section class="bond">
-    <div class="chips">
-      <span class="chip">${bond.isCore ? '核心盟约' : '附加盟约'}</span>
-      <span class="chip">档位 ${bond.thresholds.join(' / ')} 人</span>
-    </div>
-    ${bond.template &&
-    html`<div class="template">
-      <h3>效果（0 层时）</h3>
-      <p>${bond.template.map((part) => (part.keys ? html`<mark title=${part.keys.join('、')}>${part.text}</mark>` : part.text))}</p>
-    </div>`}
-  </section>`;
-}
-
-function FieldRow({ field, apply }) {
-  const [text, setText] = useState(String(field.value));
-  const [error, setError] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [syncing, setSyncing] = useState(null); // { from, to }
-  const input = useRef(null);
-  // 数值在别处修改（恢复、接受提案）后才同步到输入框。effect 在画面刷新后才执行：
-  // 不能在刚出现时也同步一次，否则会覆盖此刻已输入的内容。
-  const shown = useRef(field.value);
-  useEffect(() => {
-    if (Object.is(shown.current, field.value)) return;
-    shown.current = field.value;
-    setText(String(field.value));
-  }, [field.value]);
-
-  const commit = async () => {
-    const trimmed = (input.current?.value ?? text).trim();
-    if (trimmed === String(field.value)) return setError(null);
-    const value = Number(trimmed);
-    if (trimmed === '' || !Number.isFinite(value)) return setError('请输入数字');
-    if (field.range && (value > field.range.max || value < field.range.min)) {
-      return setError(`超出允许范围 ${field.range.min} ~ ${field.range.max}（原版最大 ${field.range.officialMax}）`);
-    }
-    if (field.range?.positiveMin && value > 0 && value < field.range.positiveMin) {
-      return setError(`不能小于 ${field.range.positiveMin}`);
-    }
-    setBusy(true);
-    try {
-      await apply({ path: field.path, value });
-      setError(null);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const reset = async () => {
-    setBusy(true);
-    try {
-      await apply({ path: field.path, value: field.official });
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return html`
-    <div class=${`field-row ${field.changed ? 'changed' : ''}`} data-field=${field.key}>
-      <div class="label">
-        <div>${field.label}</div>
-        <div class="muted small mono" title=${field.path.join('.')}>${field.bbKey}${field.mirrors > 0 ? html` · <span title="这个数值在记录中还有副本，会同时修改">共 ${field.mirrors + 1} 处</span>` : ''}</div>
-      </div>
-      <div class="official muted" title="官方值">${field.official}</div>
-      <div class="value">
-        <input
-          ref=${input}
-          class=${error ? 'invalid' : ''}
-          value=${text}
-          disabled=${busy}
-          inputmode="decimal"
-          onInput=${(e) => setText(e.currentTarget.value)}
-          onBlur=${commit}
-          onKeyDown=${(e) => {
-            if (e.key === 'Enter') e.currentTarget.blur();
-            if (e.key === 'Escape') { setText(String(field.value)); setError(null); }
-          }}
-        />
-        <span class="muted small">${field.friendly !== String(field.value) ? field.friendly.replace(String(field.value), '') : ''}</span>
-      </div>
-      <div class="ops">${field.changed && html`<button class="ghost small" onClick=${reset} title="恢复官方值">恢复</button>`}</div>
-      ${error && html`<div class="row-note error small">${error}</div>`}
-      ${field.mentions.length > 0 &&
-      html`<div class="row-note warn small">
-        描述中仍写着“${field.mentions.join('”“')}”，修改数值不会自动更新描述。
-        ${!syncing && html`<button class="small" onClick=${() => setSyncing({ from: field.mentions[0], to: suggestText(field.mentions[0], field.official, field.value) })}>同步描述</button>`}
-        ${syncing &&
-        html`<span class="sync">
-          “${syncing.from}”改成
-          <input class="short" value=${syncing.to} onInput=${(e) => setSyncing({ ...syncing, to: e.currentTarget.value })} />
-          <button class="small primary" onClick=${async () => { await apply({ replace: syncing }); setSyncing(null); }}>替换</button>
-          <button class="small ghost" onClick=${() => setSyncing(null)}>取消</button>
-        </span>`}
-      </div>`}
-    </div>`;
-}
-
-/** 描述中旧数值的写法 → 新数值的相同写法（20% → 25%，+20% → +25%，40 → 50）。 */
-function suggestText(form, _official, value) {
-  if (form.endsWith('%')) return `${form.startsWith('+') ? '+' : ''}${Number((value * 100).toPrecision(10))}%`;
-  return String(value);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------

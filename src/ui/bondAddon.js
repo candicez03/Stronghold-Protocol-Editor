@@ -3,18 +3,21 @@ import { h } from 'preact';
 import { useState, useEffect } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { RuleBlocks, Issues, useBondOptions } from './bonds.js';
+import { RuleBlocks } from './bonds.js';
+import { Issues, issuesOf, useFocus } from './common.js';
+import { FieldTable } from './fields.js';
+import { useBondOptions } from './options.js';
 
 const html = htm.bind(h);
 
 /**
  * @param {{ bondId: string, focusKey?: string | null, onChanged: (state: any) => void, createSummon: () => Promise<string>, openSummon: (key: string) => void,
- *   fields?: any[], renderField?: (field: any) => any, recordRev?: any }} props
+ *   fields?: any[], applyField: (change: any) => Promise<void>, recordRev?: any }} props
  *   focusKey：要跳转到的部分（addon、addon-desc）；该部分晚于记录读取，读取后再滚动
- *   fields / renderField：该官方记录的数值和绘制数值输入框的方法（与下方“数值”区共用，修改后两边同步）
+ *   fields / applyField：官方记录的数值和修改方法，各档用到的放在该档旁，其余列在最后
  *   recordRev：记录修改后变化，用于重新读取说明
  */
-export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], renderField = null, recordRev = null }) {
+export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, openSummon, fields = [], applyField, recordRev = null }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -24,15 +27,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   useEffect(() => {
     api.bondAddon(bondId).then(setView).catch((e) => setError(e.message));
   }, [bondId, recordRev]);
-  useEffect(() => {
-    if (!view || !focusKey?.startsWith('addon')) return;
-    const el = document.querySelector(`[data-section="${CSS.escape(focusKey)}"]`);
-    if (el) {
-      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      el.classList.add('flash');
-      setTimeout(() => el.classList.remove('flash'), 1600);
-    }
-  }, [!!view, focusKey]);
+  useFocus(!!view, focusKey);
 
   const save = async (patch, reset = false) => {
     setSaving(true);
@@ -50,10 +45,14 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
 
   if (!view) return error ? html`<div class="error">${error}</div>` : null;
   const a = view.addon;
-  const issues = (section) => [...view.problems.filter((p) => p.section === section).map((p) => ({ ...p, level: 'problem' })), ...view.warnings.filter((p) => p.section === section).map((p) => ({ ...p, level: 'warning' }))];
+  const issues = (section) => issuesOf(view, section);
   const toggleDrop = (tier) => save({ dropTiers: a.dropTiers.includes(tier) ? a.dropTiers.filter((t) => t !== tier) : [...a.dropTiers, tier] });
   // 该档用到的数值：只取 bb 本身的那一份（buffs 中的副本会一起修改）
   const tierFields = (t) => t.keys.map((k) => fields.find((f) => f.bbKey === k && f.path[0] === 'bb')).filter(Boolean);
+  const shown = new Set(view.tiers.flatMap((t, i) => (a.dropTiers.includes(i + 1) ? [] : tierFields(t))));
+  /** 不属于任何一档的数值；去掉的档位中改过的数值也列在这里，以便恢复 */
+  const inTiers = new Set(view.tiers.flatMap(tierFields));
+  const rest = fields.filter((f) => !shown.has(f) && (!inTiers.has(f) || f.changed));
   const tierTop = (tier) => {
     const t = view.tiers[tier - 1];
     if (!t || !t.official.length) return null;
@@ -61,11 +60,7 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
     return html`<div class=${`official-tier${dropped ? ' dropped' : ''}`}>
       <span class="muted small">官方效果：</span>
       ${t.official.map((line) => html`<p class="small">${line}</p>`)}
-      ${!dropped && renderField && tierFields(t).length > 0 &&
-      html`<div class="field-table compact">
-        <div class="field-row head muted small"><div>官方数值（可以直接改）</div><div class="official">官方值</div><div>当前值</div><div></div></div>
-        ${tierFields(t).map((f) => renderField(f))}
-      </div>`}
+      ${!dropped && tierFields(t).length > 0 && html`<${FieldTable} fields=${tierFields(t)} apply=${applyField} title="官方数值（可以直接改）" compact />`}
       ${t.droppable
         ? html`<span class="input-row">
             <label class="choice inline"><input type="radio" checked=${!dropped} onChange=${() => dropped && toggleDrop(tier)} />保留</label>
@@ -77,16 +72,12 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const used = (a.rules ?? a.effects).length > 0 || a.dropTiers.length > 0 || !a.autoDesc;
   const desc = draft ?? (a.desc || view.generatedDesc);
   return html`<section data-section="addon" class="addon">
-    <h3>在插件里改这个盟约的效果 ${used && html`<span class="chip">已修改</span>`}</h3>
-    <p class="muted small">
-      给“${view.bond.name}”的每一档添加新效果，或者整档替换官方的高档位效果，例如把 6 人档换成召唤物。
-      召唤物和弹药效果需要通过原版的“脚本（沙箱）”插件实现。编辑器的“启动游戏”已按此模式启动，房间中这类对局会标记为非正式。
-      ${saving ? ' 正在保存…' : ''}
-    </p>
+    <h3>效果 ${used && html`<span class="chip">已修改</span>`}${saving && html`<span class="muted small"> 正在保存…</span>`}</h3>
     ${error && html`<div class="error">${error}</div>`}
     <${Issues} list=${issues('effects')} />
     <div class="official-tiers">
       ${view.bond.thresholds.map((n, i) => html`<div class="tier"><h4>${n} 人时</h4>${tierTop(i + 1, n)}</div>`)}
+      ${rest.length > 0 && html`<div class="tier"><h4>其他数值</h4><${FieldTable} fields=${rest} apply=${applyField} compact /></div>`}
     </div>
     <h4>新效果</h4>
     <p class="muted small">如需用自己的话描述效果并交给 AI 翻译，点击积木上方的“从说明文字读 · 让 AI 翻译”，每档写一行，例如“${view.bond.thresholds.at(-1) ?? 6}人：战斗开始时在场上放一台冰淇淋机”。然后点击“复制任务包”粘贴给任意聊天 AI，或者点击“直接让 AI 翻译”。</p>

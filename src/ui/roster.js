@@ -3,7 +3,10 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { resetBondOptions } from './bonds.js';
+import { Issues, issuesOf } from './common.js';
+import { switchedNote } from './members.js';
+import { resetBondOptions } from './options.js';
+import { SIDE_BLOCK } from './core/roster.js';
 import { usePointerDrag } from './dnd.js';
 
 const html = htm.bind(h);
@@ -50,7 +53,7 @@ export function RosterEditor({ onChanged }) {
       setView(await api.roster());
       resetBondOptions();
       onChanged(out.state);
-      setNotice(`“${out.name}”换成了${to === 'diy' ? '自选' : '商店'}干员${out.moved.length ? `，${out.moved.join('、')}中也已同步更换` : ''}。`);
+      setNotice(switchedNote(out, to));
     } catch (err) {
       setError(err.message);
     } finally {
@@ -65,14 +68,9 @@ export function RosterEditor({ onChanged }) {
   /** 能否拖到 zone；可以时为 null，不可以时为原因 */
   const canMove = (d, zone) => {
     if (!view || zone === d.side) return null;
-    if (d.side === 'candidate') {
-      const o = view.candidates.find((x) => x.charId === d.c);
-      if (zone === 'diy') return o?.canDiy ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
-      return o?.canShop ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
-    }
-    const o = view.diy.find((x) => x.charId === d.c);
-    if (zone === 'diy') return o?.hasData ? null : '所有一期都没有这名干员的完整资料，无法放入自选';
-    return o?.canShop ? null : '所有一期都没有这名干员的商店棋子和自选资料，无法放入商店';
+    // 加入商店只看有没有资料；自选行中的干员用 hasData 表示能否放入自选
+    const o = [...view.candidates, ...view.diy].find((x) => x.charId === d.c);
+    return (zone === 'shop' ? o?.canShop : o?.canDiy ?? o?.hasData) ? null : SIDE_BLOCK[zone];
   };
   const zoneClass = (zone) => {
     const d = dnd.item;
@@ -96,10 +94,7 @@ export function RosterEditor({ onChanged }) {
   const allFactions = [...new Set([...view.shop.flatMap(shopFactions), ...view.candidates.flatMap(shopFactions), ...view.diy.flatMap((o) => o.factions)])].sort(
     (a, b) => (view.factions[a] ? 0 : 1) - (view.factions[b] ? 0 : 1) || String(fname(a)).localeCompare(String(fname(b)), 'zh'),
   );
-  const issues = (side) => [
-    ...view.problems.filter((p) => p.side === side).map((p) => ({ ...p, level: 'problem' })),
-    ...view.warnings.filter((p) => p.side === side).map((p) => ({ ...p, level: 'warning' })),
-  ];
+  const issues = (side) => issuesOf(view).filter((p) => p.side === side);
   // 一名干员不能同时在商店和自选中：加入一边时，服务器会将其从另一边移除
   const addToShop = (c) => save({ shop: { [c]: true } });
   const addToDiy = (c) => save({ diy: { [c]: true } });
@@ -189,11 +184,4 @@ export function RosterEditor({ onChanged }) {
       </div>
     </section>
   </article>`;
-}
-
-function Issues({ list }) {
-  if (!list.length) return null;
-  return html`<ul class="inline-issues">
-    ${list.map((p) => html`<li class=${p.level}><span class="tag">${p.level === 'warning' ? '提示' : '问题'}</span> ${p.message}</li>`)}
-  </ul>`;
 }

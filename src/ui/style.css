@@ -1603,6 +1603,61 @@ body.bk-dragging .bk-gap { height: 10px; }
 .range-far {
   color: var(--muted, #888);
 }
+.range-axis,
+.range-row {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.range-axis {
+  text-align: center;
+}
+.range-row {
+  align-self: center;
+  padding-right: 6px;
+  text-align: right;
+}
+.range-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 8px 0;
+  padding: 0;
+  list-style: none;
+}
+.range-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.range-key {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--bg);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+.range-key.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.range-key.self {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+.range-key.far.on {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: bold;
+}
+/* 固定高度：说明文字变化时下方内容不移动 */
+.range-hint {
+  min-height: 1.5em;
+  margin: 4px 0;
+}
 .range-far.on {
   background: var(--accent-soft);
   border-color: var(--accent);

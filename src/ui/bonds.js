@@ -3,7 +3,6 @@ import { h } from 'preact';
 import { useState, useEffect, useMemo, useRef } from 'preact/hooks';
 import htm from 'htm';
 import { api } from './api.js';
-import { AiSection } from './ai.js';
 import { FACTIONS } from './core/bonds.js';
 import { BlockEditor } from './blocks.js';
 import { isLoose } from './core/rules/ir.js';
@@ -26,12 +25,13 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [seed, setSeed] = useState(null);
   const options = useBondOptions();
+  // 朋友的建议刚加入效果描述（text:<建议的 id>）：打开“从说明文字读”
+  const askText = focusSection?.startsWith('text:') ? focusSection : null;
   useEffect(() => {
     api.bond(bondKey).then(setView).catch((e) => setError(e.message));
   }, [bondKey]);
-  useFocus(!!view, focusSection);
+  useFocus(!!view, askText ? 'effects' : focusSection);
 
   const save = async (patch) => {
     setSaving(true);
@@ -76,8 +76,6 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
       <${MemberList} section="members" bond=${`new:${b.key}`} bondName=${b.name || b.key} issues=${issues('members')}
         rows=${{ shop: b.members.map(member), diy: b.diyMembers.map(member) }}
         setMembers=${setMembers} reload=${async () => setView(await api.bond(bondKey))} onChanged=${onChanged} openOperator=${(c) => openOperator(c, view.recordId)} />
-      <${AiSection} key=${`ai-${b.key}`} b=${b} onState=${onChanged}
-        onAccepted=${async (next) => { onChanged(next); setView(await api.bond(bondKey)); }} />
       <section data-section="effects">
         <h3>效果</h3>
         <p class="muted small">从左侧拖动“当…时”“如果…”“做什么”积木拼成效果，每条效果下方会显示对应的说明。
@@ -85,14 +83,10 @@ export function NewBondEditor({ bondKey, focusSection, onChanged, onDeleted, cre
           官方不支持的组合由插件自带的脚本执行。编辑器的“启动游戏”已按此模式启动，房间中这类对局会标记为非正式。</p>
         <${Issues} list=${issues('effects')} />
         ${b.thresholds.length === 0 && html`<p class="muted">请先在上方添加人数档位。</p>`}
-        ${b.intent?.trim() &&
-        html`<div class="plan-note small">
-          <span class="muted">用自己的话写的效果（规则能识别的行可以直接读成积木，其余的自己拼，或者在上方交给 AI 翻译）：</span>
-          <pre>${b.intent}</pre>
-          <button class="small" onClick=${() => setSeed({ key: Date.now(), normal: b.intent })}>读入规划时写的效果</button>
-        </div>`}
         <${RuleBlocks} attach="bond" rules=${b.rules ?? []} loose=${b.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${b.thresholds}
-          thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} seed=${seed} />
+          thisBond=${b.name || '本盟约'} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon}
+          seed=${{ key: askText ?? b.key, normal: b.intent, open: !!askText || (!!b.intent.trim() && !(b.rules ?? []).length), onText: (intent) => intent !== b.intent && save({ intent }) }}
+          aiPlan=${{ bondKey: b.key, onState: onChanged, onAccepted: async (next) => { onChanged(next); setView(await api.bond(bondKey)); } }} />
       </section>
       <${DescSection} b=${b} view=${view} save=${save} />
       <section class="danger-zone">
@@ -205,7 +199,7 @@ function IconImage({ icon }) {
 /**
  * 盟约使用的积木编辑器（新盟约和官方盟约共用）：把选项整理为积木所需的形式。
  */
-export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy, seed }) {
+export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBond, options, summons, createSummon, openSummon, diy, seed, aiPlan }) {
   const chess = useMemo(() => [
     ...(options?.shop ?? []).map((c) => ({ id: c.charId, name: `${c.name}（${c.tier}阶）` })),
     ...(options?.diy ?? []).map((c) => ({ id: c.charId, name: `${c.name}（自选）` })),
@@ -215,7 +209,7 @@ export function RuleBlocks({ attach, rules, loose, setRules, thresholds, thisBon
   const save = (list) => setRules(list.filter((r) => !isLoose(r)), list.filter(isLoose));
   return html`<${BlockEditor} attach=${attach} rules=${all} setRules=${save} thresholds=${thresholds}
     names=${{ thisBond }} bonds=${options?.bonds ?? []} items=${options?.items ?? []} chess=${chess} pools=${options?.pools ?? []}
-    summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} seed=${seed} />`;
+    summons=${summons} createSummon=${createSummon} openSummon=${openSummon} diy=${diy} seed=${seed} aiPlan=${aiPlan} />`;
 }
 
 // ---- 描述：按效果自动生成，或自行编写 ----

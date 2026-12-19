@@ -1023,7 +1023,7 @@ table.traffic td {
 }
 
 /* AI 和待批准区 */
-.ai-box textarea {
+.ai-plan textarea {
   width: 100%;
   box-sizing: border-box;
   resize: vertical;
@@ -1743,15 +1743,6 @@ body.bk-dragging .bk-gap { height: 10px; }
 }
 .plan-todos > li.gone {
   opacity: 0.6;
-}
-.plan-note {
-  border-left: 3px solid var(--accent);
-  padding: 4px 10px;
-  margin: 8px 0;
-}
-.plan-note pre {
-  white-space: pre-wrap;
-  margin: 4px 0;
 }
 
 /* ---- 顶栏的保存状态 ---- */

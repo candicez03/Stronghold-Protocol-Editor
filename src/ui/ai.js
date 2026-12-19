@@ -1,4 +1,4 @@
-// AI 辅助的界面：盟约页中的“用自己的话写效果，让 AI 翻译”、提案卡片、待批准区面板、AI 设置。
+// AI 辅助的界面：新盟约的完整方案、提案卡片、待批准区面板、AI 设置。
 import { h } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import htm from 'htm';
@@ -24,27 +24,20 @@ export async function copyText(text, area) {
   }
 }
 
-function template(thresholds) {
-  return thresholds.map((n) => `${n}人：`).join('\n');
-}
-
 /**
- * 盟约页中的 AI 区：写效果 → 复制任务包 / 直接调用 → 粘贴回答 → 检查 → 提案卡片（接受 / 拒绝）。
- * @param {{ b: any, onAccepted: (state: any) => void, onState: (state: any) => void }} p
+ * 让 AI 给出新盟约的完整方案：复制任务包 / 直接调用 → 粘贴回答 → 检查 → 提案卡片（接受 / 拒绝）。
+ * 放在积木上方的“从说明文字读”中，文字由那里的输入框填写。
+ * @param {{ bondKey: string, text: string, settings: any, setSettings: (s: any) => void, onAccepted: (state: any) => void, onState: (state: any) => void, children?: any }} p
+ *   children：排在这一行最前面的其他按钮
  */
-export function AiSection({ b, onAccepted, onState }) {
-  const [text, setText] = useState(b.intent || template(b.thresholds));
+export function AiPlan({ bondKey, text, settings, setSettings, onAccepted, onState, children }) {
   const [pkg, setPkg] = useState(null);
   const [reply, setReply] = useState('');
   const [busy, setBusy] = useState(null); // 'task' | 'check' | 'run'
   const [result, setResult] = useState(null); // { ok, problems, proposal, reply }
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState(false);
-  const [settings, setSettings] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
-  useEffect(() => {
-    api.aiSettings().then(setSettings).catch(() => {});
-  }, []);
   const ready = settings && settings.baseUrl && settings.model;
 
   const run = async (kind, fn) => {
@@ -59,9 +52,9 @@ export function AiSection({ b, onAccepted, onState }) {
     }
   };
   const makePackage = (ev) => {
-    const area = ev.currentTarget.closest('.ai-box');
+    const area = ev.currentTarget.closest('.ai-plan');
     return run('task', async () => {
-      const out = await api.aiTask(b.key, text);
+      const out = await api.aiTask(bondKey, text);
       onState(out.state);
       setPkg(out.package);
       setResult(null);
@@ -74,14 +67,14 @@ export function AiSection({ b, onAccepted, onState }) {
   };
   const check = () =>
     run('check', async () => {
-      const out = await api.aiReply(b.key, reply);
+      const out = await api.aiReply(bondKey, reply);
       onState(out.state);
       setResult(out);
       if (out.ok) setReply('');
     });
   const direct = () =>
     run('run', async () => {
-      const out = await api.aiRun(b.key, text);
+      const out = await api.aiRun(bondKey, text);
       onState(out.state);
       setResult(out);
     });
@@ -92,11 +85,9 @@ export function AiSection({ b, onAccepted, onState }) {
     setResult(out);
   };
 
-  return html`<section data-section="ai" class="ai-box">
-    <h3>用自己的话写效果，让 AI 翻译 <span class="chip">可选</span></h3>
-    <p class="muted small">每档写一行，写法不限，例如“6人：战斗开始时在场上放一台冰淇淋机，每 8 秒吹一次寒风”。AI 会把它翻译成可用的效果并附上平衡说明，无法实现的部分单独列出。AI 的方案先放进“待批准”，接受后才会生效。</p>
-    <textarea rows=${Math.min(14, Math.max(3, b.thresholds.length + 1, Math.ceil(text.length / 48) + text.split('\n').length))} value=${text} onInput=${(e) => setText(e.currentTarget.value)} maxlength="4000"></textarea>
+  return html`<div class="ai-plan">
     <div class="actions">
+      ${children}
       <button onClick=${makePackage} disabled=${!!busy || !text.trim()} title="不需要 key：复制到任意聊天 AI（包括网页版），再把回答粘贴回来">${busy === 'task' ? '正在生成…' : '复制任务包'}</button>
       <button class=${ready ? 'primary' : ''} onClick=${direct} disabled=${!!busy || !ready || !text.trim()} title=${ready ? `用 ${settings.model} 直接翻译` : '请先在“AI 设置”中填写接口'}>${busy === 'run' ? 'AI 正在翻译…（可能需要一两分钟）' : '直接让 AI 翻译'}</button>
       <button class="ghost small" onClick=${() => setShowSettings(!showSettings)}>AI 设置${ready ? '' : '（未设置）'}</button>
@@ -119,14 +110,14 @@ export function AiSection({ b, onAccepted, onState }) {
     </div>`}
     ${result && !result.ok && result.thread &&
     html`<${Discuss} key=${`fail-${result.thread.length}`} log=${result.discussion ?? []} prefill=${fixRequest(result.problems)} ready=${ready} model=${settings?.model}
-      ask=${(feedback) => talk(() => api.aiTalkRun({ key: b.key, thread: result.thread, feedback }))}
-      copy=${async (feedback, full) => (await api.aiTalkTask({ key: b.key, thread: result.thread, feedback, full })).package}
-      paste=${(feedback, reply) => talk(() => api.aiReply(b.key, reply, { thread: result.thread, feedback }))} />`}
+      ask=${(feedback) => talk(() => api.aiTalkRun({ key: bondKey, thread: result.thread, feedback }))}
+      copy=${async (feedback, full) => (await api.aiTalkTask({ key: bondKey, thread: result.thread, feedback, full })).package}
+      paste=${(feedback, reply) => talk(() => api.aiReply(bondKey, reply, { thread: result.thread, feedback }))} />`}
     ${result?.ok &&
     html`<${ProposalCard} p=${result.proposal} ready=${ready} model=${settings?.model}
       onTalk=${(out) => { onState(out.state); if (out.proposal) setResult({ ok: true, proposal: out.proposal }); }}
       onDone=${(out) => { setResult(null); if (out.accepted) onAccepted(out.state); else onState(out.state); }} />`}
-  </section>`;
+  </div>`;
 }
 
 /** 一条提案：效果、新召唤物、无法实现的部分、平衡说明、编辑器的提醒；待批准时可以接受或拒绝。 */
@@ -167,7 +158,7 @@ function NoteCard({ p, onDone, onOpen }) {
     ${error && html`<div class="error-box small">${error}</div>`}
     ${p.status === 'pending' &&
     html`<div class="actions">
-      ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加入这个盟约的“用自己的话写效果”，再交给 AI 翻译" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: 'ai' })}>交给 AI 翻译</button>`}
+      ${p.bondKey && html`<button class="primary" disabled=${busy} title="把这条建议加入这个盟约的效果描述，再交给 AI 翻译" onClick=${() => run(() => api.proposalToAi(p.id), { accepted: true, focus: `text:${p.id}` })}>交给 AI 翻译</button>`}
       ${target && onOpen && html`<button disabled=${busy} onClick=${() => onOpen(target, p.target?.label)}>查看</button>`}
       <button disabled=${busy} title="已经看过，或者已经自己改好" onClick=${() => run(() => api.acceptProposal(p.id))}>标记已处理</button>
       <button disabled=${busy} onClick=${() => run(() => api.rejectProposal(p.id))}>不采用</button>

@@ -572,7 +572,10 @@ function LooseStack({ rule, pos, ops, ctx, selected, onSelect, check }) {
  * @param {{ rules: any[], setRules: (rules: any[]) => void, attach: 'bond'|'addon'|'trait'|'band', thresholds?: number[],
  *   names: { thisBond: string, bond?: (id: string) => string, item?: (id: string) => string, chess?: (id: string) => string, token?: (k: string) => string },
  *   bonds?: { id: string, name: string }[], items?: any[], chess?: { id: string, name: string }[],
- *   summons?: { key: string, name: string }[], createSummon?: () => Promise<string>, openSummon?: (key: string) => void, diy?: boolean }} props
+ *   summons?: { key: string, name: string }[], createSummon?: () => Promise<string>, openSummon?: (key: string) => void, diy?: boolean,
+ *   seed?: { key: any, normal: string, elite?: string, adopt?: string, onAdopt?: () => void, open?: boolean, onText?: (text: string) => void },
+ *   aiPlan?: { bondKey: string, onState: (state: any) => void, onAccepted: (state: any) => void } }} props
+ *   seed：“从说明文字读”中预先填入的文字，更换 key 时重新填入并打开（open 为 false 时只填入）；aiPlan：见 fromText.js 的 plan
  */
 export function BlockEditor(props) {
   const { setRules, attach, thresholds = [] } = props;
@@ -584,7 +587,7 @@ export function BlockEditor(props) {
   const [textOpen, setTextOpen] = useState(false);
   const canvasRef = useRef(null);
   // 外部（例如特质的“照着官方特质改”）带着文字打开“从说明文字读”
-  useEffect(() => { if (props.seed) setTextOpen(true); }, [props.seed?.key]);
+  useEffect(() => { if (props.seed) setTextOpen(props.seed.open !== false); }, [props.seed?.key]);
   // 以服务器返回的（规整后的）数据为准，但仍有未保存完的改动时不采用：先发出的保存结果会覆盖之后的改动
   const pending = useRef(0);
   const incoming = JSON.stringify(props.rules ?? []);
@@ -771,6 +774,15 @@ export function BlockEditor(props) {
     bonds: (props.bonds ?? []).map((b) => ({ id: b.id, name: b.name })), items: (props.items ?? []).map((i) => ({ id: i.id, name: i.name })),
     chess: (props.chess ?? []).map((c) => ({ id: c.id, name: c.name })), summons: (props.summons ?? []).map((x) => ({ key: x.key, name: x.name })),
   };
+  // 接受 AI 的完整方案后，画布由外部换成新的效果
+  const aiPlan = props.aiPlan && {
+    ...props.aiPlan,
+    onAccepted: (state) => {
+      setTextOpen(false);
+      setNote('已换成 AI 方案中的效果，可以继续修改。');
+      return props.aiPlan.onAccepted(state);
+    },
+  };
   // 从说明读出的效果：换上不重复的 id，排在画布下方
   const addRead = (list) => {
     if (rules.length + list.length > RULE_LIMITS.rules) return `超出上限：一处最多 ${RULE_LIMITS.rules} 条效果，当前已有 ${rules.length} 条。请少勾选几条，或者先删除一些。`;
@@ -799,7 +811,7 @@ export function BlockEditor(props) {
         ${rules.length > 1 && html`<button class="small" onClick=${tidy}>整理</button>`}
       </div>
       ${textOpen && html`<${FromText} key=${props.seed?.key ?? 'plain'} attach=${attach} seed=${props.seed} ctx=${parseCtx} check=${checkCtx}
-        aiInput=${aiInput} onAdd=${addRead} onClose=${() => setTextOpen(false)} />`}
+        aiInput=${aiInput} onAdd=${addRead} onClose=${() => setTextOpen(false)} onText=${props.seed?.onText} plan=${aiPlan} />`}
       <div class="bk-canvas" ref=${canvasRef} style=${`height:${height}px`}
         onDragOver=${(ev) => { if (drag) ev.preventDefault(); }} onDrop=${dropCanvas}
         onPointerDown=${(ev) => { if (ev.target === ev.currentTarget) setSelected(null); }}>

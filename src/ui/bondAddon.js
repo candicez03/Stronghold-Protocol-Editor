@@ -22,7 +22,6 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
   const [error, setError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState(null);
-  const [seed, setSeed] = useState(null);
   const options = useBondOptions();
   useEffect(() => {
     api.bondAddon(bondId).then(setView).catch((e) => setError(e.message));
@@ -80,15 +79,9 @@ export function BondAddonSection({ bondId, focusKey, onChanged, createSummon, op
       ${rest.length > 0 && html`<div class="tier"><h4>其他数值</h4><${FieldTable} fields=${rest} apply=${applyField} compact /></div>`}
     </div>
     <h4>新效果</h4>
-    <p class="muted small">如需用自己的话描述效果并交给 AI 翻译，点击积木上方的“从说明文字读 · 让 AI 翻译”，每档写一行，例如“${view.bond.thresholds.at(-1) ?? 6}人：战斗开始时在场上放一台冰淇淋机”。然后点击“复制任务包”粘贴给任意聊天 AI，或者点击“直接让 AI 翻译”。</p>
-    ${view.planText &&
-    html`<div class="plan-note small">
-      <span class="muted">新建向导中写的效果：</span>
-      <pre>${view.planText}</pre>
-      <button class="small" onClick=${() => setSeed({ key: Date.now(), normal: view.planText })}>读入规划时写的效果</button>
-    </div>`}
     <${RuleBlocks} attach="addon" rules=${a.rules ?? []} loose=${a.loose} setRules=${(rules, loose) => save({ rules, loose, effects: [] })} thresholds=${view.bond.thresholds}
-      thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon} seed=${seed} />
+      thisBond=${view.bond.name} options=${options} summons=${view.summons} createSummon=${createSummon} openSummon=${openSummon}
+      seed=${{ key: bondId, normal: view.planText ?? '', open: !!view.planText && !(a.rules ?? []).length }} />
     <div data-section="addon-desc">
       <h4>盟约说明（玩家在游戏中看到的文字）</h4>
       <${Issues} list=${issues('desc')} />

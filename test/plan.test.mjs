@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { tierLines, draftPlan, normalizeItem, applyPlan, todoStatus, blankItem, normalizeSwitches, planPools, switchInPlan, adjustPlan, itemKey, NO_FIXES } from '../src/core/plan.js';
+import { applyPlan, todoStatus, normalizeItem, normalizeSwitches, planPools, switchInPlan } from '../src/core/plan.js';
 import { createEditor } from '../src/server/app.js';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/game', import.meta.url));
@@ -23,55 +23,16 @@ const CTX = {
   ],
 };
 
-const LATERANO = '想加一个拉特兰盟约。\n3人：所有成员攻击力+20%\n6人：战斗开始时在场上放一台冰淇淋机\n成员获得时额外获得 1 资金。';
-
-test('计划：读出“N人：”各档的效果', () => {
-  assert.deepEqual(tierLines('3人：攻击+20%；6 人时：放一台冰淇淋机\n随便写点'), [
-    { n: 3, text: '攻击+20%' },
-    { n: 6, text: '放一台冰淇淋机' },
-  ]);
-  assert.deepEqual(tierLines('没有档位'), []);
-});
-
-test('计划：拉特兰盟约拆成新盟约、召唤物和特质', () => {
-  const { items, notes } = draftPlan(LATERANO, [], CTX);
-  const bond = items.find((x) => x.kind === 'newBond');
-  assert.equal(bond.name, '拉特兰');
-  assert.deepEqual(bond.thresholds, [3, 6]);
-  assert.equal(bond.faction, 'laterano');
-  assert.deepEqual(bond.members, ['char_a']);
-  assert.deepEqual(bond.diyMembers, ['char_c', 'char_d']);
-  assert.match(bond.intent, /^3人：所有成员攻击力\+20%\n6人：/);
-  assert.deepEqual(items.filter((x) => x.kind === 'summon').map((x) => x.name), ['冰淇淋机']);
-  const traits = items.find((x) => x.kind === 'traits');
-  assert.equal(traits.bondRef, `plan:${bond.id}`);
-  assert.equal(items.some((x) => x.kind === 'addon'), false);
-  assert.deepEqual(notes, []);
-});
-
-test('计划：提到官方盟约时改它的效果；写了“新建”时新建', () => {
-  let { items } = draftPlan('改一下测试盟约。6人：攻击+50%', [], CTX);
-  const addon = items.find((x) => x.kind === 'addon');
-  assert.equal(addon.bond, 'testShip');
-  assert.equal(addon.intent, '6人：攻击+50%');
-  assert.equal(items.some((x) => x.kind === 'newBond'), false);
-  ({ items } = draftPlan('新建一个测试盟约', [], CTX));
-  assert.equal(items.find((x) => x.kind === 'newBond').name, '测试盟约（新）');
-});
-
-test('计划：只勾常见目标，或者看不出要做什么', () => {
-  let out = draftPlan('', ['roster', 'band', 'numbers'], CTX);
-  assert.deepEqual(out.items.map((x) => x.kind), ['roster', 'band', 'numbers']);
-  assert.equal(out.items[1].band, 'band_demo');
-  out = draftPlan('随便看看', [], CTX);
-  assert.equal(out.items.length, 0);
-  assert.equal(out.notes.length, 1);
-  assert.equal(normalizeItem({ kind: 'nope' }), null);
-  assert.deepEqual(normalizeItem({ ...blankItem('newBond', CTX), thresholds: [6, 'x', 3, 3] }).thresholds, [3, 6]);
-});
+/** 清单得到的计划项：一个新盟约，带一个召唤物和成员特质。 */
+const ITEMS = [
+  { id: 'bond', kind: 'newBond', name: '拉特兰', thresholds: [3, 6], members: ['char_a'], diyMembers: ['char_c', 'char_d'] },
+  { id: 's0', kind: 'summon', name: '冰淇淋机', bondRef: 'plan:bond' },
+  { id: 'traits', kind: 'traits', bondRef: 'plan:bond', operators: [] },
+];
 
 test('计划：开始后建草稿、生成待办，做完的自动打勾', () => {
-  const { items } = draftPlan(LATERANO, [], CTX);
+  assert.equal(normalizeItem({ kind: 'nope' }), null);
+  assert.deepEqual(normalizeItem({ ...ITEMS[0], thresholds: [6, 'x', 3, 3] }).thresholds, [3, 6]);
   let n = 0;
   const ops = {
     addBond: (p, init) => {
@@ -83,20 +44,17 @@ test('计划：开始后建草稿、生成待办，做完的自动打勾', () =>
       return { project: { ...p, summons: [...p.summons, summon] }, summon };
     },
     setJoin: (p) => p,
+    placeSummon: (p) => p,
   };
   const start = { bonds: [], summons: [], traits: [], joins: [], changes: [] };
-  const { project, todos } = applyPlan(start, items, CTX, ops);
+  const { project, todos } = applyPlan(start, ITEMS, CTX, ops);
   assert.equal(project.bonds.length, 1);
   assert.equal(project.bonds[0].name, '拉特兰');
   assert.equal(project.summons[0].name, '冰淇淋机');
-  assert.deepEqual(todos.map((t) => t.kind), ['summon', 'bond.members', 'bond.effects', 'bond.icon', 'traits', 'export']);
+  assert.deepEqual(todos.map((t) => t.kind), ['bond.members', 'summon', 'bond.effects', 'bond.icon', 'traits', 'export']);
   const effects = todos.find((t) => t.kind === 'bond.effects');
   assert.equal(effects.target.focusKey, 'effects');
-  // 描述中写到的召唤物会随“读成积木”读出，不再提醒；没有写到的才提醒添加
-  assert.match(effects.detail, /读成积木/);
-  assert.doesNotMatch(effects.detail, /“冰淇淋机”/);
-  const bare = applyPlan(start, items.map((x) => (x.kind === 'newBond' ? { ...x, intent: '' } : x)), CTX, ops).todos;
-  assert.match(bare.find((t) => t.kind === 'bond.effects').detail, /“冰淇淋机”/);
+  assert.match(effects.detail, /召唤物已放入第 1 档/);
   assert.equal(todos.find((t) => t.kind === 'traits').target.id, `new:${project.bonds[0].key}`);
 
   const helpers = { rosterUsed: () => false, addonUsed: () => false };
@@ -107,7 +65,8 @@ test('计划：开始后建草稿、生成待办，做完的自动打勾', () =>
   assert.equal(status.find((t) => t.kind === 'bond.effects').finished, false);
   const done = {
     ...withPlan,
-    bonds: [{ ...project.bonds[0], rules: [{ id: 'r1' }], icon: 'x.png' }],
+    // 第一条是向导放入的召唤物，另加一条才算编辑过效果
+    bonds: [{ ...project.bonds[0], rules: [{ id: 'r1' }, { id: 'r2' }], icon: 'x.png' }],
     summons: [{ ...project.summons[0], look: { from: 'official' } }],
     traits: [{ charId: 'char_a', rules: [{ id: 'r1' }] }],
   };
@@ -136,12 +95,8 @@ test('新建向导接口：新工程先问想做什么，开始后有待办', as
   try {
     let r = await call('POST', 'projects', { name: '向导测试' });
     assert.deepEqual(r.body.project.plan, { stage: 'ask', open: 0, total: 0, todos: [] });
-    r = await call('POST', 'plan/draft', { text: `${LATERANO}\n顺便改一下测试盟约。`, goals: [] });
-    const kinds = r.body.items.map((x) => x.kind);
-    assert.ok(kinds.includes('newBond') && kinds.includes('summon') && kinds.includes('traits') && kinds.includes('addon'), kinds.join());
     assert.equal((await call('GET', 'plan')).body.shop.length > 0, true);
-    const items = (await call('POST', 'plan/draft', { text: LATERANO, goals: [] })).body.items;
-    r = await call('POST', 'plan/start', { items, text: LATERANO });
+    r = await call('POST', 'plan/start', { items: ITEMS });
     assert.equal(r.body.state.project.plan.stage, 'todo');
     assert.equal(r.body.view.todos.length, 6);
     assert.equal(r.body.state.project.plan.open, 6);
@@ -216,13 +171,13 @@ test('新建向导接口：计划中换边的干员在开始时整个工程同�
     assert.equal(view.diy.find((o) => o.charId === 'char_c').canShop, true);
     assert.equal(view.shop.find((o) => o.charId === 'char_a').canDiy, false);
     // 名单里“丙”还在自选一行：开始时也按换边移到商店一行
-    const item = { ...blankItem('newBond', CTX), name: '换边盟约', members: ['char_a'], diyMembers: ['char_c', 'char_d'] };
+    const item = { kind: 'newBond', thresholds: [3, 6], name: '换边盟约', members: ['char_a'], diyMembers: ['char_c', 'char_d'] };
     // 换不过去的干员：整个开始失败，工程不变
-    let r = await call('POST', 'plan/start', { items: [item], text: '', switches: { char_a: 'diy' } });
+    let r = await call('POST', 'plan/start', { items: [item], switches: { char_a: 'diy' } });
     assert.equal(r.status, 400);
     assert.match(r.body.error, /甲/);
     assert.equal((await call('GET', 'list?kind=bond')).body.rows.some((x) => x.name === '换边盟约'), false);
-    r = await call('POST', 'plan/start', { items: [item], text: '', switches: { char_c: 'shop' } });
+    r = await call('POST', 'plan/start', { items: [item], switches: { char_c: 'shop' } });
     assert.equal(r.status, 200);
     const roster = (await call('GET', 'roster')).body;
     assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_c', true]]);
@@ -232,36 +187,6 @@ test('新建向导接口：计划中换边的干员在开始时整个工程同�
   } finally {
     await editor.close();
   }
-});
-
-test('计划：盟约名前后的“叫做”“新的”“两个”不算名字，同一个盟约只建一次', () => {
-  const names = (t) => draftPlan(t, [], CTX).items.filter((x) => x.kind === 'newBond').map((x) => x.name);
-  assert.deepEqual(names('想要一个新盟约叫做冰雪盟约'), ['冰雪']);
-  assert.deepEqual(names('做一个新的盟约，名字叫冰雪盟约'), ['冰雪']);
-  assert.deepEqual(names('我想新建一个盟约，叫冰雪盟约'), ['冰雪']);
-  assert.deepEqual(names('新建一个叫冰雪的盟约'), ['冰雪']);
-  assert.deepEqual(names('新建盟约“冰雪”，3人：攻击+10%'), ['冰雪']);
-  assert.deepEqual(names('新增两个盟约：冰雪盟约和火焰盟约'), ['冰雪', '火焰']);
-  assert.deepEqual(names('想加一个和平盟约'), ['和平'], '名字里的“和”不拆');
-  assert.deepEqual(names('我想做一个新的盟约，3人：攻击+10%'), ['新盟约'], '没有名字时用默认名');
-});
-
-test('计划中的其他一期干员：选择后加入名单和加入记录，从所有名单去掉后不再加入', () => {
-  const others = [{ charId: 'char_e', name: '戊', faction: 'yan', canShop: true, canDiy: false }];
-  let pools = planPools(CTX.shop, CTX.diy, {}, others);
-  assert.equal(pools.shop.some((o) => o.charId === 'char_e'), false, '没有选择时不在名单中');
-  pools = planPools(CTX.shop, CTX.diy, { char_e: 'shop' }, others);
-  assert.deepEqual(pools.shop.map((o) => o.charId), ['char_a', 'char_b', 'char_e']);
-  pools = planPools(CTX.shop, CTX.diy, { char_e: 'diy' }, others);
-  assert.deepEqual(pools.diy.find((o) => o.charId === 'char_e').factions, ['yan']);
-  const draft = { items: [{ id: 'n', kind: 'newBond', name: '冰雪', members: ['char_a', 'char_e'], diyMembers: [] }], notes: [], switches: { char_e: 'shop' } };
-  const home = (c) => (CTX.shop.some((o) => o.charId === c) ? 'shop' : CTX.diy.some((o) => o.charId === c) ? 'diy' : null);
-  assert.deepEqual(adjustPlan(draft, NO_FIXES, home).switches, { char_e: 'shop' }, '还在名单中');
-  const key = itemKey(draft.items[0]);
-  const dropped = adjustPlan(draft, { ...NO_FIXES, gone: { [`${key} char_e`]: true } }, home);
-  assert.deepEqual([dropped.items[0].members, dropped.switches], [['char_a'], {}], '从名单去掉后不再加入');
-  const off = adjustPlan(draft, { ...NO_FIXES, off: { [key]: true } }, home);
-  assert.deepEqual([off.items[0].on, off.switches], [false, {}], '整项不做时不再加入');
 });
 
 test('新建向导接口：其他一期才有的干员可以加入计划，开始时加入这一期的商店，盟约按名单建好', async () => {
@@ -290,8 +215,8 @@ test('新建向导接口：其他一期才有的干员可以加入计划，开�
     const e = view.others.find((o) => o.charId === 'char_e');
     assert.ok(e && e.name === '戊' && e.canShop, JSON.stringify(view.others));
     assert.equal(view.shop.some((o) => o.charId === 'char_e'), false);
-    const item = { ...blankItem('newBond', CTX), name: '加入盟约', members: ['char_a', 'char_e'], diyMembers: [] };
-    const r = await call('POST', 'plan/start', { items: [item], text: '', switches: { char_e: 'shop' } });
+    const item = { kind: 'newBond', thresholds: [3, 6], name: '加入盟约', members: ['char_a', 'char_e'], diyMembers: [] };
+    const r = await call('POST', 'plan/start', { items: [item], switches: { char_e: 'shop' } });
     assert.equal(r.status, 200, JSON.stringify(r.body));
     const roster = (await call('GET', 'roster')).body;
     assert.deepEqual(roster.changes.map((c) => [c.side, c.charId, c.on]), [['shop', 'char_e', true]]);
@@ -300,52 +225,5 @@ test('新建向导接口：其他一期才有的干员可以加入计划，开�
     assert.deepEqual(bond.members, ['char_a', 'char_e']);
   } finally {
     await editor.close();
-  }
-});
-
-test('计划：描述中写其他一期的干员也能认出，加入这一期的商店；写明放进自选时加入自选', () => {
-  const ctx = { ...CTX, others: [
-    { charId: 'char_e', name: '隐现', faction: 'yan', canShop: true, canDiy: true },
-    { charId: 'char_f', name: '流明', faction: 'laterano', canShop: false, canDiy: true },
-    { charId: 'char_g', name: '新约隐现', faction: 'yan', canShop: true, canDiy: true },
-  ] };
-  let out = draftPlan('想加一个冰雪盟约，成员有隐现和流明。\n3人：攻击+10%', [], ctx);
-  let bond = out.items.find((x) => x.kind === 'newBond');
-  assert.deepEqual([bond.name, bond.members, bond.diyMembers], ['冰雪', ['char_e'], ['char_f']]);
-  assert.deepEqual(out.switches, { char_e: 'shop', char_f: 'diy' }, '没有商店资料的加入自选');
-  out = draftPlan('想加一个冰雪盟约，把隐现放进自选', [], ctx);
-  bond = out.items.find((x) => x.kind === 'newBond');
-  assert.deepEqual([bond.members, bond.diyMembers, out.switches], [[], ['char_e'], { char_e: 'diy' }]);
-  // 长名字优先：“新约隐现”不算提到“隐现”
-  out = draftPlan('想加一个冰雪盟约，成员有新约隐现', [], ctx);
-  assert.deepEqual(out.items.find((x) => x.kind === 'newBond').members, ['char_g']);
-  // 没有用在盟约中：只加入商店
-  out = draftPlan('把隐现加进商店', [], ctx);
-  assert.deepEqual(out.items.map((x) => [x.kind, x.operators]), [['roster', ['char_e']]]);
-  assert.deepEqual(out.switches, { char_e: 'shop' });
-  // 加入官方盟约
-  out = draftPlan('改一下测试盟约，加入隐现', [], ctx);
-  assert.deepEqual(out.items.find((x) => x.kind === 'join').members, ['char_e']);
-  // 没有提到时不加入，势力也不会带上其他一期的干员
-  out = draftPlan(LATERANO, [], ctx);
-  assert.deepEqual(out.switches, {});
-});
-
-test('计划：各档效果归前面提到的盟约；效果中提到的盟约不算要做的盟约', () => {
-  const { items } = draftPlan('新增两个盟约\n冰雪盟约：\n3人：攻击+10%\n火焰盟约：\n2人：防御+10%\n4人：使测试盟约层数+4', [], CTX);
-  const bonds = items.filter((x) => x.kind === 'newBond');
-  assert.deepEqual(bonds.map((x) => [x.name, x.thresholds, x.intent]), [['冰雪', [3], '3人：攻击+10%'], ['火焰', [2, 4], '2人：防御+10%\n4人：使测试盟约层数+4']]);
-  assert.equal(items.some((x) => x.kind === 'addon'), false);
-});
-
-test('计划的更正：描述再次识别后按名字保留', () => {
-  const home = (c) => (CTX.shop.some((o) => o.charId === c) ? 'shop' : 'diy');
-  const fixes = { off: { 'summon:冰淇淋机': true }, gone: { 'newBond:拉特兰 char_d': true }, side: { char_c: 'shop' } };
-  for (const text of [LATERANO, `${LATERANO}\n再改几个字`]) {
-    const { items, switches } = adjustPlan(draftPlan(text, [], CTX), fixes, home);
-    const bond = items.find((x) => x.kind === 'newBond');
-    assert.deepEqual([bond.members, bond.diyMembers], [['char_a', 'char_c'], []]);
-    assert.deepEqual(switches, { char_c: 'shop' });
-    assert.equal(items.find((x) => x.kind === 'summon').on, false);
   }
 });
